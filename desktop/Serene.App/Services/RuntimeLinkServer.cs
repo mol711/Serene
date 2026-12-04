@@ -253,6 +253,18 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
     }
 
+    public async Task<bool> SendAgentStoppedAsync(CancellationToken cancellationToken = default)
+    {
+        MessageConnection? link = Volatile.Read(ref connection);
+        if (link is null) return false;
+        try
+        {
+            await link.SendAsync(MessageKind.Event, MessageTypes.AgentStopped, null, cancellationToken: cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
+    }
+
     private static CommandResultPayload Unavailable(string? commandId) => new()
     {
         CommandId = commandId,

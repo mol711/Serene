@@ -21,6 +21,7 @@ static class RuntimeLinkTests
         ("link client keeps retrying until System Core starts", ClientRetries),
         ("link server refuses another major version and requires hello first", HandshakeRules),
         ("link command without Unity fails and unanswered command times out", CommandFailures),
+        ("link server delivers agent.stopped event to Unity", AgentStoppedDelivery),
         ("link server refuses a client that comes over the network path", RemoteClientRefused),
     };
 
@@ -387,5 +388,21 @@ static class RuntimeLinkTests
         unity.Dispose();
         CommandResultPayload dropped = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
         Check(dropped.Status == ResultStatus.Failed && dropped.Reason == ResultReasons.UnityUnavailable);
+    }
+
+    static async Task AgentStoppedDelivery()
+    {
+        string pipe = NewPipeName();
+        await using var server = new RuntimeLinkServer(pipe);
+        server.Start();
+        Check(!await server.SendAgentStoppedAsync(), "Sending without Unity returns false");
+
+        using var unity = new FakeUnity(pipe);
+        unity.Start();
+        await WaitUntil(() => server.IsConnected, "connect");
+        Check(await server.SendAgentStoppedAsync());
+        await WaitUntil(() => unity.Received.Any(e => e.Type == MessageTypes.AgentStopped), "agent.stopped");
+        Envelope stopped = unity.Received.First(e => e.Type == MessageTypes.AgentStopped);
+        Check(stopped.Kind == MessageKind.Event && stopped.Source == MessageSource.System);
     }
 }

@@ -42,8 +42,8 @@ static class RuntimeLinkCheck
         await Expect("auto-neutral", () => server.State?.Character?.Expression == Expressions.Neutral, TimeSpan.FromSeconds(5));
 
         await Expect("unknown-expression-fails", server, "smug", null, ResultStatus.Failed);
-        CommandResultPayload sit = await server.SendCommandAsync(CommandVerbs.ActionSitAt, new CharacterCommandArgs());
-        Report("sit-not-yet-connected", sit.Status == ResultStatus.Failed, $"{sit.Status} {sit.Reason} (action verbs arrive in A6)");
+        CommandResultPayload unknownVerb = await server.SendCommandAsync("action.unknown", new CharacterCommandArgs());
+        Report("unknown-verb-fails", unknownVerb.Status == ResultStatus.Failed, $"{unknownVerb.Status} {unknownVerb.Reason}");
 
         int before = Volatile.Read(ref stateUpdates);
         Report("state-request-sent", await server.RequestStateAsync(), null);
