@@ -17,10 +17,10 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | Newtonsoft.Json 13.0.2 | MIT（James Newton-King）。Unity は `com.unity.nuget.newtonsoft-json` 3.2.1（中身は 13.0.2）を `Packages/manifest.json` で取得し、本体と回帰テストは NuGet の `Newtonsoft.Json` 13.0.2 を参照する。リポジトリには同梱しない。両側の版をそろえて、JSON の読み書きの振る舞いを一致させる |
 | Unityパッケージ / TextMesh Pro素材 | `Packages/manifest.json` とAssets内のライセンス表示を維持。Unity側の条件が適用される |
 | Universal Animation Library / Quaternius | `unity/Assets/Animations`。CC0。提供元の文書は `Quaternius-UAL.txt` |
-| Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。元プロジェクト採用素材。今回の元データ内には個別ライセンス原本が見つからなかったため、素材一覧・配布ページを確認して配布時に同梱する |
+| Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。Kenney「Furniture Kit (2.0)」の `Models/FBX format` の FBX 140 点と同じ（ファイル名の一覧を、配布 ZIP を展開したものと照合）。CC0。提供元の文書は `Kenney-Furniture-Kit.txt`（配布 ZIP 同梱の `License.txt`） |
 | 千駄ヶ谷 篠 | `unity/Assets/3Dmodels/Sendagaya_shino`。元プロジェクト資料ではVRoid公式CC0モデルを採用と記録。出典は下記 |
 | AI生成家具・既定壁紙画像 | `unity/Assets/3Dmodels/AI_generate`、`desktop/Serene.App/Assets/DefaultWallpaper.png`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
 
-出典（元プロジェクトの記録）：[千駄ヶ谷 篠](https://hub.vroid.com/characters/5860098757548846785/models/6567311261748429976)、[公式ライセンス説明](https://vroid.pixiv.help/hc/ja/articles/360013482714)、[Kenney](https://kenney.nl/assets)、[Quaternius](https://quaternius.com/)。今回これらのWebページの条件を再確認したものではありません。
+出典（元プロジェクトの記録）：[千駄ヶ谷 篠](https://hub.vroid.com/characters/5860098757548846785/models/6567311261748429976)、[公式ライセンス説明](https://vroid.pixiv.help/hc/ja/articles/360013482714)、[Kenney](https://kenney.nl/assets)、[Quaternius](https://quaternius.com/)。Kenney と Quaternius は配布物に同梱のライセンス文書で確認しました。千駄ヶ谷 篠の条件は、今回Webページで再確認したものではありません。
 
 `IKUSIA/rurune` 等のローカル専用購入素材、モデルを含む既存ビルド、エンジン比較用素材、配布不要のインストーラー・zipは同梱していません。シーンに残っていた購入モデルのPrefab参照と、利用していない旧Danceステートも取り除いています。
