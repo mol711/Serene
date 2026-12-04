@@ -10,7 +10,7 @@ Serene は、ハッカソンでチーム開発している 3Dルームアプリ�
 | `desktop/Serene.App/` | Windowsアプリ（WPF / .NET 10）。静止画、3D起動終了、表情通信、Lively連携 |
 | `docs/` | 概要と開発範囲、目標の設計とメッセージ契約、構成・ファイルと関数の責務、拡張手順、制作・確認手順（入口は `docs/README.md`） |
 | `tests/RegressionTests/` | 共通処理と通信の回帰テスト |
-| `licenses/` | 引き継いだライセンスと素材の説明 |
+| `licenses/` | 第三者パッケージ・素材の出典とライセンス |
 | `archive/` | 古くなった資料。最新ではない。共有用ZIPには含めない |
 
 Unityの `Assets`・`Packages`・`ProjectSettings` と `.meta` を同梱しています。別のフォルダーにこのディレクトリ全体をコピーしても、元のプロジェクトへのパス参照なしで開発できます。
@@ -78,3 +78,7 @@ Unityだけでもルーム編集や動作を確認できます。Windowsアプ�
 製品名、キャラクター・部屋のデザイン、UI/UXはチームで決めます。役割は開発計画を共有してから決定します。AI接続、会話UI、会話に応じた反応は未実装です。[概要・現状・ハッカソンの範囲](docs/overview.md)、これから作る部分の設計は[システム構成](docs/system-design.md)と[メッセージ契約](docs/message-contract.md)を参照してください。
 
 新しいリポジトリを作る際は、このフォルダーの**中身**を新しいルートへコピーしてください。Git履歴、キャッシュ、ビルド結果、個人設定、検証用の購入キャラクターは同梱していません。新しいGitリポジトリの初期化・コミット・公開は未実施です。
+
+## ライセンス
+
+自作部分は [Apache License 2.0](LICENSE) です（[NOTICE](NOTICE)）。同梱の第三者パッケージ・素材はそれぞれの条件に従います。一覧は [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) にあります。

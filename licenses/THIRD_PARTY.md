@@ -1,8 +1,14 @@
 # 引き継ぎと第三者素材
 
-元のプロジェクトはMoniaです。Windows側の既存ソースのApache-2.0本文を `Desktop-Apache-2.0.txt` に保存しています。分離時にWindows側の表示名・設定/ログ保存先・通信名・環境変数・出力アセンブリ名を変更しました。
+## このリポジトリのライセンス
 
-Unity側の自作コード全体に適用するライセンスは元リポジトリで未決定です。ここでは全ファイルに一律のOSSライセンスを新規付与していません。
+Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・シーン・設定、`tests/`、`tools/`、文書）は、一律に **Apache License 2.0** です。本文はリポジトリ直下の `LICENSE`、著作権表示は `NOTICE` にあります。
+
+元のプロジェクトは、作者（mol711）が個人開発していた非公開の Monia です。Windows側のソースは Monia で Apache-2.0 でした。分離時に、Windows側の表示名・設定/ログ保存先・通信名・環境変数・出力アセンブリ名を Serene に変更しました。
+
+下の表の第三者パッケージ・素材には Apache-2.0 を適用せず、それぞれの条件に従います。
+
+## 第三者パッケージ・素材
 
 | 対象 | 同梱場所・引き継ぎ情報 |
 |---|---|
@@ -13,7 +19,7 @@ Unity側の自作コード全体に適用するライセンスは元リポジト
 | Universal Animation Library / Quaternius | `unity/Assets/Animations`。CC0。提供元の文書は `Quaternius-UAL.txt` |
 | Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。元プロジェクト採用素材。今回の元データ内には個別ライセンス原本が見つからなかったため、素材一覧・配布ページを確認して配布時に同梱する |
 | 千駄ヶ谷 篠 | `unity/Assets/3Dmodels/Sendagaya_shino`。元プロジェクト資料ではVRoid公式CC0モデルを採用と記録。出典は下記 |
-| AI生成家具・既定壁紙画像 | 元プロジェクトから継承。独自制作素材の扱いをチームで確認する |
+| AI生成家具・既定壁紙画像 | `unity/Assets/3Dmodels/AI_generate`、`desktop/Serene.App/Assets/DefaultWallpaper.png`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
 
 出典（元プロジェクトの記録）：[千駄ヶ谷 篠](https://hub.vroid.com/characters/5860098757548846785/models/6567311261748429976)、[公式ライセンス説明](https://vroid.pixiv.help/hc/ja/articles/360013482714)、[Kenney](https://kenney.nl/assets)、[Quaternius](https://quaternius.com/)。今回これらのWebページの条件を再確認したものではありません。
 

@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $OutputPath) { throw "Output already exists: $OutputP
 # Include only portable project inputs. Never traverse Library, UserSettings,
 # local builds, the desktop app, or arbitrary files added to the distribution root.
 $directories = @('unity/Assets', 'unity/Packages', 'unity/ProjectSettings', 'licenses', 'tools', 'docs')
-$rootFiles = @('Open-Unity.cmd', 'START_HERE.md', '.gitignore', '.gitattributes')
+$rootFiles = @('Open-Unity.cmd', 'START_HERE.md', 'LICENSE', 'NOTICE', '.gitignore', '.gitattributes')
 $files = [Collections.Generic.List[IO.FileInfo]]::new()
 foreach ($relative in $directories) {
     $directory = Join-Path $distributionRoot $relative
