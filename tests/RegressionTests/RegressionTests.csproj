@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/Assets/Scripts/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Import/ImportedModelId.cs" Link="ImportedModelId.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Editing/FurnitureEditHistory.cs" Link="FurnitureEditHistory.cs" />
+    <Compile Include="../../desktop/Serene.App/Configuration/DesktopOptions.cs" Link="DesktopOptions.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/LivelyWallpaperService.cs" Link="LivelyWallpaperService.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
+    <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
+  </ItemGroup>
+</Project>

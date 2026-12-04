@@ -1,0 +1,190 @@
+#nullable disable
+using System.Collections.Generic;
+
+namespace Serene.Shared.Contract
+{
+    // Payloads of the hackathon message set (message-contract 5). Property names become camelCase in JSON.
+    // A null member means "not specified": it is omitted when sending, and an omitted field reads back as null.
+    // Integer fields that may be omitted are nullable for the same reason.
+
+    // hello / hello.ack (3.3)
+    public sealed class HelloPayload
+    {
+        public string Role { get; set; }
+        public string ContractVersion { get; set; }
+    }
+
+    // session.start (5.4)
+    public sealed class SessionStartPayload
+    {
+        public string PersonaId { get; set; }
+        public string MemoryPath { get; set; }
+        public string ConversationId { get; set; }
+    }
+
+    public sealed class SessionStartAckPayload
+    {
+        public string PersonaId { get; set; }
+    }
+
+    // dialogue.user_message (5.1)
+    public sealed class DialogueUserMessagePayload
+    {
+        public string ConversationId { get; set; }
+        public string Text { get; set; }
+    }
+
+    // dialogue.reply (5.1, 5.5)
+    public sealed class DialogueReplyPayload
+    {
+        public string ConversationId { get; set; }
+        public string Text { get; set; }
+        public Emotion Emotion { get; set; }
+    }
+
+    public sealed class Emotion
+    {
+        // Keys are EmotionComponents values; each strength is 0..1.
+        public Dictionary<string, double> Components { get; set; }
+        public string Dominant { get; set; }
+        public Mood Mood { get; set; }
+    }
+
+    public sealed class Mood
+    {
+        public double Valence { get; set; }
+        public double Arousal { get; set; }
+    }
+
+    // model.generate (5.1)
+    public sealed class ModelGeneratePayload
+    {
+        public const int DefaultTimeoutMs = 30000;
+        public List<ModelMessage> Messages { get; set; }
+        public int? TimeoutMs { get; set; }
+    }
+
+    public sealed class ModelMessage
+    {
+        public string Role { get; set; }
+        public string Text { get; set; }
+    }
+
+    // model.generate.result (5.1, 5.6): either Text or Error.
+    public sealed class ModelGenerateResultPayload
+    {
+        public string Text { get; set; }
+        public ModelError Error { get; set; }
+    }
+
+    public sealed class ModelError
+    {
+        public string Code { get; set; }
+        public string ProviderCode { get; set; }
+        public string Message { get; set; }
+    }
+
+    // model.cancel (5.1)
+    public sealed class ModelCancelPayload
+    {
+        public string TargetId { get; set; }
+    }
+
+    // action.intent (5.1, 6)
+    public sealed class ActionIntentPayload
+    {
+        public const int DefaultLifetimeMs = 10000;
+        public string DecisionId { get; set; }
+        public long ExpiresAt { get; set; }
+        public ActionIntent Intent { get; set; }
+    }
+
+    // One flat object: "name" plus the arguments that name takes (6.1).
+    public sealed class ActionIntent
+    {
+        public string Name { get; set; }
+        public string Expression { get; set; }
+        public int? DurationMs { get; set; }
+        public string FurnitureId { get; set; }
+    }
+
+    // action.result (5.1, 6.5)
+    public sealed class ActionResultPayload
+    {
+        public string DecisionId { get; set; }
+        public string Status { get; set; }
+        public string Reason { get; set; }
+        public string FurnitureId { get; set; }
+    }
+
+    // character.command (5.2)
+    public sealed class CharacterCommandPayload
+    {
+        public string CommandId { get; set; }
+        public string DecisionId { get; set; }
+        public string Verb { get; set; }
+        public CharacterCommandArgs Args { get; set; }
+    }
+
+    public sealed class CharacterCommandArgs
+    {
+        public string Expression { get; set; }
+        public int? DurationMs { get; set; }
+        public string FurnitureId { get; set; }
+    }
+
+    // command.result (5.2)
+    public sealed class CommandResultPayload
+    {
+        public string CommandId { get; set; }
+        public string Status { get; set; }
+        public string Reason { get; set; }
+        public string FurnitureId { get; set; }
+    }
+
+    // agent.stopped, state.request: no content.
+    public sealed class EmptyPayload
+    {
+    }
+
+    // state.snapshot carries every group; state.changed carries only the groups that changed, each one whole (5.3).
+    public sealed class StatePayload
+    {
+        public CharacterState Character { get; set; }
+        public RoomState Room { get; set; }
+        public List<FurnitureState> Furniture { get; set; }
+    }
+
+    public sealed class CharacterState
+    {
+        public string Action { get; set; }
+        public string Expression { get; set; }
+        // Null means the character is not seated.
+        public string SeatFurnitureId { get; set; }
+        public string ControlledBy { get; set; }
+        public string ModelId { get; set; }
+        public long ObservedAt { get; set; }
+    }
+
+    public sealed class RoomState
+    {
+        public string Id { get; set; }
+        public long ObservedAt { get; set; }
+    }
+
+    public sealed class FurnitureState
+    {
+        public string FurnitureId { get; set; }
+        public List<string> Capabilities { get; set; }
+        public bool Occupied { get; set; }
+        public long ObservedAt { get; set; }
+    }
+
+    // error (5.1)
+    public sealed class ErrorPayload
+    {
+        public string Code { get; set; }
+        public string Message { get; set; }
+        public string RelatedId { get; set; }
+    }
+}

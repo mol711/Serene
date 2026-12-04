@@ -1,0 +1,7 @@
+<!-- Newtonsoft.Json creates the contract types through reflection. Keep them when managed code stripping is
+     raised (for example an IL2CPP build with a higher stripping level). -->
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <namespace fullname="Serene.Shared.Contract" preserve="all" />
+  </assembly>
+</linker>

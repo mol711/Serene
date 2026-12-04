@@ -1,0 +1,33 @@
+# Unity caches and builds
+/unity/[Ll]ibrary/
+/unity/[Tt]emp/
+/unity/[Oo]bj/
+/unity/[Ll]ogs/
+/unity/[Uu]ser[Ss]ettings/
+/unity/[Bb]uild/
+/unity/[Bb]uilds/
+/unity/.vs/
+/unity/.idea/
+/unity/*.csproj
+/unity/*.sln
+/unity/*.slnx
+/unity/*.log
+/unity/[Mm]emoryCaptures/
+/unity/[Rr]ecordings/
+/unity/Assets/PrivateAssets/
+/unity/Assets/PrivateAssets.meta
+/unity/Assets/IKUSIA/
+/unity/Assets/IKUSIA.meta
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+.env
+.env.*
+!.env.example
+*.log
+/artifacts/
+
+# Keep UniVRM's Runtime/IO/Model source tracked even if a broader model/ rule is added.
+!/unity/Packages/com.vrmc.vrm/Runtime/IO/Model/

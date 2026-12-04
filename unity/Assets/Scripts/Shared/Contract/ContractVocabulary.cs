@@ -1,0 +1,194 @@
+#nullable disable
+using System;
+
+namespace Serene.Shared.Contract
+{
+    // Enumerated values travel as snake_case strings (message-contract 4.1). They are kept as string
+    // constants instead of C# enums so that a value added by a newer minor version still parses and can be
+    // answered (for example with unknown_intent) instead of failing the whole message.
+
+    public static class MessageKind
+    {
+        public const string Request = "request";
+        public const string Response = "response";
+        public const string Command = "command";
+        public const string Event = "event";
+        static readonly string[] All = { Request, Response, Command, Event };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    public static class MessageSource
+    {
+        public const string Agent = "agent";
+        public const string System = "system";
+        public const string Unity = "unity";
+        static readonly string[] All = { Agent, System, Unity };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // message-contract 5.1 and 5.2.
+    public static class MessageTypes
+    {
+        public const string Hello = "hello";
+        public const string HelloAck = "hello.ack";
+        public const string SessionStart = "session.start";
+        public const string SessionStartAck = "session.start.ack";
+        public const string DialogueUserMessage = "dialogue.user_message";
+        public const string DialogueReply = "dialogue.reply";
+        public const string ModelGenerate = "model.generate";
+        public const string ModelGenerateResult = "model.generate.result";
+        public const string ModelCancel = "model.cancel";
+        public const string ActionIntent = "action.intent";
+        public const string ActionResult = "action.result";
+        public const string CharacterCommand = "character.command";
+        public const string CommandResult = "command.result";
+        public const string AgentStopped = "agent.stopped";
+        public const string StateSnapshot = "state.snapshot";
+        public const string StateChanged = "state.changed";
+        public const string StateRequest = "state.request";
+        public const string Error = "error";
+    }
+
+    // Codes of the "error" message (message-contract 3.3, 4.1).
+    public static class ErrorCodes
+    {
+        public const string UnknownType = "unknown_type";
+        public const string InvalidMessage = "invalid_message";
+        public const string VersionMismatch = "version_mismatch";
+    }
+
+    // Intent names (message-contract 6.1).
+    public static class IntentNames
+    {
+        public const string Express = "express";
+        public const string Idle = "idle";
+        public const string Sit = "sit";
+        public const string Work = "work";
+        static readonly string[] All = { Express, Idle, Sit, Work };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // Facial expressions: VRM 1.0 presets present on every model plus neutral (message-contract 6.1, 6.3-1).
+    public static class Expressions
+    {
+        public const string Neutral = "neutral";
+        public const string Happy = "happy";
+        public const string Angry = "angry";
+        public const string Sad = "sad";
+        public const string Relaxed = "relaxed";
+        public const string Surprised = "surprised";
+        public const int DefaultDurationMs = 6000;
+        static readonly string[] All = { Neutral, Happy, Angry, Sad, Relaxed, Surprised };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // Unity-side verbs of character.command (message-contract 6.1). Only the Command Translator maps intents to these.
+    public static class CommandVerbs
+    {
+        public const string ExpressionSet = "expression.set";
+        public const string ActionIdle = "action.idle";
+        public const string ActionSitAt = "action.sit_at";
+        public const string ActionWorkAt = "action.work_at";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // Result status of action.result and command.result (message-contract 6.5).
+    public static class ResultStatus
+    {
+        public const string Accepted = "accepted";
+        public const string Rejected = "rejected";
+        public const string Completed = "completed";
+        public const string Cancelled = "cancelled";
+        public const string Failed = "failed";
+        static readonly string[] All = { Accepted, Rejected, Completed, Cancelled, Failed };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+        public static bool IsFinal(string value) => value == Rejected || value == Completed || value == Cancelled || value == Failed;
+    }
+
+    public static class ResultReasons
+    {
+        // rejected
+        public const string Expired = "expired";
+        public const string UnknownIntent = "unknown_intent";
+        public const string NotPossible = "not_possible";
+        public const string Busy = "busy";
+        // cancelled
+        public const string UserOverride = "user_override";
+        public const string Superseded = "superseded";
+        public const string LayoutChanged = "layout_changed";
+        // failed
+        public const string NoPath = "no_path";
+        public const string NoFreeSeat = "no_free_seat";
+        public const string UnityUnavailable = "unity_unavailable";
+    }
+
+    // model.generate.result error codes, independent of the provider (message-contract 5.6).
+    public static class ModelErrorCodes
+    {
+        public const string AuthFailed = "auth_failed";
+        public const string QuotaExceeded = "quota_exceeded";
+        public const string RateLimited = "rate_limited";
+        public const string BlockedBySafety = "blocked_by_safety";
+        public const string Timeout = "timeout";
+        public const string Network = "network";
+        public const string Cancelled = "cancelled";
+        public const string ProviderError = "provider_error";
+        static readonly string[] All = { AuthFailed, QuotaExceeded, RateLimited, BlockedBySafety, Timeout, Network, Cancelled, ProviderError };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    public static class ModelRoles
+    {
+        public const string System = "system";
+        public const string User = "user";
+        public const string Assistant = "assistant";
+        static readonly string[] All = { System, User, Assistant };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // emotion.components and emotion.dominant (message-contract 5.5).
+    public static class EmotionComponents
+    {
+        public const string Joy = "joy";
+        public const string Sadness = "sadness";
+        public const string Anger = "anger";
+        public const string Surprise = "surprise";
+        public const string Curiosity = "curiosity";
+        public const string Boredom = "boredom";
+    }
+
+    // State values (message-contract 5.3).
+    public static class CharacterActions
+    {
+        public const string Idle = "idle";
+        public const string Walking = "walking";
+        public const string Sitting = "sitting";
+        public const string Working = "working";
+    }
+
+    public static class ControlledBy
+    {
+        public const string Agent = "agent";
+        public const string User = "user";
+        public const string None = "none";
+    }
+
+    public static class FurnitureCapabilities
+    {
+        public const string Seat = "seat";
+        public const string StatusDisplay = "status_display";
+    }
+
+    public static class PeerRoles
+    {
+        public const string Agent = "agent";
+        public const string Unity = "unity";
+    }
+
+    static class Vocabulary
+    {
+        public static bool Contains(string[] values, string value) =>
+            value != null && Array.IndexOf(values, value) >= 0;
+    }
+}
