@@ -1,10 +1,30 @@
 using System.Collections;
 using System.Collections.Generic;
+using Serene.Shared.Contract;
 using UnityEngine;
 using UnityEngine.AI;
 
 public sealed class CharacterActionController : MonoBehaviour
 {
+    private struct PendingChairAction
+    {
+        public EditableFurniture Chair;
+        public Vector3 ChairPosition;
+        public Quaternion ChairRotation;
+        public Vector3 ChairScale;
+        public CharacterAction SeatedAction;
+        public IReadOnlyList<EditableFurniture> Furniture;
+        public System.Func<bool> IsDraggingFurniture;
+        public FurnitureStatusDisplay WorkDisplay;
+        public string Controller;
+
+        public bool IsChairUnchanged() =>
+            Chair != null && Chair.isActiveAndEnabled &&
+            Chair.transform.position == ChairPosition &&
+            Chair.transform.rotation == ChairRotation &&
+            Chair.transform.lossyScale == ChairScale;
+    }
+
     [SerializeField] private CharacterAnimationSettings animations = new CharacterAnimationSettings();
     [SerializeField] private Transform[] walkableFloors;
     [SerializeField] private string legacyFloorNamePrefix = "floorFull";
@@ -20,12 +40,19 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool seated;
     private bool standingUp;
     private FurnitureStatusDisplay activeWorkDisplay;
+    private System.Action<string, string> activeOutcome;
+    private CharacterAction standUpNextAction = CharacterAction.Idle;
+    private string standUpController = ControlledBy.None;
+    private PendingChairAction? pendingChair;
     public CharacterAnimationSettings AnimationSettings => animations;
 
-    // Reported to System Core as character.action and character.seatFurnitureId (message-contract 5.3).
+    // Reported to System Core as character.action, character.seatFurnitureId and character.controlledBy (message-contract 5.3).
     public CharacterAction CurrentAction { get; private set; } = CharacterAction.Idle;
     public string SeatFurnitureId { get; private set; }
-    // Raised on the main thread when CurrentAction or SeatFurnitureId changes.
+    public string CurrentControlledBy { get; private set; } = ControlledBy.None;
+    internal bool IsSeatedIdle => seated && !standingUp && CurrentAction == CharacterAction.Sitting;
+    internal Vector3 PathStartPosition => seated || standingUp ? standPosition : transform.position;
+    // Raised on the main thread when CurrentAction, SeatFurnitureId, or CurrentControlledBy changes.
     public event System.Action StateChanged;
 
     private void Awake()
@@ -35,39 +62,164 @@ public sealed class CharacterActionController : MonoBehaviour
         if (animator != null) animator.applyRootMotion = false;
     }
 
-    public bool TrySetAction(CharacterAction action)
-    {
-        if (standingUp) return true;
-        StopMovement();
-        FinishWorkDisplay(StatusDisplayState.Ready);
-        if (seated)
-        {
-            movement = StartCoroutine(StandUp(action));
-            return true;
-        }
-        return PlayAction(action);
-    }
+    internal bool CanPlayAction(CharacterAction action) => CanPlayState(animations.StateHash(action));
+
+    internal bool CanStartChairActions(CharacterAction seatedAction) =>
+        (seatedAction == CharacterAction.Sitting || seatedAction == CharacterAction.Working) &&
+        animator != null && animator.isActiveAndEnabled && animator.isHuman &&
+        CanPlayAction(CharacterAction.Walking) && CanPlayAction(seatedAction) && CanPlayState(SitDownState);
+
+    internal bool TryFindPathFromStart(Vector3 destination, IReadOnlyList<EditableFurniture> furniture, out Vector3[] corners) =>
+        navigation.TryFindPath(PathStartPosition, destination, furniture, out corners);
+
+    public bool TrySetAction(CharacterAction action) =>
+        TrySetActionInternal(action, ControlledBy.User, ResultReasons.UserOverride, null);
 
     public void CancelWalkAndSit()
     {
         if (movement != null) TrySetAction(CharacterAction.Idle);
     }
 
+    internal bool TryStartIdleCommand(string controller, System.Action<string, string> outcome) =>
+        TrySetActionInternal(CharacterAction.Idle, controller, ResultReasons.Superseded, outcome);
+
+    private bool TrySetActionInternal(CharacterAction action, string controller, string interruptReason,
+        System.Action<string, string> outcome)
+    {
+        if (!CanPlayAction(action)) return false;
+        string targetController = action == CharacterAction.Idle ? ControlledBy.None : controller;
+        if (standingUp)
+        {
+            FinishActive(ResultStatus.Cancelled, interruptReason);
+            pendingChair = null;
+            standUpNextAction = action;
+            standUpController = targetController;
+            activeOutcome = outcome;
+            UpdateReportedState(CurrentAction, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            return true;
+        }
+
+        FinishActive(ResultStatus.Cancelled, interruptReason);
+        StopMovement();
+        FinishWorkDisplay(StatusDisplayState.Ready);
+        if (seated)
+        {
+            pendingChair = null;
+            standUpNextAction = action;
+            standUpController = targetController;
+            activeOutcome = outcome;
+            UpdateReportedState(CurrentAction, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            movement = StartCoroutine(StandUp());
+            return true;
+        }
+
+        if (!PlayState(animations.StateHash(action))) return false;
+        UpdateReportedState(action, SeatFurnitureId, targetController, updateAction: true, updateSeat: false);
+        outcome?.Invoke(ResultStatus.Completed, null);
+        return true;
+    }
+
     internal bool TryStartChairAction(EditableFurniture chair, CharacterAction seatedAction,
         IReadOnlyList<EditableFurniture> furniture, System.Func<bool> isDraggingFurniture,
         FurnitureStatusDisplay workDisplay = null)
     {
-        if (movement != null) return true;
-        if (seatedAction is not (CharacterAction.Sitting or CharacterAction.Working) || chair == null || !chair.isActiveAndEnabled ||
-            !chair.TryGetComponent(out FurnitureSeat seat) || animator == null || !animator.isHuman ||
+        if (movement != null && CurrentControlledBy != ControlledBy.Agent) return true;
+        if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
+            !chair.TryGetComponent(out FurnitureSeat seat) ||
             !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward)) return false;
 
-        if (!TryFindPath(approach, furniture, out Vector3[] corners) || !PlayAction(CharacterAction.Walking))
+        if (!TryFindPathFromStart(approach, furniture, out Vector3[] corners)) return false;
+
+        return StartChairActionCore(chair, seatedAction, corners, hipsPosition, approach, forward,
+            furniture, isDraggingFurniture, workDisplay, ControlledBy.User, ResultReasons.UserOverride, null);
+    }
+
+    internal bool TryStartChairCommand(EditableFurniture chair, CharacterAction seatedAction, Vector3[] precomputedCorners,
+        Vector3 hipsPosition, Vector3 approach, Vector3 forward, IReadOnlyList<EditableFurniture> furniture,
+        System.Func<bool> isDraggingFurniture, FurnitureStatusDisplay workDisplay, string controller,
+        System.Action<string, string> outcome)
+    {
+        if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
+            precomputedCorners == null || precomputedCorners.Length == 0) return false;
+
+        return StartChairActionCore(chair, seatedAction, precomputedCorners, hipsPosition, approach, forward,
+            furniture, isDraggingFurniture, workDisplay, controller, ResultReasons.Superseded, outcome);
+    }
+
+    internal void AdoptSeatedCommand(string controller) =>
+        UpdateReportedState(CurrentAction, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+
+    internal void StopAgentAction()
+    {
+        if (CurrentControlledBy != ControlledBy.Agent) return;
+        FinishActive(ResultStatus.Cancelled, ResultReasons.Superseded);
+        pendingChair = null;
+        if (standingUp)
         {
-            PlayAction(CharacterAction.Idle);
+            standUpNextAction = CharacterAction.Idle;
+            standUpController = ControlledBy.None;
+            return;
+        }
+
+        StopMovement();
+        FinishWorkDisplay(StatusDisplayState.Ready);
+        if (seated)
+        {
+            standUpNextAction = CharacterAction.Idle;
+            standUpController = ControlledBy.None;
+            movement = StartCoroutine(StandUp());
+            return;
+        }
+
+        PlayState(animations.StateHash(CharacterAction.Idle));
+        UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+    }
+
+    private bool StartChairActionCore(EditableFurniture chair, CharacterAction seatedAction, Vector3[] corners,
+        Vector3 hipsPosition, Vector3 approach, Vector3 forward, IReadOnlyList<EditableFurniture> furniture,
+        System.Func<bool> isDraggingFurniture, FurnitureStatusDisplay workDisplay, string controller,
+        string interruptReason, System.Action<string, string> outcome)
+    {
+        if (standingUp || seated)
+        {
+            FinishActive(ResultStatus.Cancelled, interruptReason);
+            if (!standingUp)
+            {
+                StopMovement();
+                FinishWorkDisplay(StatusDisplayState.Ready);
+            }
+            pendingChair = new PendingChairAction
+            {
+                Chair = chair,
+                ChairPosition = chair.transform.position,
+                ChairRotation = chair.transform.rotation,
+                ChairScale = chair.transform.lossyScale,
+                SeatedAction = seatedAction,
+                Furniture = furniture,
+                IsDraggingFurniture = isDraggingFurniture,
+                WorkDisplay = workDisplay,
+                Controller = controller
+            };
+            standUpNextAction = CharacterAction.Idle;
+            standUpController = ControlledBy.None;
+            activeOutcome = outcome;
+            UpdateReportedState(CurrentAction, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            if (!standingUp) movement = StartCoroutine(StandUp());
+            return true;
+        }
+
+        FinishActive(ResultStatus.Cancelled, interruptReason);
+        StopMovement();
+        FinishWorkDisplay(StatusDisplayState.Ready);
+        if (!PlayState(animations.StateHash(CharacterAction.Walking)))
+        {
+            PlayState(animations.StateHash(CharacterAction.Idle));
+            UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
             return false;
         }
 
+        activeOutcome = outcome;
+        UpdateReportedState(CharacterAction.Walking, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         workDisplay?.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Ready);
         movement = StartCoroutine(WalkAndSit(chair, seatedAction, corners, hipsPosition, forward, approach,
             furniture, isDraggingFurniture, workDisplay));
@@ -91,9 +243,14 @@ public sealed class CharacterActionController : MonoBehaviour
         yield return null;
         while (waypoint < corners.Length)
         {
-            if (!ChairIsUnchanged()) { Cancel(); yield break; }
-            if (isDraggingFurniture())
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+            if (isDraggingFurniture != null && isDraggingFurniture())
             {
+                if (CurrentControlledBy == ControlledBy.Agent)
+                {
+                    Cancel(ResultStatus.Cancelled, ResultReasons.UserOverride);
+                    yield break;
+                }
                 if (!waitingForDrag) PlayAction(CharacterAction.Idle);
                 waitingForDrag = true;
                 yield return null;
@@ -105,7 +262,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 if (!TryFindPath(approach, furniture, out corners))
                 {
                     Debug.LogWarning("椅子への経路が家具で塞がれたため、移動を中断しました。", this);
-                    Cancel();
+                    Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
                     yield break;
                 }
                 CaptureObstacles();
@@ -129,17 +286,19 @@ public sealed class CharacterActionController : MonoBehaviour
             yield return null;
         }
 
-        if (!ChairIsUnchanged() || !PlayAction(CharacterAction.Idle)) { Cancel(); yield break; }
+        if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+        if (!PlayAction(CharacterAction.Idle)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         Quaternion seatRotation = Quaternion.LookRotation(forward);
         while (Quaternion.Angle(transform.rotation, seatRotation) > 0.1f)
         {
-            if (!ChairIsUnchanged()) { Cancel(); yield break; }
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
             transform.rotation = Quaternion.RotateTowards(transform.rotation, seatRotation, turningSpeed * Time.deltaTime);
             yield return null;
         }
 
-        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
-        if (!ChairIsUnchanged() || hips == null || !PlayState(SitDownState)) { Cancel(); yield break; }
+        if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+        Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+        if (hips == null || !PlayState(SitDownState)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         standPosition = transform.position;
         seated = true;
         SetSeat(chair.FurnitureId);
@@ -149,7 +308,8 @@ public sealed class CharacterActionController : MonoBehaviour
         {
             yield return null;
             elapsed += Time.deltaTime;
-            if (!ChairIsUnchanged() || hips == null || elapsed > 3f) { Cancel(); yield break; }
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+            if (hips == null || elapsed > 3f) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
 
             AnimatorStateInfo state = animator.GetCurrentAnimatorStateInfo(0);
             if (state.fullPathHash != SitDownState) state = animator.GetNextAnimatorStateInfo(0);
@@ -160,11 +320,12 @@ public sealed class CharacterActionController : MonoBehaviour
             transform.position = standPosition + (hipsPosition - animatedHips) * Mathf.SmoothStep(0f, 1f, progress);
         }
 
-        if (!PlayAction(seatedAction)) { Cancel(); yield break; }
+        if (!PlayAction(seatedAction)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         for (float blend = 0f; blend < 0.2f; blend += Time.deltaTime)
         {
             yield return null;
-            if (!ChairIsUnchanged() || hips == null) { Cancel(); yield break; }
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+            if (hips == null) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
             transform.position = Vector3.MoveTowards(transform.position,
                 transform.position + hipsPosition - hips.position, movementSpeed * Time.deltaTime);
         }
@@ -179,13 +340,23 @@ public sealed class CharacterActionController : MonoBehaviour
                 yield return null;
                 remaining -= Time.deltaTime;
             }
-            if (ChairIsUnchanged()) FinishWorkDisplay(StatusDisplayState.Done);
+            if (ChairIsUnchanged())
+            {
+                FinishWorkDisplay(StatusDisplayState.Done);
+                FinishActive(ResultStatus.Completed);
+            }
+            else
+            {
+                Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+                yield break;
+            }
         }
         else
         {
+            FinishActive(ResultStatus.Completed);
             while (ChairIsUnchanged()) yield return null;
         }
-        Cancel();
+        Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
 
         bool ChairIsUnchanged() => chair != null && chair.isActiveAndEnabled && chair.transform.position == chairPosition &&
             chair.transform.rotation == chairRotation && chair.transform.lossyScale == chairScale;
@@ -214,11 +385,28 @@ public sealed class CharacterActionController : MonoBehaviour
             return false;
         }
 
-        void Cancel()
+        void Cancel(string status, string reason)
         {
+            FinishActive(status, reason);
             movement = null;
-            TrySetAction(CharacterAction.Idle);
+            ReturnToIdlePreservingController();
         }
+    }
+
+    private void ReturnToIdlePreservingController()
+    {
+        FinishWorkDisplay(StatusDisplayState.Ready);
+        if (seated)
+        {
+            pendingChair = null;
+            standUpNextAction = CharacterAction.Idle;
+            standUpController = ControlledBy.None;
+            movement = StartCoroutine(StandUp());
+            return;
+        }
+
+        PlayState(animations.StateHash(CharacterAction.Idle));
+        UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
     }
 
     private void StopMovement()
@@ -233,7 +421,7 @@ public sealed class CharacterActionController : MonoBehaviour
         activeWorkDisplay = null;
     }
 
-    private IEnumerator StandUp(CharacterAction nextAction)
+    private IEnumerator StandUp()
     {
         standingUp = true;
         Vector3 start = transform.position;
@@ -257,20 +445,104 @@ public sealed class CharacterActionController : MonoBehaviour
         }
 
         seated = false;
-        SetSeat(null);
         standingUp = false;
+
+        if (pendingChair.HasValue)
+        {
+            PendingChairAction next = pendingChair.Value;
+            pendingChair = null;
+
+            if (next.Controller == ControlledBy.Agent && next.IsDraggingFurniture != null && next.IsDraggingFurniture())
+            {
+                movement = null;
+                PlayState(animations.StateHash(CharacterAction.Idle));
+                UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+                FinishActive(ResultStatus.Cancelled, ResultReasons.UserOverride);
+                yield break;
+            }
+
+            if (!next.IsChairUnchanged() ||
+                !next.Chair.TryGetComponent(out FurnitureSeat seat) ||
+                !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward))
+            {
+                movement = null;
+                PlayState(animations.StateHash(CharacterAction.Idle));
+                UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+                FinishActive(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+                yield break;
+            }
+
+            if (!TryFindPath(approach, next.Furniture, out Vector3[] corners))
+            {
+                movement = null;
+                PlayState(animations.StateHash(CharacterAction.Idle));
+                UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+                FinishActive(ResultStatus.Failed, ResultReasons.NoPath);
+                yield break;
+            }
+
+            if (!PlayState(animations.StateHash(CharacterAction.Walking)))
+            {
+                movement = null;
+                PlayState(animations.StateHash(CharacterAction.Idle));
+                UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+                FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                yield break;
+            }
+
+            UpdateReportedState(CharacterAction.Walking, null, next.Controller, updateAction: true, updateSeat: true);
+            next.WorkDisplay?.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Ready);
+            movement = StartCoroutine(WalkAndSit(next.Chair, next.SeatedAction, corners, hipsPosition, forward, approach,
+                next.Furniture, next.IsDraggingFurniture, next.WorkDisplay));
+            yield break;
+        }
+
         movement = null;
-        PlayAction(nextAction);
+        CharacterAction nextAction = standUpNextAction;
+        string nextController = nextAction == CharacterAction.Idle ? ControlledBy.None : standUpController;
+        PlayState(animations.StateHash(nextAction));
+        UpdateReportedState(nextAction, null, nextController, updateAction: true, updateSeat: true);
+        FinishActive(ResultStatus.Completed);
     }
 
     private void OnDisable()
     {
+        FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+        pendingChair = null;
         StopMovement();
         FinishWorkDisplay(StatusDisplayState.Ready);
         if (seated) transform.position = standPosition;
         seated = false;
-        SetSeat(null);
         standingUp = false;
+        UpdateReportedState(CurrentAction, null, ControlledBy.None, updateAction: false, updateSeat: true);
+    }
+
+    private void FinishActive(string status, string reason = null)
+    {
+        System.Action<string, string> callback = activeOutcome;
+        activeOutcome = null;
+        callback?.Invoke(status, reason);
+    }
+
+    private void UpdateReportedState(CharacterAction action, string seatId, string controlledBy, bool updateAction, bool updateSeat)
+    {
+        bool changed = false;
+        if (updateAction && CurrentAction != action)
+        {
+            CurrentAction = action;
+            changed = true;
+        }
+        if (updateSeat && SeatFurnitureId != seatId)
+        {
+            SeatFurnitureId = seatId;
+            changed = true;
+        }
+        if (CurrentControlledBy != controlledBy)
+        {
+            CurrentControlledBy = controlledBy;
+            changed = true;
+        }
+        if (changed) StateChanged?.Invoke();
     }
 
     private bool PlayAction(CharacterAction action)
@@ -292,10 +564,13 @@ public sealed class CharacterActionController : MonoBehaviour
         StateChanged?.Invoke();
     }
 
+    private bool CanPlayState(int state) =>
+        animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null &&
+        state != 0 && animator.HasState(0, state);
+
     private bool PlayState(int state)
     {
-        if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null ||
-            state == 0 || !animator.HasState(0, state)) return false;
+        if (!CanPlayState(state)) return false;
 
         animator.CrossFadeInFixedTime(state, animations.crossFadeSeconds, 0);
         return true;

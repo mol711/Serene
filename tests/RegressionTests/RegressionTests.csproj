@@ -11,6 +11,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/ImportedModelId.cs" Link="ImportedModelId.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Editing/FurnitureEditHistory.cs" Link="FurnitureEditHistory.cs" />

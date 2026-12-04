@@ -101,24 +101,29 @@ public sealed partial class FurnitureEditController
         else if (keyboard.digit5Key.wasPressedThisFrame || keyboard.digit6Key.wasPressedThisFrame)
         {
             CharacterAction seatedAction = keyboard.digit6Key.wasPressedThisFrame ? CharacterAction.Working : CharacterAction.Sitting;
-            FurnitureStatusDisplay workDisplay = null;
-            if (seatedAction == CharacterAction.Working)
-            {
-                float nearestDistance = float.PositiveInfinity;
-                foreach (EditableFurniture item in activeFurniture)
-                {
-                    if (item == null || !item.gameObject.activeInHierarchy || item.Function != FurnitureFunction.StatusDisplay ||
-                        !item.TryGetComponent(out FurnitureStatusDisplay display)) continue;
-                    float distance = selectedFurniture == null ? 0f : (item.transform.position - selectedFurniture.transform.position).sqrMagnitude;
-                    if (distance >= nearestDistance) continue;
-                    nearestDistance = distance;
-                    workDisplay = display;
-                }
-            }
+            FurnitureStatusDisplay workDisplay = seatedAction == CharacterAction.Working
+                ? FindNearestStatusDisplay(selectedFurniture)
+                : null;
             if (!characterActions.TryStartChairAction(selectedFurniture, seatedAction, activeFurniture,
                 () => furnitureDrag.HasMoved, workDisplay))
                 Debug.LogWarning("椅子での動作を開始できません。座れる家具を選び、椅子の前と通路を空けてください。");
         }
+    }
+
+    internal FurnitureStatusDisplay FindNearestStatusDisplay(EditableFurniture chair)
+    {
+        FurnitureStatusDisplay workDisplay = null;
+        float nearestDistance = float.PositiveInfinity;
+        foreach (EditableFurniture item in activeFurniture)
+        {
+            if (item == null || !item.gameObject.activeInHierarchy || item.Function != FurnitureFunction.StatusDisplay ||
+                !item.TryGetComponent(out FurnitureStatusDisplay display)) continue;
+            float distance = chair == null ? 0f : (item.transform.position - chair.transform.position).sqrMagnitude;
+            if (distance >= nearestDistance) continue;
+            nearestDistance = distance;
+            workDisplay = display;
+        }
+        return workDisplay;
     }
 
     private void UpdateFurniturePointer(Mouse mouse, Keyboard keyboard)
