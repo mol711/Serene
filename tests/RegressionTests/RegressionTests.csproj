@@ -36,11 +36,14 @@
     <Compile Include="../../desktop/Serene.App/Services/ChatPersonaViewState.cs" Link="ChatPersonaViewState.cs" />
     <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentExecutableResolver.cs" Link="AgentExecutableResolver.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../desktop/Serene.App/Assets/Personas/**" Link="Assets/Personas/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/Publish-SereneFilter.ps1" Link="tools/Publish-SereneFilter.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="CopyAgentExecutableForTests" AfterTargets="Build">
