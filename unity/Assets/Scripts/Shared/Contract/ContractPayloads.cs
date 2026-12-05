@@ -171,6 +171,7 @@ namespace Serene.Shared.Contract
     public sealed class RoomState
     {
         public string Id { get; set; }
+        public bool EditingFurniture { get; set; }
         public long ObservedAt { get; set; }
     }
 

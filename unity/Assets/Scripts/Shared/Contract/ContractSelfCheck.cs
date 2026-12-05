@@ -10,7 +10,7 @@ namespace Serene.Shared.Contract
     public static class ContractSelfCheck
     {
         public const string ExpectedJson =
-            "{\"contractVersion\":\"1.1\",\"id\":\"00000000-0000-0000-0000-0000000000a1\",\"kind\":\"response\"," +
+            "{\"contractVersion\":\"1.2\",\"id\":\"00000000-0000-0000-0000-0000000000a1\",\"kind\":\"response\"," +
             "\"type\":\"dialogue.reply\",\"replyTo\":\"00000000-0000-0000-0000-0000000000a0\",\"source\":\"agent\"," +
             "\"seq\":2,\"sentAt\":1796371203500,\"payload\":{\"conversationId\":\"main\",\"text\":\"おつかれさま\\\"\\\\\"," +
             "\"emotion\":{\"components\":{\"joy\":0.7,\"surprise\":0.25},\"dominant\":\"joy\",\"mood\":{\"valence\":-0.4,\"arousal\":0.5}}}}";

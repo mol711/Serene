@@ -92,7 +92,7 @@ Pipe A の名前を起動ごとに変える理由は、前回の Agent Core が�
 
 接続したら、クライアント側（Agent Core / Unity）が最初に `hello` を送り、System Core が `hello.ack` を返す。`hello.ack` を受け取るまで、クライアントは他のメッセージを送らない。Unity は `hello.ack` の後すぐに `state.snapshot`（状態の全体）を送る。
 
-`contractVersion` は「メジャー.マイナー」の2つの数字で表す。今の版は `1.1`（`1.0` に `gesture` Intent・`action.gesture`・`character.action` の `gesturing` を足した。2026-12-05）。
+`contractVersion` は「メジャー.マイナー」の2つの数字で表す。今の版は `1.2`。`1.1` で `gesture` Intent・`action.gesture`・`character.action` の `gesturing` を足し、`1.2` で `room.editingFurniture` と家具の状態の送り方（§5.3）を決めた（どちらも 2026-12-05）。
 
 | 違い | 扱い |
 |---|---|
@@ -219,7 +219,7 @@ API キーは System Core だけが持ち、パイプには流さない。
 - `state.request` には response ではなく、`state.snapshot`（event）を送り直して答える。
 - `expression.set` の `args.durationMs` は省いてよい。省くと次の命令まで表情を保つ（本体の笑顔ボタン）。`express` Intent の既定 6 秒（§6.1）は、System Core が `character.command` に変換するときに入れる。
 - 体の動作の命令（`action.*`）は、Unity 側をつなぐまで `failed`（`not_possible`）を返す。
-- `state.changed` は今はキャラクターの部分だけを送る。家具の移動・削除はまだ送らない（家具の削除を表す形も未定）。
+- `state.changed` は今はキャラクターの部分だけを送る。家具の移動・削除はまだ送らない（家具の削除を表す形も未定）。→ 版 1.2 で §5.3 の送り方に決めた。
 
 ### 5.3 状態（state）の中身
 
@@ -232,6 +232,7 @@ API キーは System Core だけが持ち、パイプには流さない。
 | `character.seatFurnitureId` | 座っている家具の ID（なければ null） | Unity |
 | `character.controlledBy` | `agent` / `user` / `none`。今の動作を始めたのが AI かユーザーか（§8） | Unity |
 | `room.id` | 表示中の部屋 | Unity |
+| `room.editingFurniture` | `true` / `false`。ユーザーが家具をドラッグしている間だけ `true`（版 1.2 から。§6.4-4） | Unity |
 | `furniture[]` | `furnitureId`・`capabilities`・`occupied` | Unity |
 | `character.modelId` | 表示中の 3D モデルの ID。人格の切り替えに使う（§5.4） | Unity |
 
@@ -248,6 +249,9 @@ API キーは System Core だけが持ち、パイプには流さない。
 
 - `state.changed` は、変わった部分のまとまりを丸ごと送る（`character` 全体、または変わった家具1つ分）。差分の記法（JSON Patch など）は使わない。
 - 送るのは区切りのよい時点だけにする。家具のドラッグ中は毎フレーム送らず、置き終わった時点で1回送る。
+- 家具のドラッグを始めたときと終えたときに、`room` を `state.changed` で送る（`editingFurniture` が変わるため）。
+- 家具の `occupied` が変わったら（キャラクターが座った・立った）、その家具1つ分を `state.changed` で送る。
+- 家具を足した・消した・部屋を切り替えたときは、`state.snapshot`（全体）を送り直す。`state.changed` には「消した」を表す形がないため。受け取った側は写しを丸ごと置き換える。
 - 各まとまりには観測時刻を付け、Agent Core はそれで情報の古さを判断する。
 
 ### 5.4 会話履歴と人格
@@ -379,7 +383,7 @@ Agent Core に出させない動作:
 1. `expiresAt` を過ぎていないか（既定は発行から 10 秒）。過ぎていれば `expired` で拒否。
 2. §6.1 の表にある Intent で、引数の値が正しいか（表情の名前など）。違えば `unknown_intent` で拒否。
 3. `furnitureId` を指定した場合、状態の写しにその家具があり、座れる家具（`capabilities` に `seat`）か。違えば `not_possible` で拒否。省いた場合はこの確認をせず、Unity に任せる（§6.3-3）。
-4. ユーザーが家具を編集中（ドラッグ中）でないか。編集中なら `busy` で拒否。
+4. ユーザーが家具を編集中（ドラッグ中）でないか。状態の写しの `room.editingFurniture` が `true` なら、体の動作（`idle`・`sit`・`work`・`gesture`）を `busy` で拒否する。`express` は家具に関係しないので拒否しない。
 
 System Core の確認を通っても、Unity で実行できないことがある（経路が塞がれている、椅子が使用中など）。そのときは Unity が `failed` で返す。
 

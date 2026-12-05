@@ -15,8 +15,8 @@ namespace Serene.Shared.Contract
     public static class ContractVersion
     {
         public const int Major = 1;
-        public const int Minor = 1;
-        public const string Current = "1.1";
+        public const int Minor = 2;
+        public const string Current = "1.2";
 
         public static bool TryParse(string value, out int major, out int minor)
         {
