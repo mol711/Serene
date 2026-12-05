@@ -9,14 +9,17 @@ using Serene.Shared.Contract;
 // link [pipe] [hold-seconds] : System Core's real Pipe B server (RuntimeLinkServer). Waits for a running Unity (Play mode
 //                 or a built renderer) and checks hello, state and expression commands (message-contract 5.2).
 // act <verb> [furnitureId] [...] : sends body/expression commands or agent.stopped and logs results + state changes.
+// watch [--hold <sec>] [--pipe <name>] : listens on Pipe B and prints timestamped state.snapshot and state.changed.
 if (args.Length >= 1 && args[0] == "link")
     return await RuntimeLinkCheck.Run(args.Length > 1 ? args[1] : Serene.Shared.RuntimeContract.ResolvePipeName(),
         args.Length > 2 ? int.Parse(args[2]) : 3);
 if (args.Length >= 1 && args[0] == "act")
     return await ActionProbe.Run(args[1..]);
+if (args.Length >= 1 && args[0] == "watch")
+    return await WatchProbe.Run(args[1..]);
 if (args.Length != 2 || (args[0] != "server" && args[0] != "client"))
 {
-    Console.Error.WriteLine("usage: PipeProbe server|client <pipe-name> | link [pipe-name] | act <verb> [furnitureId] [--decision <id>] [--hold <sec>] [--then <verb> [furnitureId] --after <sec>]");
+    Console.Error.WriteLine("usage: PipeProbe server|client <pipe-name> | link [pipe-name] | act <verb> [furnitureId] [--decision <id>] [--hold <sec>] [--then <verb> [furnitureId] --after <sec>] | watch [--hold <sec>] [--pipe <name>]");
     return 2;
 }
 Console.WriteLine($"PIPE_PROBE_RUNTIME side={args[0]} framework={RuntimeInformation.FrameworkDescription} os={RuntimeInformation.OSDescription}");

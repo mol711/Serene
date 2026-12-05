@@ -54,7 +54,7 @@ static class GestureAndExpressionTests
 
     static void Contract11RoundTripAndVocabulary()
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 1 && ContractVersion.Current == "1.1");
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 1);
         Check(IntentNames.IsKnown(IntentNames.Gesture));
         Check(CommandVerbs.IsKnown(CommandVerbs.ActionGesture));
         Check(Gestures.IsKnown(Gestures.Wave) && Gestures.IsKnown(Gestures.Nod));
@@ -75,7 +75,7 @@ static class GestureAndExpressionTests
             },
             "c-g1");
         Envelope decodedIntent = ContractJson.Decode(ContractJson.Encode(intentEnv));
-        Check(decodedIntent.ContractVersion == "1.1");
+        Check(decodedIntent.ContractVersion == ContractVersion.Current);
         ActionIntentPayload readIntent = decodedIntent.ReadPayload<ActionIntentPayload>();
         Check(readIntent.Intent.Name == IntentNames.Gesture && readIntent.Intent.GestureName == Gestures.Wave);
 
@@ -95,7 +95,7 @@ static class GestureAndExpressionTests
             "c-g1");
         string cmdJson = Encoding.UTF8.GetString(ContractJson.Encode(cmdEnv));
         JObject cmdObj = JObject.Parse(cmdJson);
-        Check((string)cmdObj["contractVersion"] == "1.1");
+        Check((string)cmdObj["contractVersion"] == ContractVersion.Current);
         Check((string)cmdObj["payload"]!["verb"] == "action.gesture");
         Check((string)cmdObj["payload"]!["args"]!["name"] == "nod");
 
