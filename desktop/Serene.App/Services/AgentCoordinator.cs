@@ -73,6 +73,7 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly IRuntimeCommandBridge runtimeBridge;
     private readonly PermissionManager permissionManager;
     private readonly PersonaStore personaStore;
+    private readonly PersonaResolver personaResolver;
     private readonly IModelProvider modelProvider;
     private readonly bool ownsModelProvider;
     private readonly string defaultPersonaId;
@@ -83,6 +84,12 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim stateRelayGate = new(1, 1);
+    private readonly object personaGate = new();
+    private string activePersonaId;
+    private string? pendingTargetPersonaId;
+    private Task? activeSwitchTask;
+    private int activeDialogueCount;
+    private CancellationToken activeSessionToken;
     private IMessageChannel? activeChannel;
     private int disposed;
 
@@ -94,12 +101,15 @@ internal sealed class AgentCoordinator : IDisposable
         string defaultConversationId = "main",
         Func<long>? clock = null,
         Action<string>? log = null,
-        IModelProvider? modelProvider = null)
+        IModelProvider? modelProvider = null,
+        PersonaResolver? personaResolver = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
         this.personaStore = personaStore ?? throw new ArgumentNullException(nameof(personaStore));
         this.defaultPersonaId = defaultPersonaId;
+        this.personaResolver = personaResolver ?? new PersonaResolver(defaultPersonaId);
+        activePersonaId = defaultPersonaId;
         this.defaultConversationId = defaultConversationId;
         this.clock = clock ?? UnixTime.NowMilliseconds;
         this.log = log ?? (_ => { });
@@ -123,8 +133,16 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<bool>? ReadyChanged;
     public event Action<ActionResultPayload>? ActionResultSent;
     public event Action<string>? VersionMismatchDetected;
+    public event Action<string>? PersonaChanged;
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
+    public string CurrentPersonaId
+    {
+        get
+        {
+            lock (personaGate) return activePersonaId;
+        }
+    }
 
     // Serves one connected Pipe A channel from hello through disconnect.
     // Returns true if the session became ready (completed hello.ack + session.start.ack), false otherwise.
@@ -204,12 +222,18 @@ internal sealed class AgentCoordinator : IDisposable
                 }
             }
 
-            string memoryPath = personaStore.EnsurePersonaDirectory(defaultPersonaId);
+            string initialPersonaId;
+            lock (personaGate)
+            {
+                initialPersonaId = activePersonaId;
+            }
+
+            string memoryPath = personaStore.EnsurePersonaDirectory(initialPersonaId);
             Envelope sessionReply = await channel.RequestAsync(
                 MessageTypes.SessionStart,
                 new SessionStartPayload
                 {
-                    PersonaId = defaultPersonaId,
+                    PersonaId = initialPersonaId,
                     MemoryPath = memoryPath,
                     ConversationId = defaultConversationId
                 },
@@ -233,17 +257,27 @@ internal sealed class AgentCoordinator : IDisposable
                 return false;
             }
 
-            Volatile.Write(ref activeChannel, channel);
+            lock (personaGate)
+            {
+                activeSessionToken = sessionCts.Token;
+                Volatile.Write(ref activeChannel, channel);
+            }
             becameReady = true;
-            log($"Agent session ready (persona={defaultPersonaId}).");
+            log($"Agent session ready (persona={initialPersonaId}).");
             ReadyChanged?.Invoke(true);
 
             // 8: Send Unity's current state copy to Agent on connect/reconnect.
             if (runtimeBridge.State is StatePayload snapshot)
+            {
                 await RelayStateAsync(channel, MessageTypes.StateSnapshot, snapshot, cancellationToken).ConfigureAwait(false);
+                HandleUnityModelId(snapshot.Character?.ModelId);
+            }
 
             // 7.2: Automatically resend any pending user message once with the exact same id.
             await ResendPendingDialoguesAsync(channel, cancellationToken).ConfigureAwait(false);
+
+            // 5.4: Apply any persona switch requested by Unity while Agent Core was starting/reconnecting.
+            TryStartPendingPersonaSwitch();
 
             await reading.ConfigureAwait(false);
             return becameReady;
@@ -260,7 +294,12 @@ internal sealed class AgentCoordinator : IDisposable
             try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
             CancelAllActiveModelRequests();
 
-            bool wasActive = Interlocked.CompareExchange(ref activeChannel, null, channel) == channel;
+            bool wasActive;
+            lock (personaGate)
+            {
+                wasActive = Interlocked.CompareExchange(ref activeChannel, null, channel) == channel;
+                if (wasActive) activeSessionToken = CancellationToken.None;
+            }
             await channel.DisposeAsync().ConfigureAwait(false);
             try { await reading.ConfigureAwait(false); } catch { }
             if (wasActive)
@@ -273,32 +312,66 @@ internal sealed class AgentCoordinator : IDisposable
         }
     }
 
-    // Sends a user message and waits for its validated dialogue.reply (message-contract 7.1, 7.2).
+    // Sends a user message and waits for its validated dialogue.reply (message-contract 5.4, 7.1, 7.2).
+    // If a persona switch (session.start) is in flight, waits for session.start.ack before sending.
     // If Pipe A drops before the reply arrives, the pending request survives so ServeChannelAsync resends it once on reconnect.
     public async Task<DialogueReplyPayload> SendUserMessageAsync(string text, string? conversationId = null,
+        CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    {
+        (DialogueReplyPayload reply, _) = await SendUserMessageWithPersonaAsync(text, conversationId, cancellationToken, timeout)
+            .ConfigureAwait(false);
+        return reply;
+    }
+
+    public async Task<(DialogueReplyPayload Reply, string PersonaId)> SendUserMessageWithPersonaAsync(
+        string text, string? conversationId = null,
         CancellationToken cancellationToken = default, TimeSpan? timeout = null)
     {
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Message text cannot be empty.", nameof(text));
         string convId = string.IsNullOrWhiteSpace(conversationId) ? defaultConversationId : conversationId;
 
-        IMessageChannel? channel = Volatile.Read(ref activeChannel);
-        if (channel is null)
-            throw new InvalidOperationException("AI が停止しています。再起動中…");
+        IMessageChannel channel;
+        string sentPersonaId;
+        while (true)
+        {
+            Task? switchTask;
+            lock (personaGate)
+            {
+                switchTask = activeSwitchTask;
+                if (switchTask is null)
+                {
+                    IMessageChannel? current = Volatile.Read(ref activeChannel);
+                    if (current is null)
+                        throw new InvalidOperationException("AI が停止しています。再起動中…");
+                    channel = current;
+                    activeDialogueCount++;
+                    sentPersonaId = activePersonaId;
+                    break;
+                }
+            }
 
-        Envelope request = channel.Create(
-            MessageKind.Request,
-            MessageTypes.DialogueUserMessage,
-            new DialogueUserMessagePayload { ConversationId = convId, Text = text },
-            correlationId: Envelope.NewId());
+            if (Volatile.Read(ref activeChannel) is null)
+                throw new InvalidOperationException("AI が停止しています。再起動中…");
+            await switchTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
 
-        var pending = new PendingDialogue(request, convId, text, clock());
-        if (!pendingDialogues.TryAdd(convId, pending))
-            throw new InvalidOperationException("前の返事を待っています。");
-
-        TimeSpan waitLimit = timeout ?? DialogueTimeout;
+        bool trackedDialogue = false;
+        PendingDialogue? pending = null;
         try
         {
+            Envelope request = channel.Create(
+                MessageKind.Request,
+                MessageTypes.DialogueUserMessage,
+                new DialogueUserMessagePayload { ConversationId = convId, Text = text },
+                correlationId: Envelope.NewId());
+
+            pending = new PendingDialogue(request, convId, text, clock());
+            if (!pendingDialogues.TryAdd(convId, pending))
+                throw new InvalidOperationException("前の返事を待っています。");
+            trackedDialogue = true;
+
+            TimeSpan waitLimit = timeout ?? DialogueTimeout;
             try
             {
                 await channel.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -316,11 +389,28 @@ internal sealed class AgentCoordinator : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new TimeoutException($"No dialogue.reply within {waitLimit.TotalSeconds:0.#} s.");
             }
-            return await pending.Completion.Task.ConfigureAwait(false);
+            DialogueReplyPayload reply = await pending.Completion.Task.ConfigureAwait(false);
+            return (reply, sentPersonaId);
         }
         finally
         {
-            pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(convId, pending));
+            if (trackedDialogue && pending is not null)
+                pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(convId, pending));
+
+            bool triggerSwitch = false;
+            lock (personaGate)
+            {
+                activeDialogueCount--;
+                if (activeDialogueCount == 0 &&
+                    activeSwitchTask is null &&
+                    !string.IsNullOrEmpty(pendingTargetPersonaId) &&
+                    !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                {
+                    triggerSwitch = true;
+                }
+            }
+            if (triggerSwitch)
+                TryStartPendingPersonaSwitch();
         }
     }
 
@@ -650,6 +740,7 @@ internal sealed class AgentCoordinator : IDisposable
         IMessageChannel? channel = Volatile.Read(ref activeChannel);
         if (channel is not null)
             _ = RelayStateAsync(channel, MessageTypes.StateSnapshot, snapshot, CancellationToken.None);
+        HandleUnityModelId(snapshot?.Character?.ModelId);
     }
 
     private void OnUnityStateChanged(StatePayload change)
@@ -657,6 +748,172 @@ internal sealed class AgentCoordinator : IDisposable
         IMessageChannel? channel = Volatile.Read(ref activeChannel);
         if (channel is not null)
             _ = RelayStateAsync(channel, MessageTypes.StateChanged, change, CancellationToken.None);
+        HandleUnityModelId(change?.Character?.ModelId);
+    }
+
+    // Resolves modelId -> personaId and schedules a session.start switch when the persona changes (message-contract §5.4).
+    private void HandleUnityModelId(string? modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId)) return;
+
+        string targetPersonaId = personaResolver.ResolveForModel(modelId);
+        if (!PersonaStore.IsValidPersonaId(targetPersonaId))
+        {
+            log($"Resolved invalid personaId for model '{modelId}'; ignoring.");
+            return;
+        }
+
+        bool shouldStartSwitch = false;
+        lock (personaGate)
+        {
+            if (string.Equals(targetPersonaId, activePersonaId, StringComparison.Ordinal) && activeSwitchTask is null)
+            {
+                pendingTargetPersonaId = null;
+                return;
+            }
+            pendingTargetPersonaId = targetPersonaId;
+            if (activeSwitchTask is null && activeDialogueCount == 0 && Volatile.Read(ref activeChannel) is not null)
+                shouldStartSwitch = true;
+        }
+
+        if (shouldStartSwitch)
+            TryStartPendingPersonaSwitch();
+    }
+
+    private void TryStartPendingPersonaSwitch()
+    {
+        TaskCompletionSource? completion = null;
+        lock (personaGate)
+        {
+            if (activeSwitchTask is not null || activeDialogueCount > 0 || Volatile.Read(ref activeChannel) is null)
+                return;
+            if (string.IsNullOrEmpty(pendingTargetPersonaId) ||
+                string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+            {
+                pendingTargetPersonaId = null;
+                return;
+            }
+
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            activeSwitchTask = completion.Task;
+        }
+
+        _ = RunPersonaSwitchLoopAsync(completion);
+    }
+
+    private async Task RunPersonaSwitchLoopAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            while (true)
+            {
+                string targetPersonaId;
+                IMessageChannel? channel;
+                CancellationToken sessionToken;
+                lock (personaGate)
+                {
+                    channel = Volatile.Read(ref activeChannel);
+                    sessionToken = activeSessionToken;
+                    if (channel is null ||
+                        string.IsNullOrEmpty(pendingTargetPersonaId) ||
+                        string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                    {
+                        if (channel is not null) pendingTargetPersonaId = null;
+                        activeSwitchTask = null;
+                        break;
+                    }
+                    targetPersonaId = pendingTargetPersonaId;
+                }
+
+                string memoryPath;
+                try
+                {
+                    memoryPath = personaStore.EnsurePersonaDirectory(targetPersonaId);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    log($"Could not prepare persona '{targetPersonaId}': {ex.Message}");
+                    lock (personaGate)
+                    {
+                        if (string.Equals(pendingTargetPersonaId, targetPersonaId, StringComparison.Ordinal))
+                            pendingTargetPersonaId = null;
+                        activeSwitchTask = null;
+                    }
+                    break;
+                }
+
+                log($"Switching persona to '{targetPersonaId}' via session.start.");
+                Envelope reply;
+                try
+                {
+                    reply = await channel.RequestAsync(
+                        MessageTypes.SessionStart,
+                        new SessionStartPayload
+                        {
+                            PersonaId = targetPersonaId,
+                            MemoryPath = memoryPath,
+                            ConversationId = defaultConversationId
+                        },
+                        SessionStartTimeout,
+                        cancellationToken: sessionToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+                {
+                    log($"Persona switch to '{targetPersonaId}' interrupted: {ex.Message}");
+                    lock (personaGate)
+                    {
+                        // If the channel is still alive (e.g. timeout), stop retrying automatically; if disconnected, keep pending for reconnect.
+                        if (ReferenceEquals(Volatile.Read(ref activeChannel), channel) &&
+                            string.Equals(pendingTargetPersonaId, targetPersonaId, StringComparison.Ordinal))
+                        {
+                            pendingTargetPersonaId = null;
+                        }
+                        activeSwitchTask = null;
+                    }
+                    break;
+                }
+
+                if (reply.Type != MessageTypes.SessionStartAck)
+                {
+                    if (reply.Type == MessageTypes.Error)
+                    {
+                        ErrorPayload err = reply.ReadPayload<ErrorPayload>();
+                        log($"session.start for '{targetPersonaId}' failed: {err.Code}: {err.Message}");
+                    }
+                    else
+                    {
+                        log($"Unexpected response '{reply.Type}' to session.start for '{targetPersonaId}'.");
+                    }
+                    lock (personaGate)
+                    {
+                        if (string.Equals(pendingTargetPersonaId, targetPersonaId, StringComparison.Ordinal))
+                            pendingTargetPersonaId = null;
+                        activeSwitchTask = null;
+                    }
+                    break;
+                }
+
+                string previousPersonaId;
+                lock (personaGate)
+                {
+                    previousPersonaId = activePersonaId;
+                    activePersonaId = targetPersonaId;
+                    if (string.Equals(pendingTargetPersonaId, targetPersonaId, StringComparison.Ordinal))
+                        pendingTargetPersonaId = null;
+                }
+
+                log($"Persona switched: {previousPersonaId} -> {targetPersonaId}.");
+                PersonaChanged?.Invoke(targetPersonaId);
+            }
+        }
+        finally
+        {
+            lock (personaGate)
+            {
+                activeSwitchTask = null;
+            }
+            completion.TrySetResult();
+        }
     }
 
     private async Task RelayStateAsync(IMessageChannel channel, string type, StatePayload payload, CancellationToken cancellationToken)

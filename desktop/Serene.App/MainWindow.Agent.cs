@@ -25,7 +25,9 @@ public partial class MainWindow
 {
     private readonly ObservableCollection<ChatDisplayMessage> chatMessages = new();
     private ChatStrings chatStrings = ChatStrings.Default;
+    private ChatPersonaViewState? personaViewState;
     private string assistantDisplayName = ChatStrings.Default.SenderAssistant;
+    private string? pendingUiPersonaId;
     private AgentSessionStatus currentAgentStatus = AgentSessionStatus.Starting;
     private bool isWaitingForReply;
     private bool errorBannerAllowsRetry;
@@ -34,22 +36,18 @@ public partial class MainWindow
     private void StartAgentIntegration()
     {
         chatStrings = ChatStrings.LoadDefault(log: message => sessionLog.Append("ChatStrings " + message));
-        try
-        {
-            personaStore.EnsurePersonaDirectory(activePersonaId);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            sessionLog.Append($"PersonaStore Could not prepare persona '{activePersonaId}': {ex.GetType().Name}");
-        }
-        assistantDisplayName = personaStore.ResolveAssistantDisplayName(activePersonaId, chatStrings);
-        ApplyChatStrings();
+        personaViewState = new ChatPersonaViewState(
+            personaStore,
+            chatStrings,
+            log: message => sessionLog.Append("PersonaStore " + message));
 
         ChatMessagesList.ItemsSource = chatMessages;
-        LoadInitialHistory();
+        ApplyChatStrings();
+        ApplyPersonaSnapshot(personaViewState.LoadPersona(activePersonaId), announceSwitch: false);
 
         agentRuntime.StatusChanged += status => Dispatcher.InvokeAsync(() => ShowAgentStatus(status));
         agentCoordinator.ActionResultSent += result => Dispatcher.InvokeAsync(() => ShowActionResult(result));
+        agentCoordinator.PersonaChanged += personaId => Dispatcher.InvokeAsync(() => HandlePersonaChanged(personaId));
         ShowAgentStatus(AgentSessionStatus.Starting);
         agentRuntime.Start();
     }
@@ -66,11 +64,34 @@ public partial class MainWindow
         ThinkingText.Text = chatStrings.ThinkingMessage;
     }
 
-    private void LoadInitialHistory()
+    private void HandlePersonaChanged(string personaId)
     {
+        if (string.IsNullOrWhiteSpace(personaId)) return;
+        if (isWaitingForReply)
+        {
+            pendingUiPersonaId = personaId;
+            return;
+        }
+        SwitchUiPersona(personaId);
+    }
+
+    private void SwitchUiPersona(string personaId)
+    {
+        if (personaViewState is null || string.Equals(personaId, activePersonaId, StringComparison.Ordinal))
+            return;
+
+        ChatPersonaSnapshot snapshot = personaViewState.LoadPersona(personaId);
+        ApplyPersonaSnapshot(snapshot, announceSwitch: true);
+    }
+
+    private void ApplyPersonaSnapshot(ChatPersonaSnapshot snapshot, bool announceSwitch)
+    {
+        activePersonaId = snapshot.PersonaId;
+        assistantDisplayName = snapshot.AssistantDisplayName;
+        ThinkingSenderText.Text = assistantDisplayName;
+
         chatMessages.Clear();
-        IReadOnlyList<ChatHistoryItem> items = ChatHistoryLoader.LoadRecentMessages(personaStore, personaId: activePersonaId);
-        foreach (ChatHistoryItem item in items)
+        foreach (ChatHistoryItem item in snapshot.Messages)
         {
             chatMessages.Add(new ChatDisplayMessage
             {
@@ -85,6 +106,9 @@ public partial class MainWindow
         UpdateEmptyHistoryVisibility();
         if (chatMessages.Count > 0)
             ScrollChatToBottom();
+
+        if (announceSwitch && currentAgentStatus == AgentSessionStatus.Ready)
+            AgentStatus.Text = chatStrings.FormatPersonaSwitched(assistantDisplayName);
     }
 
     private void ShowAgentStatus(AgentSessionStatus status)
@@ -180,17 +204,30 @@ public partial class MainWindow
         ScrollChatToBottom();
 
         AgentActionText.Text = string.Empty;
+        string sentPersonaId = activePersonaId;
+        string sentAssistantName = assistantDisplayName;
+        bool appendedReplyForPreviousPersona = false;
         try
         {
-            DialogueReplyPayload reply = await agentRuntime.SendUserMessageAsync(text, cancellationToken: lifetime.Token);
+            (DialogueReplyPayload reply, string replyPersonaId) =
+                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: lifetime.Token);
 
-            chatMessages.Add(new ChatDisplayMessage
+            if (string.Equals(replyPersonaId, sentPersonaId, StringComparison.Ordinal))
             {
-                IsUser = false,
-                Sender = assistantDisplayName,
-                Text = reply.Text,
-                EmotionLabel = chatStrings.GetEmotionLabel(reply.Emotion?.Dominant)
-            });
+                chatMessages.Add(new ChatDisplayMessage
+                {
+                    IsUser = false,
+                    Sender = sentAssistantName,
+                    Text = reply.Text,
+                    EmotionLabel = chatStrings.GetEmotionLabel(reply.Emotion?.Dominant)
+                });
+                appendedReplyForPreviousPersona = true;
+            }
+            else
+            {
+                // Sent while session.start was in flight: switch UI directly to the new persona's persisted history.
+                pendingUiPersonaId = replyPersonaId;
+            }
 
             // Clear input only on success; preserve text on failure so the user can edit or retry (§7.2, §8).
             lastFailedInputText = null;
@@ -240,6 +277,18 @@ public partial class MainWindow
             UpdateEmptyHistoryVisibility();
             UpdateInputActionStates();
             ScrollChatToBottom();
+            if (!string.IsNullOrEmpty(pendingUiPersonaId))
+            {
+                string nextPersonaId = pendingUiPersonaId;
+                pendingUiPersonaId = null;
+                if (!string.Equals(nextPersonaId, activePersonaId, StringComparison.Ordinal))
+                {
+                    if (appendedReplyForPreviousPersona)
+                        _ = Dispatcher.InvokeAsync(() => SwitchUiPersona(nextPersonaId), DispatcherPriority.Background);
+                    else
+                        SwitchUiPersona(nextPersonaId);
+                }
+            }
             if (IsActive)
                 DialogueInput.Focus();
         }

@@ -31,6 +31,7 @@ internal sealed record ChatStrings
     public string StatusVersionMismatch { get; init; } = "AI の版が合いません。";
     public string StatusFailed { get; init; } = "AI を起動できません";
     public string StatusStopped { get; init; } = "AI は停止中";
+    public string StatusPersonaSwitched { get; init; } = "{name} に切り替えました";
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
@@ -116,6 +117,7 @@ internal sealed record ChatStrings
                 StatusVersionMismatch = ReadString(obj, "statusVersionMismatch", Default.StatusVersionMismatch),
                 StatusFailed = ReadString(obj, "statusFailed", Default.StatusFailed),
                 StatusStopped = ReadString(obj, "statusStopped", Default.StatusStopped),
+                StatusPersonaSwitched = ReadString(obj, "statusPersonaSwitched", Default.StatusPersonaSwitched),
                 LogLocationTemplate = ReadString(obj, "logLocationTemplate", Default.LogLocationTemplate),
                 ErrorAuthFailed = ReadString(obj, "errorAuthFailed", Default.ErrorAuthFailed),
                 ErrorQuotaExceeded = ReadString(obj, "errorQuotaExceeded", Default.ErrorQuotaExceeded),
@@ -158,6 +160,14 @@ internal sealed record ChatStrings
         return LogLocationTemplate.Contains("{path}", StringComparison.Ordinal)
             ? LogLocationTemplate.Replace("{path}", safePath, StringComparison.Ordinal)
             : $"{LogLocationTemplate} {safePath}".Trim();
+    }
+
+    public string FormatPersonaSwitched(string assistantName)
+    {
+        string safeName = string.IsNullOrWhiteSpace(assistantName) ? SenderAssistant : assistantName;
+        return StatusPersonaSwitched.Contains("{name}", StringComparison.Ordinal)
+            ? StatusPersonaSwitched.Replace("{name}", safeName, StringComparison.Ordinal)
+            : StatusPersonaSwitched;
     }
 
     public string? GetEmotionLabel(string? dominant) => dominant switch

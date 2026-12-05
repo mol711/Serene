@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Newtonsoft.Json;
@@ -7,10 +8,78 @@ using Newtonsoft.Json.Linq;
 
 namespace Serene.Desktop;
 
+// Resolves which personaId to use for a given Unity 3D modelId (message-contract §5.4):
+// modelPersonas[modelId] -> DefaultModelPersonas[modelId] -> personaId -> "mogana".
+internal sealed class PersonaResolver
+{
+    public static IReadOnlyDictionary<string, string> DefaultModelPersonas { get; } =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["mogana"] = PersonaStore.DefaultPersonaId,
+            ["sendagaya-shino"] = "shino"
+        };
+
+    private readonly Dictionary<string, string> modelPersonas;
+
+    public PersonaResolver(
+        string? fallbackPersonaId = null,
+        IReadOnlyDictionary<string, string>? modelPersonas = null,
+        Action<string>? log = null)
+    {
+        string trimmedFallback = (fallbackPersonaId ?? string.Empty).Trim();
+        FallbackPersonaId = PersonaStore.IsValidPersonaId(trimmedFallback)
+            ? trimmedFallback
+            : PersonaStore.DefaultPersonaId;
+
+        this.modelPersonas = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (modelPersonas is null) return;
+
+        foreach (KeyValuePair<string, string> entry in modelPersonas)
+        {
+            string key = (entry.Key ?? string.Empty).Trim();
+            string value = (entry.Value ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(key))
+            {
+                log?.Invoke("settings.json modelPersonas has an empty modelId key; ignoring.");
+                continue;
+            }
+            if (!PersonaStore.IsValidPersonaId(value))
+            {
+                log?.Invoke($"settings.json modelPersonas['{key}'] has invalid personaId; ignoring.");
+                continue;
+            }
+            this.modelPersonas[key] = value;
+        }
+    }
+
+    public string FallbackPersonaId { get; }
+    public IReadOnlyDictionary<string, string> ModelPersonas => modelPersonas;
+
+    public string ResolveForModel(string? modelId)
+    {
+        if (!string.IsNullOrWhiteSpace(modelId))
+        {
+            string key = modelId.Trim();
+            if (modelPersonas.TryGetValue(key, out string? mapped) &&
+                PersonaStore.IsValidPersonaId(mapped))
+            {
+                return mapped;
+            }
+            if (DefaultModelPersonas.TryGetValue(key, out string? builtIn) &&
+                PersonaStore.IsValidPersonaId(builtIn))
+            {
+                return builtIn;
+            }
+        }
+        return FallbackPersonaId;
+    }
+}
+
 internal sealed class SettingsStore
 {
     private const string ImagePathKey = "ImagePath";
     private const string PersonaIdKey = "personaId";
+    private const string ModelPersonasKey = "modelPersonas";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -38,6 +107,49 @@ internal sealed class SettingsStore
         if (root is null)
             return PersonaStore.DefaultPersonaId;
 
+        return ParsePersonaId(root, log);
+    }
+
+    // Reads modelPersonas ("modelId -> personaId") from settings.json (message-contract §5.4).
+    // Invalid entries are ignored and logged.
+    public IReadOnlyDictionary<string, string> LoadModelPersonas(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath))
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+
+        return ParseModelPersonas(root, log);
+    }
+
+    // Loads personaId and modelPersonas together in a single read of settings.json (message-contract §5.4).
+    public PersonaResolver LoadPersonaResolver(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath))
+            return new PersonaResolver(PersonaStore.DefaultPersonaId);
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return new PersonaResolver(PersonaStore.DefaultPersonaId);
+
+        string fallback = ParsePersonaId(root, log);
+        Dictionary<string, string> map = ParseModelPersonas(root, log);
+        return new PersonaResolver(fallback, map);
+    }
+
+    // Preserves personaId, modelPersonas and any unknown keys in settings.json when updating ImagePath.
+    public void SaveImagePath(string imagePath)
+    {
+        JObject root = TryReadObject(log: null) ?? new JObject();
+        root[ImagePathKey] = imagePath;
+        string json = root.ToString(Formatting.Indented);
+        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+    }
+
+    private static string ParsePersonaId(JObject root, Action<string>? log)
+    {
         if (!root.TryGetValue(PersonaIdKey, StringComparison.Ordinal, out JToken? token) ||
             token.Type == JTokenType.Null)
         {
@@ -60,13 +172,47 @@ internal sealed class SettingsStore
         return candidate;
     }
 
-    // Preserves personaId and any unknown keys in settings.json when updating ImagePath.
-    public void SaveImagePath(string imagePath)
+    private static Dictionary<string, string> ParseModelPersonas(JObject root, Action<string>? log)
     {
-        JObject root = TryReadObject(log: null) ?? new JObject();
-        root[ImagePathKey] = imagePath;
-        string json = root.ToString(Formatting.Indented);
-        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!root.TryGetValue(ModelPersonasKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return result;
+        }
+
+        if (token is not JObject mapObject)
+        {
+            log?.Invoke("settings.json modelPersonas is not an object; ignoring.");
+            return result;
+        }
+
+        foreach (JProperty property in mapObject.Properties())
+        {
+            string key = (property.Name ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(key))
+            {
+                log?.Invoke("settings.json modelPersonas has an empty modelId key; ignoring.");
+                continue;
+            }
+
+            if (property.Value is null || property.Value.Type != JTokenType.String)
+            {
+                log?.Invoke($"settings.json modelPersonas['{key}'] is not a string; ignoring.");
+                continue;
+            }
+
+            string candidate = ((string?)property.Value ?? string.Empty).Trim();
+            if (!PersonaStore.IsValidPersonaId(candidate))
+            {
+                log?.Invoke($"settings.json modelPersonas['{key}'] has invalid personaId; ignoring.");
+                continue;
+            }
+
+            result[key] = candidate;
+        }
+
+        return result;
     }
 
     private JObject? TryReadObject(Action<string>? log)
@@ -77,7 +223,7 @@ internal sealed class SettingsStore
             string json = File.ReadAllText(settingsPath, Encoding.UTF8);
             var token = JToken.Parse(json);
             if (token is JObject obj) return obj;
-            log?.Invoke($"settings.json root is not an object; using defaults.");
+            log?.Invoke("settings.json root is not an object; using defaults.");
             return null;
         }
         catch (Exception ex) when (

@@ -14,6 +14,7 @@
   "statusVersionMismatch": "AI の版が合いません。",
   "statusFailed": "AI を起動できません",
   "statusStopped": "AI は停止中",
+  "statusPersonaSwitched": "{name} に切り替えました",
   "logLocationTemplate": "ログの場所: {path}",
   "errorAuthFailed": "API キーが設定されていないか無効です。環境変数 SERENE_GEMINI_API_KEY を確認してください。",
   "errorQuotaExceeded": "利用枠の上限に達しました。しばらく時間をおいてから試してください。",

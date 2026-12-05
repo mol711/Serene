@@ -173,6 +173,10 @@ internal sealed class AgentRuntime : IAsyncDisposable
         CancellationToken cancellationToken = default, TimeSpan? timeout = null) =>
         coordinator.SendUserMessageAsync(text, conversationId, cancellationToken, timeout);
 
+    public Task<(DialogueReplyPayload Reply, string PersonaId)> SendUserMessageWithPersonaAsync(string text, string? conversationId = null,
+        CancellationToken cancellationToken = default, TimeSpan? timeout = null) =>
+        coordinator.SendUserMessageWithPersonaAsync(text, conversationId, cancellationToken, timeout);
+
     private async Task SuperviseAsync(CancellationToken stop)
     {
         log($"AgentRuntime started (mode={(inProcess ? "in-process" : "pipe")}).");
