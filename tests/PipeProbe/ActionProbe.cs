@@ -166,9 +166,12 @@ static class ActionProbe
     static async Task<CommandResultPayload> SendSpecAsync(RuntimeLinkServer server, CommandSpec spec, string decisionId,
         ConcurrentDictionary<string, byte> expectedCommands)
     {
-        CharacterCommandArgs args = spec.Verb == CommandVerbs.ExpressionSet
-            ? new CharacterCommandArgs { Expression = spec.Target ?? Expressions.Happy }
-            : new CharacterCommandArgs { FurnitureId = spec.Target };
+        CharacterCommandArgs args = spec.Verb switch
+        {
+            CommandVerbs.ExpressionSet => new CharacterCommandArgs { Expression = spec.Target ?? Expressions.Happy },
+            CommandVerbs.ActionGesture => new CharacterCommandArgs { Name = spec.Target },
+            _ => new CharacterCommandArgs { FurnitureId = spec.Target }
+        };
         CommandResultPayload first = await server.SendCommandAsync(spec.Verb, args, decisionId);
         if (first.CommandId != null) expectedCommands[first.CommandId] = 0;
         return first;
@@ -259,8 +262,8 @@ static class ActionProbe
     static void PrintUsage()
     {
         Console.Error.WriteLine(
-            "usage: PipeProbe act <verb> [furnitureId] [--decision <id>] [--hold <sec>] " +
-            "[--then <verb> [furnitureId] --after <sec>] [--expression <name>] [--linger <sec>] [--pipe <name>]");
+            "usage: PipeProbe act <verb> [target] [--decision <id>] [--hold <sec>] " +
+            "[--then <verb> [target] --after <sec>] [--expression <name>] [--linger <sec>] [--pipe <name>]");
     }
 
     static async Task<bool> Until(Func<bool> condition, TimeSpan timeout)

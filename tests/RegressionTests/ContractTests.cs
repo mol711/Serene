@@ -226,7 +226,7 @@ static class ContractTests
 
     static void UnknownTypeDecodes()
     {
-        string json = """{"contractVersion":"1.1","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
+        string json = """{"contractVersion":"1.2","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
         Envelope envelope = ContractJson.Decode(Utf8(json));
         Check(!MessageCatalog.IsKnown(envelope.Type) && envelope.Id == "u");
         Check(ContractVersion.Check(envelope.ContractVersion) == VersionCompatibility.MinorDiffers);
@@ -250,7 +250,9 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Check("1.0") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.1");
+        Check(ContractVersion.Check("1.1") == VersionCompatibility.Same);
+        Check(ContractVersion.Check("1.0") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.0"));
         Check(ContractVersion.Check("1.7") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.7"));
         Check(ContractVersion.Check("2.0") == VersionCompatibility.MajorDiffers && !ContractVersion.CanConnect("2.0"));
         Check(ContractVersion.Check("0.9") == VersionCompatibility.MajorDiffers);

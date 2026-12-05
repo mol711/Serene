@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/ExpressionMapResolver.cs" Link="ExpressionMapResolver.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/ImportedModelId.cs" Link="ImportedModelId.cs" />

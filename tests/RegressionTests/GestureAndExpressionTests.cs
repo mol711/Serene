@@ -1,0 +1,547 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Serene.Agent.Core;
+using Serene.Characters;
+using Serene.Desktop;
+using Serene.Shared.Contract;
+
+// B3 (gesture intent/command/lifecycle) and B4 (ExpressionMap weight resolution) regression tests.
+[SupportedOSPlatform("windows")]
+static class GestureAndExpressionTests
+{
+    public static (string Name, Func<Task> Run)[] All => new (string, Func<Task>)[]
+    {
+        ("b3 contract 1.1 vocabulary and gesture payload round trip", Sync(Contract11RoundTripAndVocabulary)),
+        ("b3 permission manager allows wave/nod and rejects unknown/missing gesture names", Sync(PermissionManagerGestureRules)),
+        ("b3 command translator converts gesture intent to action.gesture with args.name", Sync(CommandTranslatorGesture)),
+        ("b3 agent structured output schema, prompt and parser handle valid and invalid gesture names", Sync(AgentStructuredOutputGestureParsing)),
+        ("b3 system prompt forbids gesture and gesture promises when character.action is not idle", Sync(SystemPromptForbidsGestureWhenNotIdle)),
+        ("b3 dummy responder prioritizes gesture keywords before existing sit/work/idle rules", DummyResponderGestureRules),
+        ("b3 gesture lifecycle emits accepted then exactly one terminal result over Pipe A and tracker", GestureLifecycleSingleTerminal),
+        ("b4 expression map resolver matches default presets, supports remapping/custom keys, warns once and falls back", Sync(ExpressionMapResolverRules)),
+    };
+
+    static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
+    static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }
+
+    static async Task WaitUntil(Func<bool> condition, string what, int timeoutMs = 8000)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (clock.ElapsedMilliseconds > timeoutMs) throw new TimeoutException("Timed out waiting for " + what);
+            await Task.Delay(25);
+        }
+    }
+
+    static async Task TemporaryAsync(Func<string, Task> action)
+    {
+        string parent = Path.GetFullPath(Path.GetTempPath());
+        string directory = Path.Combine(parent, "serene-b3b4-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try { await action(directory); }
+        finally
+        {
+            string resolved = Path.GetFullPath(directory);
+            Check(Path.GetDirectoryName(resolved) == parent.TrimEnd(Path.DirectorySeparatorChar), "Unexpected cleanup path");
+            Directory.Delete(resolved, recursive: true);
+        }
+    }
+
+    static void Contract11RoundTripAndVocabulary()
+    {
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 1 && ContractVersion.Current == "1.1");
+        Check(IntentNames.IsKnown(IntentNames.Gesture));
+        Check(CommandVerbs.IsKnown(CommandVerbs.ActionGesture));
+        Check(Gestures.IsKnown(Gestures.Wave) && Gestures.IsKnown(Gestures.Nod));
+        Check(!Gestures.IsKnown(null) && !Gestures.IsKnown("") && !Gestures.IsKnown("bow") && !Gestures.IsKnown("Wave"));
+        Check(CharacterActions.Gesturing == "gesturing");
+
+        // Round-trip action.intent (gesture/wave)
+        Envelope intentEnv = Envelope.Create(
+            MessageKind.Command,
+            MessageTypes.ActionIntent,
+            MessageSource.Agent,
+            1,
+            new ActionIntentPayload
+            {
+                DecisionId = "d-g1",
+                ExpiresAt = 1796371213500,
+                Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
+            },
+            "c-g1");
+        Envelope decodedIntent = ContractJson.Decode(ContractJson.Encode(intentEnv));
+        Check(decodedIntent.ContractVersion == "1.1");
+        ActionIntentPayload readIntent = decodedIntent.ReadPayload<ActionIntentPayload>();
+        Check(readIntent.Intent.Name == IntentNames.Gesture && readIntent.Intent.GestureName == Gestures.Wave);
+
+        // Round-trip character.command (action.gesture + args.name)
+        Envelope cmdEnv = Envelope.Create(
+            MessageKind.Command,
+            MessageTypes.CharacterCommand,
+            MessageSource.System,
+            2,
+            new CharacterCommandPayload
+            {
+                CommandId = "cmd-g1",
+                DecisionId = "d-g1",
+                Verb = CommandVerbs.ActionGesture,
+                Args = new CharacterCommandArgs { Name = Gestures.Nod }
+            },
+            "c-g1");
+        string cmdJson = Encoding.UTF8.GetString(ContractJson.Encode(cmdEnv));
+        JObject cmdObj = JObject.Parse(cmdJson);
+        Check((string)cmdObj["contractVersion"] == "1.1");
+        Check((string)cmdObj["payload"]!["verb"] == "action.gesture");
+        Check((string)cmdObj["payload"]!["args"]!["name"] == "nod");
+
+        Envelope decodedCmd = ContractJson.Decode(Encoding.UTF8.GetBytes(cmdJson));
+        CharacterCommandPayload readCmd = decodedCmd.ReadPayload<CharacterCommandPayload>();
+        Check(readCmd.Verb == CommandVerbs.ActionGesture && readCmd.Args.Name == Gestures.Nod);
+
+        // Round-trip state.changed with character.action = "gesturing"
+        Envelope stateEnv = Envelope.Create(
+            MessageKind.Event,
+            MessageTypes.StateChanged,
+            MessageSource.Unity,
+            3,
+            new StatePayload
+            {
+                Character = new CharacterState
+                {
+                    Action = CharacterActions.Gesturing,
+                    Expression = Expressions.Happy,
+                    ControlledBy = ControlledBy.Agent,
+                    ObservedAt = 1000
+                }
+            });
+        StatePayload readState = ContractJson.Decode(ContractJson.Encode(stateEnv)).ReadPayload<StatePayload>();
+        Check(readState.Character.Action == CharacterActions.Gesturing);
+    }
+
+    static void PermissionManagerGestureRules()
+    {
+        long now = 10_000;
+        bool editing = false;
+        var pm = new PermissionManager(() => now, () => editing);
+        var state = new StatePayload
+        {
+            Character = new CharacterState { Action = CharacterActions.Idle, Expression = Expressions.Neutral, ObservedAt = now }
+        };
+
+        Check(pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "g-wave",
+            ExpiresAt = 20_000,
+            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
+        }, state).Outcome == PermissionOutcome.Allowed);
+
+        Check(pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "g-nod",
+            ExpiresAt = 20_000,
+            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Nod }
+        }, state).Outcome == PermissionOutcome.Allowed);
+
+        // Duplicate decisionId
+        Check(pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "g-wave",
+            ExpiresAt = 20_000,
+            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
+        }, state).Outcome == PermissionOutcome.Duplicate);
+
+        // Out-of-vocabulary or missing gesture name -> rejected with unknown_intent (same as bad expression)
+        foreach (string badName in new[] { null, "", "   ", "bow", "WAVE", "Gesture_Wave" })
+        {
+            PermissionDecision decision = pm.Evaluate(new ActionIntentPayload
+            {
+                DecisionId = "g-bad-" + (badName ?? "null"),
+                ExpiresAt = 20_000,
+                Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = badName }
+            }, state);
+            Check(decision.Outcome == PermissionOutcome.Rejected && decision.Reason == ResultReasons.UnknownIntent,
+                $"Expected unknown_intent for '{badName ?? "null"}', got {decision.Outcome}/{decision.Reason}");
+        }
+
+        // Expired -> expired
+        Check(pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "g-exp",
+            ExpiresAt = 9_999,
+            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
+        }, state) == PermissionDecision.Reject(ResultReasons.Expired));
+
+        // Furniture editing -> busy
+        editing = true;
+        Check(pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "g-busy",
+            ExpiresAt = 20_000,
+            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
+        }, state) == PermissionDecision.Reject(ResultReasons.Busy));
+    }
+
+    static void CommandTranslatorGesture()
+    {
+        TranslatedCommand wave = CommandTranslator.Translate(new ActionIntent
+        {
+            Name = IntentNames.Gesture,
+            GestureName = Gestures.Wave
+        });
+        Check(wave.Verb == CommandVerbs.ActionGesture);
+        Check(wave.Args.Name == Gestures.Wave);
+        Check(wave.Args.Expression == null && wave.Args.FurnitureId == null && wave.Args.DurationMs == null);
+
+        TranslatedCommand nod = CommandTranslator.Translate(new ActionIntent
+        {
+            Name = IntentNames.Gesture,
+            GestureName = Gestures.Nod
+        });
+        Check(nod.Verb == CommandVerbs.ActionGesture && nod.Args.Name == Gestures.Nod);
+    }
+
+    static void AgentStructuredOutputGestureParsing()
+    {
+        // Schema includes gesture in intent.name enum and gestureName enum (wave, nod).
+        JObject schema = DialogueOutputSchema.CreateSchema();
+        JObject intentProps = (JObject)schema["properties"]!["intent"]!["properties"]!;
+        var intentEnum = ((JArray)intentProps["name"]!["enum"]!).Select(t => (string)t).ToList();
+        Check(intentEnum.Contains(IntentNames.Gesture), "Schema intent.name enum must contain gesture");
+        var gestureEnum = ((JArray)intentProps["gestureName"]!["enum"]!).Select(t => (string)t).ToList();
+        Check(gestureEnum.SequenceEqual(new[] { Gestures.Wave, Gestures.Nod }), "Schema gestureName enum must be wave/nod");
+
+        // System prompt instructs the persona that wave/nod gestures are available.
+        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" }, null);
+        Check(prompt.Contains("gesture", StringComparison.Ordinal) &&
+            prompt.Contains("wave", StringComparison.Ordinal) &&
+            prompt.Contains("nod", StringComparison.Ordinal) &&
+            prompt.Contains("手を振", StringComparison.Ordinal) &&
+            prompt.Contains("うなず", StringComparison.Ordinal),
+            "System prompt must describe wave and nod gestures");
+
+        static string MakeGestureJson(string reply, object gestureName, bool includeGestureName = true)
+        {
+            var intent = new JObject { ["name"] = IntentNames.Gesture };
+            if (includeGestureName)
+                intent["gestureName"] = gestureName == null ? JValue.CreateNull() : JToken.FromObject(gestureName);
+
+            return new JObject
+            {
+                ["reply"] = reply,
+                ["emotion"] = new JObject
+                {
+                    ["components"] = new JObject
+                    {
+                        [EmotionComponents.Joy] = 0.8,
+                        [EmotionComponents.Sadness] = 0.0,
+                        [EmotionComponents.Anger] = 0.0,
+                        [EmotionComponents.Surprise] = 0.0,
+                        [EmotionComponents.Curiosity] = 0.2,
+                        [EmotionComponents.Boredom] = 0.0
+                    },
+                    ["dominant"] = EmotionComponents.Joy,
+                    ["mood"] = new JObject { ["valence"] = 0.5, ["arousal"] = 0.5 }
+                },
+                ["intent"] = intent
+            }.ToString(Formatting.None);
+        }
+
+        // Valid gesture names (including whitespace/case normalization)
+        DialogueDecision wave = LlmDialogueResponder.ParseDecision(MakeGestureJson("やっほー！", "wave"));
+        Check(wave.ReplyText == "やっほー！" && wave.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Wave });
+
+        DialogueDecision nod = LlmDialogueResponder.ParseDecision(MakeGestureJson("うん、わかったよ。", " NOD "));
+        Check(nod.ReplyText == "うん、わかったよ。" && nod.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Nod });
+
+        // Missing, null, empty, wrong-type, or unknown gestureName -> keep reply text, emit NO Intent.
+        string[] invalidJsons =
+        {
+            MakeGestureJson("名前なし", null, includeGestureName: false),
+            MakeGestureJson("null名前", null, includeGestureName: true),
+            MakeGestureJson("空文字名前", "", includeGestureName: true),
+            MakeGestureJson("語彙外名前", "dance", includeGestureName: true),
+            MakeGestureJson("ステート名直書き", "Gesture_Wave", includeGestureName: true),
+            MakeGestureJson("数値名前", 123, includeGestureName: true),
+        };
+        foreach (string json in invalidJsons)
+        {
+            DialogueDecision parsed = LlmDialogueResponder.ParseDecision(json);
+            Check(!string.IsNullOrWhiteSpace(parsed.ReplyText), "Reply text must be preserved");
+            Check(parsed.Intent == null, "Invalid gestureName must drop Intent: " + json);
+        }
+    }
+
+    static void SystemPromptForbidsGestureWhenNotIdle()
+    {
+        var persona = new PersonaDocument { PersonaId = "mogana", Name = "もがな" };
+        var sittingState = new StatePayload
+        {
+            Character = new CharacterState
+            {
+                Action = CharacterActions.Sitting,
+                Expression = Expressions.Neutral,
+                SeatFurnitureId = "chair-01",
+                ControlledBy = ControlledBy.Agent,
+                ObservedAt = 100
+            }
+        };
+
+        string sittingPrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, sittingState);
+        Check(sittingPrompt.Contains("character.action", StringComparison.Ordinal), "Prompt must name character.action");
+        Check(sittingPrompt.Contains(CharacterActions.Sitting, StringComparison.Ordinal), "Prompt must include current sitting action");
+        Check(sittingPrompt.Contains(CharacterActions.Walking, StringComparison.Ordinal) &&
+            sittingPrompt.Contains(CharacterActions.Working, StringComparison.Ordinal) &&
+            sittingPrompt.Contains(CharacterActions.Gesturing, StringComparison.Ordinal),
+            "Prompt must list non-idle actions where gesture is forbidden");
+        Check(sittingPrompt.Contains("idle ではない", StringComparison.Ordinal) &&
+            sittingPrompt.Contains("決して \"gesture\" を出さず", StringComparison.Ordinal),
+            "Prompt must explicitly forbid gesture when not idle");
+        Check(sittingPrompt.Contains("約束しない", StringComparison.Ordinal) &&
+            sittingPrompt.Contains("\"idle\" を出す", StringComparison.Ordinal),
+            "Prompt must forbid promising wave/nod in reply and suggest standing up via idle");
+
+        // When idle, the non-idle turn warning line should not appear.
+        var idleState = new StatePayload
+        {
+            Character = new CharacterState
+            {
+                Action = CharacterActions.Idle,
+                Expression = Expressions.Neutral,
+                ControlledBy = ControlledBy.None,
+                ObservedAt = 100
+            }
+        };
+        string idlePrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, idleState);
+        Check(idlePrompt.Contains("character.action): idle", StringComparison.Ordinal), "Idle prompt must include current idle action");
+        Check(!idlePrompt.Contains("このターンでは gesture", StringComparison.Ordinal), "Idle prompt must not include non-idle turn warning");
+    }
+
+    static async Task DummyResponderGestureRules()
+    {
+        var responder = new DummyDialogueResponder();
+        Task<DialogueDecision> Ask(string text) =>
+            responder.RespondAsync(new DialogueRequest("mogana", null, "main", text, null, Array.Empty<ConversationEntry>()));
+
+        DialogueDecision wave = await Ask("手を振って");
+        Check(wave.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Wave });
+
+        DialogueDecision nod = await Ask("うなずいて");
+        Check(nod.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Nod });
+
+        // Gesture keywords must take precedence over existing "座" / "仕事" / "立" rules.
+        DialogueDecision waveOverSit = await Ask("座らずに手を振って");
+        Check(waveOverSit.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Wave });
+
+        DialogueDecision nodOverWork = await Ask("仕事の話を聞いてうなずく");
+        Check(nodOverWork.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Nod });
+
+        // Existing rules remain intact.
+        Check((await Ask("座って")).Intent is { Name: IntentNames.Sit });
+        Check((await Ask("仕事して")).Intent is { Name: IntentNames.Work });
+        Check((await Ask("立って")).Intent is { Name: IntentNames.Idle });
+        Check((await Ask("こんにちは")).Intent is { Name: IntentNames.Express, Expression: Expressions.Happy });
+    }
+
+    sealed class GesturePipeBStub : IRuntimeCommandBridge
+    {
+        public bool IsConnected => true;
+        public StatePayload State { get; set; } = new()
+        {
+            Character = new CharacterState
+            {
+                Action = CharacterActions.Idle,
+                Expression = Expressions.Neutral,
+                ControlledBy = ControlledBy.None,
+                ModelId = "sendagaya-shino",
+                ObservedAt = 100
+            }
+        };
+        public readonly ConcurrentQueue<(string Verb, CharacterCommandArgs Args, string CommandId)> Commands = new();
+        public event Action<bool> ConnectionChanged { add { } remove { } }
+        public event Action<StatePayload> StateSnapshotReceived { add { } remove { } }
+        public event Action<StatePayload> StateChangedReceived { add { } remove { } }
+        public event Action<CommandResultPayload> CommandResultReceived;
+
+        public Task<CommandResultPayload> SendCommandAsync(string verb, CharacterCommandArgs args, string decisionId = null,
+            string correlationId = null, CancellationToken cancellationToken = default, string commandId = null)
+        {
+            string id = commandId ?? Envelope.NewId();
+            Commands.Enqueue((verb, args, id));
+            var accepted = new CommandResultPayload { CommandId = id, Status = ResultStatus.Accepted };
+            var completed = new CommandResultPayload { CommandId = id, Status = ResultStatus.Completed };
+            CommandResultReceived?.Invoke(accepted);
+            // Emit duplicate completed to verify only one terminal result reaches Agent Core.
+            CommandResultReceived?.Invoke(completed);
+            CommandResultReceived?.Invoke(completed);
+            return Task.FromResult(accepted);
+        }
+
+        public Task<bool> SendAgentStoppedAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    static Task GestureLifecycleSingleTerminal() => TemporaryAsync(async dir =>
+    {
+        // 1. Unity-side BodyCommandTracker lifecycle for gestures:
+        //    - accepted -> completed (once, duplicates ignored)
+        //    - gesture superseded by sit -> cancelled/superseded
+        //    - gesture overridden by user key 1/7/Esc -> cancelled/user_override
+        //    - gesture rejected while seated (FailImmediate) does not cancel active sit
+        var emitted = new List<BodyCommandResult>();
+        var tracker = new BodyCommandTracker(emitted.Add);
+
+        int g1 = tracker.Begin("cmd-g1", "corr-1", isAgent: true);
+        Check(tracker.Complete(g1));
+        Check(!tracker.Complete(g1));
+        Check(!tracker.Cancel(g1, ResultReasons.UserOverride));
+        Check(emitted.Count == 2);
+        Check(emitted[0] is { CommandId: "cmd-g1", Status: ResultStatus.Accepted });
+        Check(emitted[1] is { CommandId: "cmd-g1", Status: ResultStatus.Completed, Reason: null });
+
+        emitted.Clear();
+        int g2 = tracker.Begin("cmd-g2", "corr-2", isAgent: true);
+        int sit = tracker.Begin("cmd-sit", "corr-3", isAgent: true, furnitureId: "chair-01");
+        Check(!tracker.Complete(g2), "Stale gesture token must not emit after superseded");
+        // Sitting: a gesture sent while seated fails immediately without cancelling sit.
+        tracker.FailImmediate("cmd-g3", "corr-4", ResultReasons.NotPossible);
+        Check(tracker.HasActive && tracker.ActiveCommandId == "cmd-sit");
+        Check(tracker.Complete(sit));
+        Check(emitted.Count == 5);
+        Check(emitted[0] is { CommandId: "cmd-g2", Status: ResultStatus.Accepted });
+        Check(emitted[1] is { CommandId: "cmd-g2", Status: ResultStatus.Cancelled, Reason: ResultReasons.Superseded });
+        Check(emitted[2] is { CommandId: "cmd-sit", Status: ResultStatus.Accepted, FurnitureId: "chair-01" });
+        Check(emitted[3] is { CommandId: "cmd-g3", Status: ResultStatus.Failed, Reason: ResultReasons.NotPossible });
+        Check(emitted[4] is { CommandId: "cmd-sit", Status: ResultStatus.Completed, FurnitureId: "chair-01" });
+
+        emitted.Clear();
+        int g4 = tracker.Begin("cmd-g4", "corr-5", isAgent: true);
+        Check(tracker.CancelActive(ResultReasons.UserOverride));
+        Check(!tracker.Complete(g4));
+        Check(emitted.Count == 2 &&
+            emitted[0].Status == ResultStatus.Accepted &&
+            emitted[1].Status == ResultStatus.Cancelled &&
+            emitted[1].Reason == ResultReasons.UserOverride);
+
+        // 2. End-to-end Pipe A round trip: "手を振って" -> Dummy -> action.intent(gesture/wave) ->
+        //    PermissionManager -> CommandTranslator -> action.gesture(args.name="wave") -> accepted + single completed.
+        var bridge = new GesturePipeBStub();
+        var personas = new PersonaStore(dir);
+        using var coordinator = new AgentCoordinator(bridge, new PermissionManager(), personas);
+        var (sys, agent) = InMemoryChannel.CreatePair();
+        var host = new AgentCoreHost(new DummyDialogueResponder());
+        var agentResults = new ConcurrentQueue<ActionResultPayload>();
+        host.ActionResultReceived += agentResults.Enqueue;
+
+        Task sysTask = coordinator.ServeChannelAsync(sys);
+        Task agentTask = host.RunAsync(agent);
+        await WaitUntil(() => coordinator.IsReady, "coordinator ready for gesture round trip");
+
+        DialogueReplyPayload reply = await coordinator.SendUserMessageAsync("手を振って");
+        Check(!string.IsNullOrWhiteSpace(reply.Text));
+        await WaitUntil(() => bridge.Commands.Count == 1, "action.gesture dispatched");
+        await WaitUntil(() => agentResults.Count >= 2, "accepted and completed received");
+        await Task.Delay(100);
+
+        var cmd = bridge.Commands.Single();
+        Check(cmd.Verb == CommandVerbs.ActionGesture && cmd.Args.Name == Gestures.Wave);
+        var results = agentResults.ToList();
+        Check(results.Count == 2, $"Expected exactly 2 results (accepted + completed), got {results.Count}");
+        Check(results[0].Status == ResultStatus.Accepted);
+        Check(results[1].Status == ResultStatus.Completed && results[1].Reason == null);
+
+        await sys.DisposeAsync();
+        await Task.WhenAll(sysTask, agentTask).WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    static void ExpressionMapResolverRules()
+    {
+        var modelKeys = new HashSet<ExpressionTargetKey>
+        {
+            new(false, "happy"),
+            new(false, "angry"),
+            new(false, "sad"),
+            new(false, "relaxed"),
+            new(false, "surprised"),
+            new(true, "Smug"),
+        };
+
+        Dictionary<ExpressionTargetKey, float> Apply(
+            ExpressionMapResolver resolver,
+            IReadOnlyList<ExpressionRuleEntry> rules,
+            string expression,
+            List<string> warnings)
+        {
+            var state = modelKeys.ToDictionary(k => k, _ => 0f);
+            List<ExpressionWeightTarget> ops = resolver.ResolveWeights(rules, expression, modelKeys.Contains, warnings.Add);
+            foreach (ExpressionWeightTarget op in ops)
+                state[op.Key] = op.Weight;
+            return state;
+        }
+
+        // 1. Default map produces identical weights to the original 5-preset table.
+        var defaultRules = new List<ExpressionRuleEntry>
+        {
+            new(Expressions.Neutral, Array.Empty<ExpressionWeightTarget>()),
+            new(Expressions.Happy, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "happy"), 1f) }),
+            new(Expressions.Angry, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "angry"), 1f) }),
+            new(Expressions.Sad, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "sad"), 1f) }),
+            new(Expressions.Relaxed, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "relaxed"), 1f) }),
+            new(Expressions.Surprised, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "surprised"), 1f) }),
+        };
+
+        var resolver = new ExpressionMapResolver();
+        var warnings = new List<string>();
+        var happyState = Apply(resolver, defaultRules, Expressions.Happy, warnings);
+        Check(warnings.Count == 0);
+        Check(happyState[new(false, "happy")] == 1f && happyState[new(false, "sad")] == 0f);
+
+        var neutralState = Apply(resolver, defaultRules, Expressions.Neutral, warnings);
+        Check(neutralState.Values.All(w => w == 0f));
+
+        // 2. Remapping happy -> relaxed + custom Smug, plus a missing custom key -> warns ONCE and does not throw.
+        var customRules = new List<ExpressionRuleEntry>
+        {
+            new(Expressions.Neutral, Array.Empty<ExpressionWeightTarget>()),
+            new(Expressions.Happy, new[]
+            {
+                new ExpressionWeightTarget(new ExpressionTargetKey(false, "relaxed"), 0.8f),
+                new ExpressionWeightTarget(new ExpressionTargetKey(true, "Smug"), 0.6f),
+                new ExpressionWeightTarget(new ExpressionTargetKey(true, "DoesNotExist"), 1f),
+                new ExpressionWeightTarget(new ExpressionTargetKey(true, "   "), 1f),
+            }),
+            new(Expressions.Angry, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "angry"), 1f) }),
+            new(Expressions.Sad, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "sad"), 1f) }),
+            new(Expressions.Relaxed, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "relaxed"), 1f) }),
+            new(Expressions.Surprised, new[] { new ExpressionWeightTarget(new ExpressionTargetKey(false, "surprised"), 1f) }),
+        };
+
+        var customResolver = new ExpressionMapResolver();
+        var customWarnings = new List<string>();
+        var weights1 = Apply(customResolver, customRules, Expressions.Happy, customWarnings);
+        Check(weights1[new(false, "relaxed")] == 0.8f && weights1[new(true, "Smug")] == 0.6f && weights1[new(false, "happy")] == 0f);
+        Check(customWarnings.Count == 2, "Expected 1 warning for missing custom key and 1 for empty custom name, got " + customWarnings.Count);
+
+        // Calling happy again must NOT repeat the warnings!
+        Apply(customResolver, customRules, Expressions.Happy, customWarnings);
+        Check(customWarnings.Count == 2, "Warnings must be logged only once");
+
+        // Switching to angry resets relaxed and Smug back to 0!
+        List<ExpressionWeightTarget> angryOps = customResolver.ResolveWeights(customRules, Expressions.Angry, modelKeys.Contains, customWarnings.Add);
+        Check(angryOps.Any(o => o.Key.Equals(new ExpressionTargetKey(false, "relaxed")) && o.Weight == 0f));
+        Check(angryOps.Any(o => o.Key.Equals(new ExpressionTargetKey(true, "Smug")) && o.Weight == 0f));
+        Check(angryOps.Last().Key.Equals(new ExpressionTargetKey(false, "angry")) && angryOps.Last().Weight == 1f);
+
+        // 3. Unreadable / null map warns ONCE and falls back to built-in 5 presets.
+        var fallbackResolver = new ExpressionMapResolver();
+        var fallbackWarnings = new List<string>();
+        var fb1 = Apply(fallbackResolver, null, Expressions.Surprised, fallbackWarnings);
+        Check(fb1[new(false, "surprised")] == 1f && fb1[new(false, "happy")] == 0f);
+        Check(fallbackWarnings.Count == 1);
+        Apply(fallbackResolver, null, Expressions.Happy, fallbackWarnings);
+        Check(fallbackWarnings.Count == 1, "Missing map warning must be logged only once");
+    }
+}
