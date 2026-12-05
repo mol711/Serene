@@ -89,11 +89,19 @@ public static class DialogueOutputSchema
                             IntentNames.Express,
                             IntentNames.Idle,
                             IntentNames.Sit,
-                            IntentNames.Work)
+                            IntentNames.Work,
+                            IntentNames.Gesture)
                     },
                     ["furnitureId"] = new JObject
                     {
                         ["type"] = "string"
+                    },
+                    ["gestureName"] = new JObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JArray(
+                            Gestures.Wave,
+                            Gestures.Nod)
                     }
                 },
                 ["required"] = new JArray("name")

@@ -3,8 +3,10 @@ using Serene.Shared.Contract;
 
 namespace Serene.Agent.Core;
 
-// Deterministic A4 dummy responder (replaced by LLM in A5).
+// Deterministic A4/B3 dummy responder (replaced by LLM in A5).
 // Rules:
+//   - contains "手を振" -> gesture (wave)
+//   - contains "うなず" -> gesture (nod)
 //   - contains "座" -> sit
 //   - contains "仕事" or "作業" -> work
 //   - contains "立" -> idle
@@ -16,7 +18,21 @@ public sealed class DummyDialogueResponder : IDialogueResponder
         string text = request.UserText ?? string.Empty;
         DialogueDecision decision;
 
-        if (text.Contains("座", StringComparison.Ordinal))
+        if (text.Contains("手を振", StringComparison.Ordinal))
+        {
+            decision = new DialogueDecision(
+                ReplyText: "（ダミー）手を振りますね。",
+                Emotion: CreateEmotion(EmotionComponents.Joy, joy: 0.7, curiosity: 0.3, valence: 0.5, arousal: 0.5),
+                Intent: new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave });
+        }
+        else if (text.Contains("うなず", StringComparison.Ordinal))
+        {
+            decision = new DialogueDecision(
+                ReplyText: "（ダミー）うなずきますね。",
+                Emotion: CreateEmotion(EmotionComponents.Joy, joy: 0.5, curiosity: 0.3, valence: 0.3, arousal: 0.3),
+                Intent: new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Nod });
+        }
+        else if (text.Contains("座", StringComparison.Ordinal))
         {
             decision = new DialogueDecision(
                 ReplyText: "（ダミー）椅子に座りますね。",

@@ -143,11 +143,16 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             sb.AppendLine("現在の部屋・キャラクター状態:");
             if (worldState.Character is CharacterState ch)
             {
-                sb.Append("- 行動: ").Append(ch.Action ?? "unknown");
+                sb.Append("- 行動 (character.action): ").Append(ch.Action ?? "unknown");
                 sb.Append(", 表情: ").Append(ch.Expression ?? "unknown");
                 if (!string.IsNullOrEmpty(ch.SeatFurnitureId))
                     sb.Append(", 着席中: ").Append(ch.SeatFurnitureId);
                 sb.AppendLine();
+                if (!string.IsNullOrEmpty(ch.Action) &&
+                    !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
+                {
+                    sb.AppendLine("- 注意: 現在の character.action は idle ではないため、このターンでは gesture（wave / nod の両方）を実行できません。");
+                }
             }
             if (worldState.Furniture is { Count: > 0 })
             {
@@ -164,8 +169,10 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("応答は必ず指定スキーマの JSON オブジェクト1つだけを返してください:");
         sb.AppendLine("- reply: キャラクターらしい簡潔で自然な返事（空にしない）。");
         sb.AppendLine("- emotion: components (joy, sadness, anger, surprise, curiosity, boredom を各 0.0〜1.0)、dominant (最も強い成分名)、mood (valence: -1.0〜1.0, arousal: 0.0〜1.0)。");
-        sb.AppendLine("- intent: キャラクターに行わせたい行動。name は \"express\" / \"idle\" / \"sit\" / \"work\" / \"none\" のいずれか。");
+        sb.AppendLine("- intent: キャラクターに行わせたい行動。name は \"express\" / \"idle\" / \"sit\" / \"work\" / \"gesture\" / \"none\" のいずれか。");
         sb.AppendLine("  - 座る依頼や休憩には \"sit\"、作業の依頼には \"work\"、立ち上がる/待機には \"idle\"。furnitureId は指定不要なら省略。");
+        sb.AppendLine("  - 手を振る・うなずくときは \"gesture\" を使い、gestureName に \"wave\"（手を振る）または \"nod\"（うなずく）を指定する。");
+        sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         return sb.ToString().TrimEnd();
     }
@@ -302,6 +309,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 {
                     Name = IntentNames.Work,
                     FurnitureId = ReadOptionalNonEmptyString(obj["furnitureId"])
+                };
+            case IntentNames.Gesture:
+                string? gestureName = ReadOptionalNonEmptyString(obj["gestureName"])?.ToLowerInvariant();
+                if (!Gestures.IsKnown(gestureName)) return null;
+                return new ActionIntent
+                {
+                    Name = IntentNames.Gesture,
+                    GestureName = gestureName
                 };
             default:
                 return null;
