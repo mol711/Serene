@@ -106,6 +106,7 @@ namespace Serene.Shared.Contract
         public string Expression { get; set; }
         public int? DurationMs { get; set; }
         public string FurnitureId { get; set; }
+        public string GestureName { get; set; }
     }
 
     // action.result (5.1, 6.5)
@@ -131,6 +132,7 @@ namespace Serene.Shared.Contract
         public string Expression { get; set; }
         public int? DurationMs { get; set; }
         public string FurnitureId { get; set; }
+        public string Name { get; set; }
     }
 
     // command.result (5.2)

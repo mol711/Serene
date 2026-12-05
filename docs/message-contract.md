@@ -28,7 +28,7 @@
  └───────────────▲───────────────────┬──────────────────┘
                  │ Named Pipe A（JSON）│
  ┌───────────────┴───────────────────▼──────────────────┐
- │  Serene本体（WPF / System Core）                        │
+ │  Monia本体（WPF / System Core）                         │
  │  会話UI・Model Provider（Gemini）・Permission Manager    │
  │  ＋ Integration Layer の出入口・Event Bus・Command Translator │
  └───────────────▲───────────────────┬──────────────────┘
@@ -67,7 +67,7 @@
 |---|---|---|
 | サーバー（待ち受け側） | System Core | System Core |
 | クライアント | Agent Core | Unity |
-| パイプ名 | 起動ごとに変える（例: `Serene.Agent.<乱数>`）。Agent Runtime が Agent Core を起動するとき、引数で渡す | 固定の `Serene.Runtime`。環境変数 `SERENE_PIPE_NAME` で上書きできる（既存の `RuntimeContract.ResolvePipeName` と同じ） |
+| パイプ名 | 起動ごとに変える（例: `HackathonRoom.Agent.<乱数>`）。Agent Runtime が Agent Core を起動するとき、引数で渡す | 固定の `HackathonRoom.Runtime`。環境変数 `HACKATHON_PIPE_NAME` で上書きできる（既存の `RuntimeContract.ResolvePipeName` と同じ） |
 | 接続の形 | 常時接続・双方向 | 常時接続・双方向 |
 | 切れたとき | Agent Runtime が Agent Core を再起動し、Agent Core が接続し直す | Unity が 1 秒・2 秒・4 秒…（上限 10 秒）の間隔で接続し直す |
 
@@ -92,7 +92,7 @@ Pipe A の名前を起動ごとに変える理由は、前回の Agent Core が�
 
 接続したら、クライアント側（Agent Core / Unity）が最初に `hello` を送り、System Core が `hello.ack` を返す。`hello.ack` を受け取るまで、クライアントは他のメッセージを送らない。Unity は `hello.ack` の後すぐに `state.snapshot`（状態の全体）を送る。
 
-`contractVersion` は「メジャー.マイナー」の2つの数字で表す。
+`contractVersion` は「メジャー.マイナー」の2つの数字で表す。今の版は `1.1`（`1.0` に `gesture` Intent・`action.gesture`・`character.action` の `gesturing` を足した。2026-12-05）。
 
 | 違い | 扱い |
 |---|---|
@@ -105,8 +105,8 @@ Pipe A の名前を起動ごとに変える理由は、前回の Agent Core が�
 
 | 守る相手 | 対策 |
 |---|---|
-| 同じ PC の他のユーザー | パイプのアクセス権を、本体を起動したユーザー本人だけに限る（`PipeOptions.CurrentUserOnly`） |
-| 他の PC | ネットワーク越しの接続を拒否する（`PIPE_REJECT_REMOTE_CLIENTS`。.NET が既定で付けるかを実装時に確認し、付かなければ明示する） |
+| 同じ PC の他のユーザー | パイプのアクセス権を、本体を起動したユーザー本人だけに限る（`PipeOptions.CurrentUserOnly` と同じ意味のアクセス権を明示する） |
+| 他の PC | ネットワーク越しの接続を拒否する（`PIPE_REJECT_REMOTE_CLIENTS`）。.NET の `NamedPipeServerStream` はこのフラグを付けないため（2026-12-04 確認、[記録](records/pipe-b-2026-12-04.md)）、System Core は Win32 の `CreateNamedPipeW` でパイプを作って明示する |
 | 同じユーザーで動く他のプログラム | **対象外。** 同じユーザーの権限があれば、本体の設定ファイルやメモリも読めるため、パイプだけ守っても効果がない。パイプ名の一覧も取得できるので、名前を変えても防げない |
 
 API キーは System Core だけが持ち、パイプには流さない。
@@ -120,7 +120,7 @@ API キーは System Core だけが持ち、パイプには流さない。
 
 ### 3.6 実装の前に確かめること
 
-- **Unity で1本のパイプを同時に読み書きできるか。** 常時接続では、受信を待っている間に送信も行う。Unity（Mono）の `NamedPipeClientStream` を `PipeOptions.Asynchronous` で開いた場合に、読み込みと書き込みを同時に行えるかは未確認である。最初の試作で確かめ、できなければ向きごとに1本ずつ（計2本）に分ける。
+- **Unity で1本のパイプを同時に読み書きできるか。** 確認済み（2026-12-04、[記録](records/pipe-duplex-2026-12-04.md)）。Unity（Mono）のクライアントを `PipeOptions.Asynchronous` で開けば、1本で同時に読み書きできる。ブロッキング（`PipeOptions.None`）では詰まるので使わない。また、Mono ではクライアントに `PipeOptions.CurrentUserOnly` を付けると例外になるため、Unity 側には付けず、待ち受け側（System Core）だけに付ける。
 - **受信したメッセージは Unity のメインスレッドで処理する。** 受信は別スレッドで行い、届いたメッセージをキューに入れ、`Update` で取り出してキャラクターを動かす。Unity の API はメインスレッド以外から呼べないため。
 
 ## 4. 共通の封筒（Envelope）
@@ -163,7 +163,7 @@ API キーは System Core だけが持ち、パイプには流さない。
 - Unity 標準の `JsonUtility` は、`payload` のように種類によって中身が変わる形を読めず、enum を数値で書き、null を扱えない。
 - 両側で同じライブラリを使えば、読み書きの振る舞いがそろう。Unity を起動しない .NET の回帰テスト（`tests/RegressionTests`）で、Unity と同じ読み書きを確かめられる。
 
-導入時に、`licenses/THIRD_PARTY.md` へ両パッケージの版とライセンス（MIT）を記録する。
+導入時に、開発用リポジトリの `licenses/THIRD_PARTY.md` へ両パッケージの版とライセンス（MIT）を記録する。
 
 読み書きの決まり:
 
@@ -173,7 +173,9 @@ API キーは System Core だけが持ち、パイプには流さない。
 | 列挙値 | snake_case の文字列（例 `user_override`）。数値では送らない |
 | 値がないとき | 送る側はフィールドを省く。受け取る側は、省かれたフィールドと `null` を同じ「指定なし」として扱う |
 | 種類ごとの読み方 | 封筒を読んで `type` を確かめ、`payload` をその種類の型に変換する |
-| 契約の型の置き場所 | `unity/Assets/Scripts/Shared/` に置き、本体は既存と同じくリンクで取り込む（1つのソースを両側で使う）。Unity で読めるよう、C# 9 の範囲で書く |
+| 契約の型の置き場所 | 開発用リポジトリの `unity/Assets/Scripts/Shared/Contract/`（名前空間 `RoomApp.Shared.Contract`）に置き、本体は既存と同じくリンクで取り込む（1つのソースを両側で使う）。Unity で読めるよう、C# 9 の範囲で書く |
+| 列挙値の型 | C# の enum ではなく文字列の定数にする（例 `IntentNames.Sit`）。新しいマイナー版で値が増えても読み込みに失敗せず、`unknown_intent` などで答えられるようにするため |
+| 両側の一致の確認 | `ContractSelfCheck` が同じ封筒を書き出し、期待する JSON と1バイトずつ比べる。回帰テストと Unity の `Hackathon > Validate Project` の両方で動かす |
 
 ## 5. メッセージの種類（ハッカソンの最小セット）
 
@@ -210,7 +212,14 @@ API キーは System Core だけが持ち、パイプには流さない。
 | `state.changed` | event | Unity → System | 変わった部分（§5.3） | 着席した、動作が終わった、など |
 | `state.request` | request | System → Unity | なし | 状態の全体を送り直してもらう |
 
-既存の笑顔 ON/OFF（1バイトの `ExpressionCommand`）は `character.command`（`verb: "expression.set"`）に置き換える。本体の笑顔ボタンも新しい形で送る。
+既存の笑顔 ON/OFF（1バイトの `ExpressionCommand`）は `character.command`（`verb: "expression.set"`）に置き換えた（2026-12-04）。本体の笑顔ボタンも新しい形で送る。
+
+補足（2026-12-04 の実装で決めたこと）:
+
+- `state.request` には response ではなく、`state.snapshot`（event）を送り直して答える。
+- `expression.set` の `args.durationMs` は省いてよい。省くと次の命令まで表情を保つ（本体の笑顔ボタン）。`express` Intent の既定 6 秒（§6.1）は、System Core が `character.command` に変換するときに入れる。
+- 体の動作の命令（`action.*`）は、Unity 側をつなぐまで `failed`（`not_possible`）を返す。
+- `state.changed` は今はキャラクターの部分だけを送る。家具の移動・削除はまだ送らない（家具の削除を表す形も未定）。
 
 ### 5.3 状態（state）の中身
 
@@ -218,7 +227,7 @@ API キーは System Core だけが持ち、パイプには流さない。
 
 | 項目 | 例 | 正本 |
 |---|---|---|
-| `character.action` | `idle` / `walking` / `sitting` / `working` | Unity |
+| `character.action` | `idle` / `walking` / `sitting` / `working` / `gesturing`（ジェスチャー中、版 1.1 から） | Unity |
 | `character.expression` | `neutral` / `happy` / `angry` / `sad` / `relaxed` / `surprised`（§6.1） | Unity |
 | `character.seatFurnitureId` | 座っている家具の ID（なければ null） | Unity |
 | `character.controlledBy` | `agent` / `user` / `none`。今の動作を始めたのが AI かユーザーか（§8） | Unity |
@@ -261,7 +270,7 @@ Agent Core は `memoryPath` の中にだけ書き込み、その外のファイ�
 保存の形:
 
 ```text
-%LOCALAPPDATA%\Serene\
+%LOCALAPPDATA%\HackathonRoom\
 ├── settings.json                  … 本体の設定。「モデル ID → 人格 ID」の対応を含む
 └── personas\
     └── <personaId>\               … memoryPath。人格ごとに1つ
@@ -269,7 +278,7 @@ Agent Core は `memoryPath` の中にだけ書き込み、その外のファイ�
         └── conversations.json     … 会話履歴。発言の id と返事を組で保存する（§7.2）
 ```
 
-- 人格の初期値（`persona.json`）はこのリポジトリに同梱し、フォルダーがないときに System Core がコピーする。人格の文章はチームで書く。
+- 人格の初期値（`persona.json`）は開発用リポジトリに同梱し、フォルダーがないときに System Core がコピーする。人格の文章はチームで書く。
 - `conversations.json` は既存の `AtomicFile` と同じ方法（一時ファイルに書いてから置き換える）で保存する。
 - 人格の切り替えは、Unity が `state.changed` で `character.modelId` の変化を知らせ、System Core が対応する人格で `session.start` を送ることで行う。Unity でモデルを切り替える仕組みは、ハッカソンで新しく作る。
 
@@ -333,13 +342,14 @@ Agent Core は Unity の命令を知らない。出すのは意味だけを表�
 | `idle` | なし | `action.idle` | 既存の `TrySetAction(Idle)`。座っていれば立ち上がってから待機する |
 | `sit` | `furnitureId`（任意） | `action.sit_at` | 既存の椅子への移動・着席（`TryStartChairAction`、着席動作）。外部から呼べる入口を追加する |
 | `work` | `furnitureId`（任意） | `action.work_at` | 既存の着席→約5秒作業→StatusDisplay を `Done` にして立つ（`Working`）。StatusDisplay は椅子に最も近いものを Unity が選ぶ（既存のキー `6` と同じ） |
+| `gesture`（版 1.1 から） | `gestureName`: `wave`（手を振る） / `nod`（うなずく）。Intent の `name` は `gesture` なので、引数は別の名前にする | `action.gesture`（`args.name` に `gestureName` の値） | Animator の `Gesture_<Name>` ステート（`wave` → `Gesture_Wave`）。どのステートを再生するかは Unity の対応表で決める |
 
 Agent Core に出させない動作:
 
 - `Walking`・`Sitting`・`Working` をその場で再生する命令（キー `2`〜`4` の確認用動作）。椅子がない場所で座る姿勢になり、不自然になるため。
 - 目的地を指定した移動（`walk_to`）。既存実装に椅子以外への移動がないため、ハッカソンでは作らない。
 
-2週目に独自アニメーションを取り込んだら、`gesture`（`name`: `wave` / `nod` など）を足す。立っているときだけ受け付け、終わったら待機に戻る。語彙を増やすときは、この表と Command Translator の対応表だけを更新し、Agent Core は Unity のアニメーション名を持たない。
+`gesture` は、立って待機しているとき（`character.action` が `idle`）だけ実行する。歩いている・座っている・座る/立つの途中なら、Unity が `failed`（`not_possible`）を返す。終わったら待機に戻る。`gestureName` の語彙を増やすときは、この表と、Permission Manager・Unity の対応表を更新し、契約のマイナー版を上げる。Agent Core は Unity のアニメーション名（`Gesture_*`）を持たない。
 
 ### 6.2 各 Intent の終わり方
 
@@ -349,8 +359,9 @@ Agent Core に出させない動作:
 | `idle` | 待機になった時点（座っていれば立ち終わった時点） | 待機を続ける |
 | `sit` | 座り終わった時点 | 次の命令が来るか、椅子が動かされるまで座り続ける（既存の動作） |
 | `work` | 約5秒の作業が終わり、StatusDisplay を `Done` にした時点 | 立ち上がって待機に戻る（既存の動作） |
+| `gesture` | ジェスチャーが終わり、待機に戻った時点 | 待機を続ける |
 
-`express` は表情だけを変え、体の動作（`idle`・`sit`・`work`）とは同時に行える。体の動作どうしは同時に行えず、新しい Intent が来たら前の動作を `cancelled`（理由 `superseded`）で終える。
+`express` は表情だけを変え、体の動作（`idle`・`sit`・`work`・`gesture`）とは同時に行える。体の動作どうしは同時に行えず、新しい Intent が来たら前の動作を `cancelled`（理由 `superseded`）で終える。
 
 ### 6.3 主な決まりと理由
 
@@ -382,7 +393,7 @@ System Core の確認を通っても、Unity で実行できないことがあ�
 | `rejected` | System Core が許可しなかった | `expired` / `unknown_intent` / `not_possible` / `busy` |
 | `completed` | 動作が終わった（§6.2） | — |
 | `cancelled` | 途中で止めた | `user_override`（§6.3-4） / `superseded`（新しい Intent が来た） / `layout_changed`（椅子が動かされた） |
-| `failed` | Unity で実行できなかった | `no_path`（経路がない） / `no_free_seat`（空いた椅子がない） / `unity_unavailable`（Unity に接続していない） |
+| `failed` | Unity で実行できなかった | `not_possible`（指定の家具がない、立って待機していないときの `gesture`、対応するステートがないなど） / `no_path`（経路がない） / `no_free_seat`（空いた椅子がない） / `unity_unavailable`（Unity に接続していない） |
 
 ## 7. ID・重複・期限・再送の決まり
 
@@ -441,7 +452,7 @@ System Core が返事を表示する前に確かめること:
 | `NamedPipeChannel` | 通常の起動 |
 | `InMemoryChannel` | Agent Core を WPF の中で動かす開発・テスト用。同じ JSON を作って渡すことで、パイプを使わずに同じ契約を試す |
 
-起動方法は設定（例: 環境変数 `SERENE_AGENT_INPROCESS=1`）で切り替える。
+起動方法は設定（例: 環境変数 `HACKATHON_AGENT_INPROCESS=1`）で切り替える。
 
 ## 10. JSON の例
 
@@ -533,14 +544,12 @@ Unity からの結果（Unity → System。System Core が `action.result` に�
 
 | 内容 | いつ |
 |---|---|
-| Unity で1本のパイプを同時に読み書きできるか（§3.6） | 実装の最初の試作 |
 | Gemini のエラーと §5.6 の8種類の対応 | Gemini API の利用条件とエラー仕様を確かめてから |
-| `PIPE_REJECT_REMOTE_CLIENTS` を .NET が既定で付けるか（§3.4） | Pipe の実装時 |
 | デモで使う 3D モデルと人格の組、人格の文章を書く担当 | 役割分担を決めるとき |
 
 ## 13. 実装の順
 
-1. Newtonsoft.Json の導入と `licenses/THIRD_PARTY.md` の更新
+1. Newtonsoft.Json の導入と、開発用リポジトリの `licenses/THIRD_PARTY.md` の更新
 2. 共通の型とフレーミング（§3.2・§4）
 3. Unity での同時読み書きの試作（§3.6）
 4. Pipe B。今の笑顔ボタンを新しい形式に移して動作を確認する

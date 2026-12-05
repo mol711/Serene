@@ -64,7 +64,17 @@ namespace Serene.Shared.Contract
         public const string Idle = "idle";
         public const string Sit = "sit";
         public const string Work = "work";
-        static readonly string[] All = { Express, Idle, Sit, Work };
+        public const string Gesture = "gesture";
+        static readonly string[] All = { Express, Idle, Sit, Work, Gesture };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // Gesture names (message-contract 6.1, contract version 1.1).
+    public static class Gestures
+    {
+        public const string Wave = "wave";
+        public const string Nod = "nod";
+        static readonly string[] All = { Wave, Nod };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -89,7 +99,8 @@ namespace Serene.Shared.Contract
         public const string ActionIdle = "action.idle";
         public const string ActionSitAt = "action.sit_at";
         public const string ActionWorkAt = "action.work_at";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt };
+        public const string ActionGesture = "action.gesture";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -165,6 +176,7 @@ namespace Serene.Shared.Contract
         public const string Walking = "walking";
         public const string Sitting = "sitting";
         public const string Working = "working";
+        public const string Gesturing = "gesturing";
     }
 
     public static class ControlledBy
