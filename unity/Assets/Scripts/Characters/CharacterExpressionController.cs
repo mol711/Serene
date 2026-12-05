@@ -26,6 +26,14 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
         EnsureExpressionMapLoaded();
     }
 
+    internal void CopyConfigurationFrom(CharacterExpressionController source)
+    {
+        if (source == null) return;
+        showDebugButton = source.showDebugButton;
+        model = GetComponent<Vrm10Instance>();
+        EnsureExpressionMapLoaded();
+    }
+
     private void Update()
     {
         if (revertAt >= 0f && Time.time >= revertAt) TrySetExpression(Expressions.Neutral, null);

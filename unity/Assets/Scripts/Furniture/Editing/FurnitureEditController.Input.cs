@@ -113,6 +113,11 @@ public sealed partial class FurnitureEditController
             if (!characterActions.TryPlayNextGesture())
                 Debug.LogWarning("ジェスチャーを再生できません。立って待機している状態で、Gesture_ ステートがあることを確認してください。");
         }
+        else if (keyboard.mKey.wasPressedThisFrame)
+        {
+            if (modelSwitcher != null && modelSwitcher.TrySwitchToNext(out CharacterActionController updatedActions))
+                characterActions = updatedActions;
+        }
     }
 
     internal FurnitureStatusDisplay FindNearestStatusDisplay(EditableFurniture chair)

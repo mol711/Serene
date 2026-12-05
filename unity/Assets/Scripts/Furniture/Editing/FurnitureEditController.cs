@@ -119,6 +119,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     private readonly List<FurniturePlacement> missingModelPlacements = new List<FurniturePlacement>();
 
     private RoomTemplate roomTemplate;
+    private CharacterModelSwitcher modelSwitcher;
     private string LayoutPath =>
         Path.Combine(Application.persistentDataPath, roomTemplate.SettingsFile("furniture"));
 
@@ -139,6 +140,8 @@ public sealed partial class FurnitureEditController : MonoBehaviour
             return;
         }
         roomTemplate = RoomTemplate.LoadSelection();
+        modelSwitcher = CharacterModelSwitcher.Initialize(this, characterActions, out CharacterActionController activeActions);
+        characterActions = activeActions;
         bool resumeEditing = resumeEditingInRoom == roomTemplate;
         resumeEditingInRoom = null;
         roomTemplate.ApplyDefaults(roomCamera);

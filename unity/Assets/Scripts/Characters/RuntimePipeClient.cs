@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Serene.Characters;
 using Serene.Shared;
@@ -27,33 +28,155 @@ public sealed class RuntimePipeClient : MonoBehaviour
         public Vector3 Forward { get; }
     }
 
+    private sealed class PipeConnectionState : IDisposable
+    {
+        public readonly RuntimeLinkClient Link;
+        public readonly ConcurrentQueue<Envelope> IncomingMessages = new ConcurrentQueue<Envelope>();
+        public readonly DuplicateFilter HandledCommands = new DuplicateFilter();
+        public Task SendChain = Task.CompletedTask;
+        public bool SnapshotPending;
+        public bool SnapshotSentOnConnection;
+        public string LastReportedSeatFurnitureId;
+        private int connectedSignal;
+
+        public PipeConnectionState()
+        {
+            Link = new RuntimeLinkClient(RuntimeContract.ResolvePipeName(), message => Debug.Log("[Pipe B] " + message));
+            Link.Connected += MarkConnected;
+            Link.MessageReceived += EnqueueMessage;
+            Link.Start();
+        }
+
+        public bool IsConnected => Link != null && Link.IsConnected;
+
+        public bool ConsumeConnected() => Interlocked.Exchange(ref connectedSignal, 0) != 0;
+
+        private void MarkConnected() => Interlocked.Exchange(ref connectedSignal, 1);
+
+        private void EnqueueMessage(Envelope message) => IncomingMessages.Enqueue(message);
+
+        public void Dispose()
+        {
+            Link.Connected -= MarkConnected;
+            Link.MessageReceived -= EnqueueMessage;
+            Link.Dispose();
+            while (IncomingMessages.TryDequeue(out _)) { }
+            SnapshotPending = false;
+            SnapshotSentOnConnection = false;
+            LastReportedSeatFurnitureId = null;
+        }
+    }
+
+    private sealed class PipeHandoff
+    {
+        public PipeHandoff(PipeConnectionState state, string modelId, FurnitureEditController furniture)
+        {
+            State = state;
+            ModelId = modelId;
+            Furniture = furniture;
+        }
+
+        public PipeConnectionState State { get; }
+        public string ModelId { get; }
+        public FurnitureEditController Furniture { get; }
+    }
+
+    private static PipeHandoff pendingHandoff;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        pendingHandoff = null;
+    }
+
     [SerializeField] private MonoBehaviour expressionTarget;
     [Tooltip("Reported as character.modelId. Empty uses the character's root object name.")]
     [SerializeField] private string modelId = "";
 
-    private readonly ConcurrentQueue<Action> mainThread = new ConcurrentQueue<Action>();
-    private readonly DuplicateFilter handledCommands = new DuplicateFilter();
     private ICharacterExpressionTarget expressions;
     private CharacterActionController actions;
     private FurnitureEditController furniture;
     private GestureTable gestureTable;
-    private RuntimeLinkClient link;
+    private PipeConnectionState connectionState;
     private BodyCommandTracker bodyCommands;
-    private Task sendChain = Task.CompletedTask;
-    private bool snapshotPending;
-    private bool snapshotSentOnConnection;
-    private string lastReportedSeatFurnitureId;
     private bool expressionByAgent;
     private bool settingExpressionFromCommand;
 
+    internal string CurrentModelId => string.IsNullOrWhiteSpace(modelId)
+        ? transform.root.name.ToLowerInvariant()
+        : modelId.Trim();
+
+    internal void SetModelId(string newModelId, bool notifyIfConnected = false)
+    {
+        modelId = newModelId ?? "";
+        if (notifyIfConnected) SendCharacterChanged();
+    }
+
+    internal void NotifyModelChanged() => SendCharacterChanged();
+
+    internal static RuntimePipeClient AttachWithHandoff(
+        GameObject target,
+        RuntimePipeClient source,
+        string newModelId,
+        FurnitureEditController furnitureController)
+    {
+        if (target == null) return null;
+
+        FurnitureEditController boundFurniture = furnitureController != null
+            ? furnitureController
+            : (source != null ? source.furniture : null);
+        PipeConnectionState detached = source != null ? source.DetachForHandoff() : null;
+
+        RuntimePipeClient existing = target.GetComponent<RuntimePipeClient>();
+        if (existing != null) existing.enabled = false;
+
+        pendingHandoff = new PipeHandoff(detached, newModelId, boundFurniture);
+        try
+        {
+            if (existing != null)
+            {
+                existing.enabled = true;
+                return existing;
+            }
+            return target.AddComponent<RuntimePipeClient>();
+        }
+        finally
+        {
+            if (pendingHandoff != null)
+            {
+                pendingHandoff.State?.Dispose();
+                pendingHandoff = null;
+            }
+        }
+    }
+
+    private PipeConnectionState DetachForHandoff()
+    {
+        if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
+        if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        UnbindFurniture();
+        bodyCommands?.Reset();
+        bodyCommands = null;
+        gestureTable = null;
+        expressionByAgent = false;
+        PipeConnectionState detached = connectionState;
+        connectionState = null;
+        enabled = false;
+        return detached;
+    }
+
     private void OnEnable()
     {
+        PipeHandoff handoff = pendingHandoff;
+        pendingHandoff = null;
+
         expressions = expressionTarget as ICharacterExpressionTarget;
         if (expressions == null)
             foreach (MonoBehaviour component in GetComponents<MonoBehaviour>())
                 if (component is ICharacterExpressionTarget candidate) { expressions = candidate; break; }
         if (expressions == null)
         {
+            handoff?.State?.Dispose();
             Debug.LogError("表情の制御対象が設定されていません。", this);
             enabled = false;
             return;
@@ -63,15 +186,16 @@ public sealed class RuntimePipeClient : MonoBehaviour
         expressions.ExpressionChanged += OnExpressionChanged;
         if (actions != null) actions.StateChanged += SendCharacterChanged;
 
-        var client = new RuntimeLinkClient(RuntimeContract.ResolvePipeName(), message => Debug.Log("[Pipe B] " + message));
-        client.Connected += () => mainThread.Enqueue(() =>
+        if (handoff != null)
         {
-            snapshotPending = true;
-            snapshotSentOnConnection = false;
-        });
-        client.MessageReceived += message => mainThread.Enqueue(() => Handle(message));
-        link = client;
-        client.Start();
+            modelId = handoff.ModelId ?? "";
+            connectionState = handoff.State ?? new PipeConnectionState();
+            if (handoff.Furniture != null) BindFurniture(handoff.Furniture, resyncSnapshot: false);
+        }
+        else
+        {
+            connectionState = new PipeConnectionState();
+        }
     }
 
     private void OnDisable()
@@ -83,31 +207,35 @@ public sealed class RuntimePipeClient : MonoBehaviour
         bodyCommands = null;
         gestureTable = null;
         expressionByAgent = false;
-        link?.Dispose();
-        link = null;
-        while (mainThread.TryDequeue(out _)) { }
-        snapshotPending = false;
-        snapshotSentOnConnection = false;
-        lastReportedSeatFurnitureId = null;
+        connectionState?.Dispose();
+        connectionState = null;
     }
 
     private void Update()
     {
-        while (mainThread.TryDequeue(out Action action)) action();
+        PipeConnectionState state = connectionState;
+        if (state == null) return;
+
+        if (state.ConsumeConnected())
+        {
+            state.SnapshotPending = true;
+            state.SnapshotSentOnConnection = false;
+        }
+        while (state.IncomingMessages.TryDequeue(out Envelope message)) Handle(message);
         if (furniture == null)
         {
             FurnitureEditController found = FindFirstObjectByType<FurnitureEditController>();
-            if (found != null) BindFurniture(found);
+            if (found != null) BindFurniture(found, resyncSnapshot: true);
         }
         // Send the snapshot once the saved layout has loaded, so it lists the furniture actually in the room.
-        if (snapshotPending && (furniture == null || !furniture.IsLoadingLayout))
+        if (state.SnapshotPending && (furniture == null || !furniture.IsLoadingLayout))
         {
-            snapshotPending = false;
+            state.SnapshotPending = false;
             SendSnapshot();
         }
     }
 
-    private void BindFurniture(FurnitureEditController controller)
+    private void BindFurniture(FurnitureEditController controller, bool resyncSnapshot)
     {
         if (ReferenceEquals(furniture, controller)) return;
         UnbindFurniture();
@@ -115,8 +243,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (furniture == null) return;
         furniture.FurnitureDraggingChanged += OnFurnitureDraggingChanged;
         furniture.FurnitureLayoutChanged += OnFurnitureLayoutChanged;
-        if (snapshotSentOnConnection && link != null && link.IsConnected)
-            snapshotPending = true;
+        if (resyncSnapshot && connectionState != null && connectionState.SnapshotSentOnConnection && connectionState.IsConnected)
+            connectionState.SnapshotPending = true;
     }
 
     private void UnbindFurniture()
@@ -130,7 +258,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     private void OnFurnitureDraggingChanged(bool editing)
     {
         // Only send room state.changed once at drag start and drag end (message-contract 5.3).
-        if (link == null || !link.IsConnected || snapshotPending) return;
+        if (connectionState == null || !connectionState.IsConnected || connectionState.SnapshotPending) return;
         Send(MessageTypes.StateChanged, new StatePayload
         {
             Room = BuildRoomState(editing, UnixTime.NowMilliseconds())
@@ -139,10 +267,10 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void OnFurnitureLayoutChanged()
     {
-        if (link == null || !link.IsConnected) return;
-        if (snapshotPending || (furniture != null && furniture.IsLoadingLayout))
+        if (connectionState == null || !connectionState.IsConnected) return;
+        if (connectionState.SnapshotPending || (furniture != null && furniture.IsLoadingLayout))
         {
-            snapshotPending = true;
+            connectionState.SnapshotPending = true;
             return;
         }
         SendSnapshot();
@@ -150,10 +278,10 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void SendSnapshot()
     {
-        if (link == null || !link.IsConnected) return;
+        if (connectionState == null || !connectionState.IsConnected) return;
         StatePayload snapshot = BuildState(includeAll: true);
-        lastReportedSeatFurnitureId = snapshot.Character?.SeatFurnitureId;
-        snapshotSentOnConnection = true;
+        connectionState.LastReportedSeatFurnitureId = snapshot.Character?.SeatFurnitureId;
+        connectionState.SnapshotSentOnConnection = true;
         Send(MessageTypes.StateSnapshot, snapshot);
     }
 
@@ -174,7 +302,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
                     Execute(message, message.ReadPayload<CharacterCommandPayload>());
                     break;
                 case MessageTypes.StateRequest:
-                    snapshotPending = true;
+                    if (connectionState != null) connectionState.SnapshotPending = true;
                     break;
                 case MessageTypes.AgentStopped:
                     // Only what the AI started is undone (message-contract 8).
@@ -215,7 +343,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
             SendError(ErrorCodes.InvalidMessage, "character.command needs commandId.", message.Id);
             return;
         }
-        if (!handledCommands.TryAdd(command.CommandId)) return;
+        if (connectionState == null || !connectionState.HandledCommands.TryAdd(command.CommandId)) return;
 
         CharacterCommandArgs args = command.Args ?? new CharacterCommandArgs();
         switch (command.Verb)
@@ -406,17 +534,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
     private void SendCharacterChanged()
     {
         // Changes before the snapshot would be dropped by System Core anyway (message-contract 7.1).
-        if (link == null || !link.IsConnected || snapshotPending) return;
+        if (connectionState == null || !connectionState.IsConnected || connectionState.SnapshotPending) return;
         long now = UnixTime.NowMilliseconds();
         StatePayload state = BuildState(includeAll: false, observedAt: now);
         Send(MessageTypes.StateChanged, state);
 
         // When seated/stood up, report the single furniture item whose occupied flag changed (message-contract 5.3).
         string currentSeat = state.Character?.SeatFurnitureId;
-        string previousSeat = lastReportedSeatFurnitureId;
+        string previousSeat = connectionState.LastReportedSeatFurnitureId;
         if (!string.Equals(previousSeat, currentSeat, StringComparison.Ordinal))
         {
-            lastReportedSeatFurnitureId = currentSeat;
+            connectionState.LastReportedSeatFurnitureId = currentSeat;
             if (!string.IsNullOrEmpty(previousSeat))
                 SendFurnitureOccupiedChanged(previousSeat, occupied: false, now);
             if (!string.IsNullOrEmpty(currentSeat))
@@ -466,7 +594,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 Expression = expressions.CurrentExpression,
                 SeatFurnitureId = seat,
                 ControlledBy = actions != null ? actions.CurrentControlledBy : ControlledBy.None,
-                ModelId = string.IsNullOrWhiteSpace(modelId) ? transform.root.name.ToLowerInvariant() : modelId,
+                ModelId = CurrentModelId,
                 ObservedAt = now
             }
         };
@@ -508,11 +636,12 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void Send(string type, object payload, string correlationId = null)
     {
-        RuntimeLinkClient client = link;
+        PipeConnectionState state = connectionState;
+        RuntimeLinkClient client = state != null ? state.Link : null;
         if (client == null) return;
         string kind = MessageCatalog.TryGet(type, out MessageCatalog.Entry entry) ? entry.Kind : MessageKind.Event;
         // Chained so results and state reach System Core in the order they were produced.
-        sendChain = sendChain.ContinueWith(_ => client.TrySendAsync(kind, type, payload, correlationId), TaskScheduler.Default)
+        state.SendChain = state.SendChain.ContinueWith(_ => client.TrySendAsync(kind, type, payload, correlationId), TaskScheduler.Default)
             .Unwrap()
             .ContinueWith(task =>
             {

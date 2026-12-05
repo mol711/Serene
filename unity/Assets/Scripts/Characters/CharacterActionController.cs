@@ -64,6 +64,36 @@ public sealed class CharacterActionController : MonoBehaviour
         if (animator != null) animator.applyRootMotion = false;
     }
 
+    internal void CopyConfigurationFrom(CharacterActionController source)
+    {
+        if (source == null) return;
+
+        CharacterAnimationSettings srcAnim = source.animations ?? new CharacterAnimationSettings();
+        animations = new CharacterAnimationSettings
+        {
+            idle = srcAnim.idle,
+            walking = srcAnim.walking,
+            sitting = srcAnim.sitting,
+            working = srcAnim.working,
+            sitDown = srcAnim.sitDown,
+            standUp = srcAnim.standUp,
+            crossFadeSeconds = srcAnim.crossFadeSeconds
+        };
+        walkableFloors = source.walkableFloors != null ? (Transform[])source.walkableFloors.Clone() : null;
+        legacyFloorNamePrefix = source.legacyFloorNamePrefix;
+        movementSpeed = source.movementSpeed;
+        turningSpeed = source.turningSpeed;
+        roomGeometry = source.roomGeometry;
+
+        navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
+        animator = GetComponentInChildren<Animator>();
+        if (animator != null) animator.applyRootMotion = false;
+
+        CurrentAction = CharacterAction.Idle;
+        SeatFurnitureId = null;
+        CurrentControlledBy = ControlledBy.None;
+    }
+
     internal bool CanPlayAction(CharacterAction action) => CanPlayState(animations.StateHash(action));
 
     internal bool CanStartChairActions(CharacterAction seatedAction) =>

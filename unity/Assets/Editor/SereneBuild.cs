@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using Serene.Characters;
 using Serene.Shared;
 using Serene.Shared.Contract;
 using UnityEditor;
@@ -10,6 +11,7 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UniVRM10;
 
 public static class SereneBuild
 {
@@ -62,9 +64,10 @@ public static class SereneBuild
         errors += ValidateEntryScene(scene);
         errors += ValidateSharedAssets();
         errors += ValidateGestureAndExpressionMaps();
+        errors += ValidateCharacterRoster();
         errors += ValidateMessageContract();
         if (errors != 0) throw new BuildFailedException("Validation errors: " + errors);
-        Debug.Log("SERENE_VALIDATION_OK: scene references, gesture/expression maps and configured animation states checked.");
+        Debug.Log("SERENE_VALIDATION_OK: scene references, character roster, gesture/expression maps and configured animation states checked.");
     }
 
     // Unity's Newtonsoft.Json must produce the same JSON and framing as the desktop app (message-contract 4.1).
@@ -247,6 +250,71 @@ public static class SereneBuild
                     Debug.LogError("ExpressionMap is missing required expression entry: " + required, expressionMap);
                     errors++;
                 }
+            }
+        }
+
+        return errors;
+    }
+
+    private static int ValidateCharacterRoster()
+    {
+        CharacterRoster roster = Resources.Load<CharacterRoster>(CharacterRoster.ResourcePath);
+        if (roster == null)
+        {
+            Debug.LogError("Missing or unreadable CharacterRoster at Assets/Resources/" + CharacterRoster.ResourcePath + ".asset. Run Serene > Create Character Roster.");
+            return 1;
+        }
+
+        if (roster.Entries == null || roster.Entries.Count == 0)
+        {
+            Debug.LogError("CharacterRoster must contain at least one character entry.", roster);
+            return 1;
+        }
+
+        int errors = 0;
+        var seenModelIds = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < roster.Entries.Count; i++)
+        {
+            CharacterRoster.Entry entry = roster.Entries[i];
+            if (entry == null)
+            {
+                Debug.LogError($"CharacterRoster entry [{i}] is null.", roster);
+                errors++;
+                continue;
+            }
+
+            string modelId = entry.modelId ?? string.Empty;
+            if (!CharacterModelId.IsValid(modelId))
+            {
+                Debug.LogError($"CharacterRoster entry [{i}] has invalid modelId '{modelId}' (expected lowercase ASCII letters, digits and hyphens).", roster);
+                errors++;
+            }
+            else if (!seenModelIds.Add(modelId))
+            {
+                Debug.LogError($"CharacterRoster contains duplicate modelId '{modelId}'.", roster);
+                errors++;
+            }
+
+            if (entry.prefab == null)
+            {
+                Debug.LogError($"CharacterRoster entry '{modelId}' is missing a VRM prefab.", roster);
+                errors++;
+                continue;
+            }
+
+            Animator animator = entry.prefab.GetComponentInChildren<Animator>(true);
+            bool isHumanoid = animator != null &&
+                ((animator.avatar != null && animator.avatar.isValid && animator.avatar.isHuman) || animator.isHuman);
+            if (!isHumanoid)
+            {
+                Debug.LogError($"CharacterRoster entry '{modelId}' prefab must have a Humanoid Animator.", entry.prefab);
+                errors++;
+            }
+
+            if (entry.prefab.GetComponent<Vrm10Instance>() == null)
+            {
+                Debug.LogError($"CharacterRoster entry '{modelId}' prefab must have a Vrm10Instance on its root.", entry.prefab);
+                errors++;
             }
         }
 
