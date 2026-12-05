@@ -1,0 +1,225 @@
+using System;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace Serene.Editor.MotionImport
+{
+    public enum MotionAssignTarget
+    {
+        Idle,
+        Walking,
+        Gesture,
+        None,
+    }
+
+    /// <summary>
+    /// Assigns Humanoid AnimationClips to ShinoAnimator.controller states (spec 10.3),
+    /// logs replaced Motion asset paths/GUIDs, and runs SereneBuild.Validate().
+    /// </summary>
+    public static class AnimatorStateAssigner
+    {
+        public const string ControllerAssetPath = "Assets/Animator/ShinoAnimator.controller";
+
+        public static string ResolveGestureStateName(string clipName)
+        {
+            if (string.IsNullOrWhiteSpace(clipName))
+                return "Gesture_Unnamed";
+            return clipName.StartsWith("Gesture_", StringComparison.Ordinal) ? clipName : "Gesture_" + clipName;
+        }
+
+        public static AnimatorController LoadController()
+        {
+            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerAssetPath);
+            if (controller == null)
+                throw new InvalidOperationException($"AnimatorController not found at '{ControllerAssetPath}'.");
+            return controller;
+        }
+
+        public static bool HasGestureState(string clipName)
+        {
+            AnimatorController controller = LoadController();
+            if (controller.layers == null || controller.layers.Length == 0)
+                return false;
+            string stateName = ResolveGestureStateName(clipName);
+            return FindState(controller.layers[0].stateMachine, stateName) != null;
+        }
+
+        public static string Assign(AnimationClip clip, MotionAssignTarget target, string clipName, bool runValidation)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+
+            string resultSummary;
+            if (target == MotionAssignTarget.None)
+            {
+                resultSummary = $"Assignment skipped (target=None) for '{clip.name}'.";
+                Debug.Log($"[MotionImport] {resultSummary}");
+            }
+            else
+            {
+                AnimatorController controller = LoadController();
+                if (controller.layers == null || controller.layers.Length == 0)
+                    throw new InvalidOperationException("ShinoAnimator.controller has no layers.");
+
+                AnimatorStateMachine baseMachine = controller.layers[0].stateMachine;
+                if (target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking)
+                {
+                    string stateName = target == MotionAssignTarget.Idle ? "Idle" : "Walking";
+                    AnimatorState targetState = FindState(baseMachine, stateName);
+                    if (targetState == null)
+                        throw new InvalidOperationException($"State '{stateName}' was not found in Base Layer of '{ControllerAssetPath}'.");
+
+                    Motion prevMotion = targetState.motion;
+                    string prevPath = prevMotion != null ? AssetDatabase.GetAssetPath(prevMotion) : "(none)";
+                    string prevGuid = "(none)";
+                    long prevLocalId = 0;
+                    if (prevMotion != null)
+                        AssetDatabase.TryGetGUIDAndLocalFileIdentifier(prevMotion, out prevGuid, out prevLocalId);
+
+                    Debug.Log(
+                        $"[MotionImport] Replacing state '{stateName}' motion. " +
+                        $"PreviousMotion='{(prevMotion != null ? prevMotion.name : "(null)")}', " +
+                        $"AssetPath='{prevPath}', GUID='{prevGuid}', LocalFileId={prevLocalId}");
+
+                    targetState.motion = clip;
+                    EditorUtility.SetDirty(targetState);
+                    EditorUtility.SetDirty(controller);
+                    AssetDatabase.SaveAssets();
+
+                    resultSummary = $"Replaced '{stateName}' motion with '{AssetDatabase.GetAssetPath(clip)}' (prev GUID={prevGuid}, localId={prevLocalId}).";
+                }
+                else
+                {
+                    string stateName = ResolveGestureStateName(clipName);
+                    AnimatorState idleState = FindState(baseMachine, "Idle");
+                    if (idleState == null)
+                        throw new InvalidOperationException($"State 'Idle' was not found in Base Layer of '{ControllerAssetPath}'.");
+
+                    AnimatorState gestureState = FindState(baseMachine, stateName);
+                    bool createdNew = false;
+                    if (gestureState == null)
+                    {
+                        int gestureCount = baseMachine.states.Count(s =>
+                            s.state != null && s.state.name.StartsWith("Gesture_", StringComparison.Ordinal));
+                        Vector3 pos = new Vector3(500f, 240f + gestureCount * 60f, 0f);
+                        gestureState = baseMachine.AddState(stateName, pos);
+                        createdNew = true;
+                    }
+
+                    gestureState.motion = clip;
+
+                    // Keep only the single ExitTime -> Idle transition per spec 10.3.
+                    AnimatorStateTransition[] existingTransitions = gestureState.transitions;
+                    if (existingTransitions != null)
+                    {
+                        for (int i = 0; i < existingTransitions.Length; i++)
+                            gestureState.RemoveTransition(existingTransitions[i]);
+                    }
+
+                    AnimatorStateTransition toIdle = gestureState.AddTransition(idleState);
+                    toIdle.hasExitTime = true;
+                    toIdle.exitTime = 0.95f;
+                    toIdle.hasFixedDuration = true;
+                    toIdle.duration = 0.15f;
+                    toIdle.offset = 0f;
+                    toIdle.interruptionSource = TransitionInterruptionSource.None;
+
+                    EditorUtility.SetDirty(gestureState);
+                    EditorUtility.SetDirty(controller);
+                    AssetDatabase.SaveAssets();
+
+                    resultSummary = $"{(createdNew ? "Added" : "Updated")} state '{stateName}' -> Idle (exitTime=0.95, duration=0.15s) with clip '{AssetDatabase.GetAssetPath(clip)}'.";
+                    Debug.Log($"[MotionImport] {resultSummary}");
+                }
+            }
+
+            if (runValidation)
+            {
+                SereneBuild.Validate();
+            }
+
+            return resultSummary;
+        }
+
+        public static bool RemoveGestureState(string clipNameOrStateName)
+        {
+            AnimatorController controller = LoadController();
+            AnimatorStateMachine baseMachine = controller.layers[0].stateMachine;
+            string stateName = ResolveGestureStateName(clipNameOrStateName);
+            AnimatorState state = FindState(baseMachine, stateName);
+            if (state == null)
+                return false;
+
+            AnimatorStateTransition[] transitions = state.transitions;
+            if (transitions != null)
+            {
+                for (int i = 0; i < transitions.Length; i++)
+                    state.RemoveTransition(transitions[i]);
+            }
+
+            baseMachine.RemoveState(state);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[MotionImport] Removed gesture state '{stateName}' from '{ControllerAssetPath}'.");
+            return true;
+        }
+
+        public static bool RestoreStateMotionByGuid(string stateName, string assetGuid, string subAssetName = null, long localId = 0)
+        {
+            if (string.IsNullOrWhiteSpace(assetGuid))
+                throw new ArgumentException("Asset GUID is required.", nameof(assetGuid));
+
+            string assetPath = AssetDatabase.GUIDToAssetPath(assetGuid);
+            if (string.IsNullOrWhiteSpace(assetPath))
+                throw new InvalidOperationException($"Could not resolve asset path for GUID '{assetGuid}'.");
+
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath(assetPath);
+            AnimationClip matchedClip = null;
+            foreach (UnityEngine.Object obj in assets)
+            {
+                if (obj is not AnimationClip candidate || candidate.name.StartsWith("__preview__", StringComparison.Ordinal))
+                    continue;
+
+                if (localId != 0 && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(candidate, out _, out long candId) && candId == localId)
+                {
+                    matchedClip = candidate;
+                    break;
+                }
+                if (!string.IsNullOrEmpty(subAssetName) && string.Equals(candidate.name, subAssetName, StringComparison.Ordinal))
+                {
+                    matchedClip = candidate;
+                    if (localId == 0) break;
+                }
+                if (matchedClip == null)
+                    matchedClip = candidate;
+            }
+
+            if (matchedClip == null)
+                throw new InvalidOperationException($"No AnimationClip found inside '{assetPath}' (GUID={assetGuid}).");
+
+            AnimatorController controller = LoadController();
+            AnimatorState state = FindState(controller.layers[0].stateMachine, stateName);
+            if (state == null)
+                throw new InvalidOperationException($"State '{stateName}' not found in '{ControllerAssetPath}'.");
+
+            state.motion = matchedClip;
+            EditorUtility.SetDirty(state);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[MotionImport] Restored state '{stateName}' to '{matchedClip.name}' in '{assetPath}' (GUID={assetGuid}).");
+            return true;
+        }
+
+        private static AnimatorState FindState(AnimatorStateMachine machine, string stateName)
+        {
+            if (machine == null) return null;
+            foreach (ChildAnimatorState child in machine.states)
+            {
+                if (child.state != null && string.Equals(child.state.name, stateName, StringComparison.Ordinal))
+                    return child.state;
+            }
+            return null;
+        }
+    }
+}
