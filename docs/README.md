@@ -15,6 +15,7 @@
 | 9 | [検証手順](verification.md) | 自動テスト、ビルド、Unity での確認の手順 |
 | 10 | [会話画面の見た目と文言の差し替えガイド](chat-ui-customization.md) | デザイン担当向け。色・フォント・余白・文言を差し替えるファイルと対応表 |
 | 11 | [人格（キャラクター）の差し替えガイド](persona-customization.md) | 開発経験のない人向け。`settings.json` と `persona.json` で人格を切り替える手順 |
+| 12 | [ジェスチャーと表情の差し替えガイド](gesture-and-expression-guide.md) | 3D 担当向け。Animator・`ExpressionMap.asset` の差し替えと確認手順 |
 
 その日の確認・調査の結果は、仕様と分けて [records/](records/README.md) に置いています（検証記録、不具合の確認、きゃらくるの監査）。
 
