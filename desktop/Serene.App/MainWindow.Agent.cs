@@ -60,11 +60,10 @@ public partial class MainWindow
         RetryDialogueButton.Content = chatStrings.RetryButton;
         RestartAgentButton.Content = chatStrings.RestartAgentButton;
         DeveloperExpander.Header = chatStrings.DeveloperSectionTitle;
-        DialogueInputPlaceholder.Text = chatStrings.InputPlaceholder;
+        DialogueInput.Tag = chatStrings.InputPlaceholder;
         EmptyHistoryText.Text = chatStrings.EmptyHistoryMessage;
         ThinkingSenderText.Text = assistantDisplayName;
         ThinkingText.Text = chatStrings.ThinkingMessage;
-        UpdateInputPlaceholderVisibility();
     }
 
     private void LoadInitialHistory()
@@ -140,11 +139,6 @@ public partial class MainWindow
             e.Handled = true;
             _ = SendDialogueAsync();
         }
-    }
-
-    private void DialogueInput_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        UpdateInputPlaceholderVisibility();
     }
 
     private async void SendDialogue_Click(object sender, RoutedEventArgs e) => await SendDialogueAsync();
@@ -291,13 +285,6 @@ public partial class MainWindow
     private void UpdateEmptyHistoryVisibility()
     {
         EmptyHistoryText.Visibility = chatMessages.Count == 0 && !isWaitingForReply
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
-    private void UpdateInputPlaceholderVisibility()
-    {
-        DialogueInputPlaceholder.Visibility = string.IsNullOrEmpty(DialogueInput.Text)
             ? Visibility.Visible
             : Visibility.Collapsed;
     }

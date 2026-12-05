@@ -230,24 +230,15 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid Grid.Column="0">
-                    <TextBox x:Name="DialogueInput"
-                             Style="{StaticResource ChatInputTextBoxStyle}"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             MinHeight="{StaticResource ChatInputMinHeight}"
-                             MaxHeight="{StaticResource ChatInputMaxHeight}"
-                             VerticalScrollBarVisibility="Auto"
-                             PreviewKeyDown="DialogueInput_PreviewKeyDown"
-                             TextChanged="DialogueInput_TextChanged" />
-                    <TextBlock x:Name="DialogueInputPlaceholder"
-                               Foreground="{StaticResource ChatInputPlaceholderBrush}"
-                               FontSize="{StaticResource ChatInputFontSize}"
-                               Margin="{StaticResource ChatInputPadding}"
-                               VerticalAlignment="Center"
-                               IsHitTestVisible="False"
-                               TextTrimming="CharacterEllipsis" />
-                </Grid>
+                <TextBox x:Name="DialogueInput"
+                         Grid.Column="0"
+                         Style="{StaticResource ChatInputTextBoxStyle}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         MinHeight="{StaticResource ChatInputMinHeight}"
+                         MaxHeight="{StaticResource ChatInputMaxHeight}"
+                         VerticalScrollBarVisibility="Auto"
+                         PreviewKeyDown="DialogueInput_PreviewKeyDown" />
 
                 <Button x:Name="SendDialogueButton"
                         Grid.Column="1"
