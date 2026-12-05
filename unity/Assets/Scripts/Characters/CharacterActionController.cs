@@ -44,6 +44,7 @@ public sealed class CharacterActionController : MonoBehaviour
     private CharacterAction standUpNextAction = CharacterAction.Idle;
     private string standUpController = ControlledBy.None;
     private PendingChairAction? pendingChair;
+    private int nextGesturePreviewIndex;
     public CharacterAnimationSettings AnimationSettings => animations;
 
     // Reported to System Core as character.action, character.seatFurnitureId and character.controlledBy (message-contract 5.3).
@@ -51,6 +52,7 @@ public sealed class CharacterActionController : MonoBehaviour
     public string SeatFurnitureId { get; private set; }
     public string CurrentControlledBy { get; private set; } = ControlledBy.None;
     internal bool IsSeatedIdle => seated && !standingUp && CurrentAction == CharacterAction.Sitting;
+    internal bool IsStandingIdle => !seated && !standingUp && movement == null && CurrentAction == CharacterAction.Idle;
     internal Vector3 PathStartPosition => seated || standingUp ? standPosition : transform.position;
     // Raised on the main thread when CurrentAction, SeatFurnitureId, or CurrentControlledBy changes.
     public event System.Action StateChanged;
@@ -119,11 +121,41 @@ public sealed class CharacterActionController : MonoBehaviour
         return true;
     }
 
+    public bool PlayGesture(string stateName) =>
+        PlayGestureCore(stateName, ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: false);
+
+    internal bool CanPlayGesture(string stateName) =>
+        IsStandingIdle && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
+
+    internal bool TryStartGestureCommand(string stateName, string controller, System.Action<string, string> outcome) =>
+        PlayGestureCore(stateName, controller, ResultReasons.Superseded, outcome, allowInterruptGesture: false);
+
+    public bool TryPlayNextGesture()
+    {
+        if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
+            return false;
+
+        List<string> gestureStates = CollectGestureStateNames();
+        if (gestureStates.Count == 0) return false;
+
+        int startIndex = nextGesturePreviewIndex % gestureStates.Count;
+        for (int i = 0; i < gestureStates.Count; i++)
+        {
+            int index = (startIndex + i) % gestureStates.Count;
+            if (PlayGestureCore(gestureStates[index], ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: true))
+            {
+                nextGesturePreviewIndex = (index + 1) % gestureStates.Count;
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal bool TryStartChairAction(EditableFurniture chair, CharacterAction seatedAction,
         IReadOnlyList<EditableFurniture> furniture, System.Func<bool> isDraggingFurniture,
         FurnitureStatusDisplay workDisplay = null)
     {
-        if (movement != null && CurrentControlledBy != ControlledBy.Agent) return true;
+        if (movement != null && CurrentAction != CharacterAction.Gesturing && CurrentControlledBy != ControlledBy.Agent) return true;
         if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
             !chair.TryGetComponent(out FurnitureSeat seat) ||
             !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward)) return false;
@@ -562,6 +594,141 @@ public sealed class CharacterActionController : MonoBehaviour
         if (SeatFurnitureId == furnitureId) return;
         SeatFurnitureId = furnitureId;
         StateChanged?.Invoke();
+    }
+
+    private bool PlayGestureCore(string stateName, string controller, string interruptReason,
+        System.Action<string, string> outcome, bool allowInterruptGesture)
+    {
+        if (seated || standingUp) return false;
+        if (CurrentAction != CharacterAction.Idle)
+        {
+            if (!(allowInterruptGesture && CurrentAction == CharacterAction.Gesturing))
+                return false;
+        }
+        else if (movement != null)
+        {
+            return false;
+        }
+
+        if (!TryResolveGestureHash(stateName, out int stateHash) || !CanPlayState(stateHash))
+            return false;
+
+        if (allowInterruptGesture && CurrentAction == CharacterAction.Gesturing)
+        {
+            FinishActive(ResultStatus.Cancelled, interruptReason);
+            StopMovement();
+        }
+
+        if (!PlayState(stateHash)) return false;
+
+        activeOutcome = outcome;
+        UpdateReportedState(CharacterAction.Gesturing, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
+        movement = StartCoroutine(WatchGesture(stateHash));
+        return true;
+    }
+
+    private IEnumerator WatchGesture(int gestureStateHash)
+    {
+        int idleStateHash = animations.StateHash(CharacterAction.Idle);
+        bool entered = false;
+        bool sawInTransition = false;
+        float entryElapsed = 0f;
+        float entryTimeout = Mathf.Max(0.5f, animations.crossFadeSeconds + 1f);
+
+        while (true)
+        {
+            yield return null;
+            if (animator == null || !animator.isActiveAndEnabled)
+            {
+                movement = null;
+                UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
+                FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                yield break;
+            }
+
+            AnimatorStateInfo current = animator.GetCurrentAnimatorStateInfo(0);
+            bool inTransition = animator.IsInTransition(0);
+            AnimatorStateInfo next = inTransition ? animator.GetNextAnimatorStateInfo(0) : default;
+
+            if (!entered)
+            {
+                if (current.fullPathHash == gestureStateHash)
+                {
+                    entered = true;
+                }
+                else if (inTransition && next.fullPathHash == gestureStateHash)
+                {
+                    sawInTransition = true;
+                }
+                else if (sawInTransition && !inTransition && current.fullPathHash == idleStateHash)
+                {
+                    break;
+                }
+                else
+                {
+                    entryElapsed += Time.deltaTime;
+                    if (entryElapsed > entryTimeout)
+                    {
+                        movement = null;
+                        PlayState(idleStateHash);
+                        UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
+                        FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                        yield break;
+                    }
+                }
+                continue;
+            }
+
+            if (current.fullPathHash != gestureStateHash && (!inTransition || current.fullPathHash == idleStateHash))
+                break;
+        }
+
+        movement = null;
+        UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
+        FinishActive(ResultStatus.Completed);
+    }
+
+    private List<string> CollectGestureStateNames()
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(System.StringComparer.Ordinal);
+#if UNITY_EDITOR
+        RuntimeAnimatorController runtime = animator != null ? animator.runtimeAnimatorController : null;
+        while (runtime is AnimatorOverrideController overrides) runtime = overrides.runtimeAnimatorController;
+        if (runtime is UnityEditor.Animations.AnimatorController controller && controller.layers != null && controller.layers.Length > 0)
+        {
+            foreach (UnityEditor.Animations.ChildAnimatorState child in controller.layers[0].stateMachine.states)
+            {
+                if (child.state == null || string.IsNullOrEmpty(child.state.name)) continue;
+                string stateName = child.state.name;
+                if (stateName.StartsWith(GestureTable.StatePrefix, System.StringComparison.Ordinal) && seen.Add(stateName))
+                    names.Add(stateName);
+            }
+        }
+#endif
+        if (names.Count == 0)
+        {
+            GestureTable table = GestureTable.LoadDefault();
+            if (table != null)
+            {
+                foreach (string stateName in table.CollectPrefixedStateNames())
+                {
+                    if (seen.Add(stateName) && TryResolveGestureHash(stateName, out int hash) && CanPlayState(hash))
+                        names.Add(stateName);
+                }
+            }
+        }
+        return names;
+    }
+
+    private static bool TryResolveGestureHash(string stateName, out int stateHash)
+    {
+        stateHash = 0;
+        if (string.IsNullOrWhiteSpace(stateName)) return false;
+        string trimmed = stateName.Trim();
+        string fullPath = trimmed.IndexOf('.') >= 0 ? trimmed : "Base Layer." + trimmed;
+        stateHash = Animator.StringToHash(fullPath);
+        return stateHash != 0;
     }
 
     private bool CanPlayState(int state) =>

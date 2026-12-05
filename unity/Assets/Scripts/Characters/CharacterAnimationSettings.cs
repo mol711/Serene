@@ -6,7 +6,8 @@ public enum CharacterAction
     Idle,
     Walking,
     Sitting,
-    Working
+    Working,
+    Gesturing
 }
 
 [Serializable]

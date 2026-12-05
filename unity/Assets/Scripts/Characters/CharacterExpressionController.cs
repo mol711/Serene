@@ -1,23 +1,20 @@
 using System;
+using System.Collections.Generic;
+using Serene.Characters;
 using Serene.Shared.Contract;
 using UnityEngine;
 using UniVRM10;
 
-// The six contract expressions (message-contract 6.1): VRM 1.0 presets present on every model, plus neutral.
+// The six contract expressions (message-contract 6.1): resolved through Assets/Resources/Serene/ExpressionMap.asset,
+// with fallback to the built-in VRM 1.0 preset table if the asset cannot be loaded.
 [RequireComponent(typeof(Vrm10Instance))]
 public class CharacterExpressionController : MonoBehaviour, ICharacterExpressionTarget
 {
-    private static readonly (string Name, ExpressionPreset Preset)[] Presets =
-    {
-        (Expressions.Happy, ExpressionPreset.happy),
-        (Expressions.Angry, ExpressionPreset.angry),
-        (Expressions.Sad, ExpressionPreset.sad),
-        (Expressions.Relaxed, ExpressionPreset.relaxed),
-        (Expressions.Surprised, ExpressionPreset.surprised),
-    };
-
     [SerializeField] private bool showDebugButton = true;
+    private readonly ExpressionMapResolver resolver = new ExpressionMapResolver();
     private Vrm10Instance model;
+    private ExpressionMap expressionMap;
+    private bool mapLoadAttempted;
     private float revertAt = -1f;
 
     public string CurrentExpression { get; private set; } = Expressions.Neutral;
@@ -26,6 +23,7 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
     private void Awake()
     {
         model = GetComponent<Vrm10Instance>();
+        EnsureExpressionMapLoaded();
     }
 
     private void Update()
@@ -43,14 +41,61 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
 
     public bool TrySetExpression(string expression, int? durationMs)
     {
-        if (!Expressions.IsKnown(expression) || model == null || model.Runtime == null) return false;
-        foreach (var (name, preset) in Presets)
-            model.Runtime.Expression.SetWeight(ExpressionKey.CreateFromPreset(preset), name == expression ? 1f : 0f);
+        if (!Expressions.IsKnown(expression) || model == null || model.Runtime == null || model.Runtime.Expression == null)
+            return false;
+
+        EnsureExpressionMapLoaded();
+        Vrm10RuntimeExpression runtimeExpression = model.Runtime.Expression;
+        IDictionary<ExpressionKey, float> modelWeights = runtimeExpression.GetWeights();
+        IReadOnlyList<ExpressionRuleEntry> rules = expressionMap != null ? expressionMap.ToRules() : null;
+
+        List<ExpressionWeightTarget> operations = resolver.ResolveWeights(
+            rules,
+            expression,
+            key => TryCreateVrmKey(key, out ExpressionKey vrmKey) && modelWeights != null && modelWeights.ContainsKey(vrmKey),
+            message => Debug.LogWarning(message, this));
+
+        foreach (ExpressionWeightTarget operation in operations)
+        {
+            if (TryCreateVrmKey(operation.Key, out ExpressionKey vrmKey))
+                runtimeExpression.SetWeight(vrmKey, operation.Weight);
+        }
+
         revertAt = expression != Expressions.Neutral && durationMs.HasValue && durationMs.Value > 0
             ? Time.time + durationMs.Value / 1000f : -1f;
         if (CurrentExpression == expression) return true;
         CurrentExpression = expression;
         ExpressionChanged?.Invoke();
+        return true;
+    }
+
+    private void EnsureExpressionMapLoaded()
+    {
+        if (mapLoadAttempted) return;
+        mapLoadAttempted = true;
+        try
+        {
+            expressionMap = ExpressionMap.LoadDefault();
+        }
+        catch (Exception ex)
+        {
+            expressionMap = null;
+            Debug.LogWarning("ExpressionMap の読み込みに失敗しました: " + ex.Message, this);
+        }
+    }
+
+    private static bool TryCreateVrmKey(ExpressionTargetKey key, out ExpressionKey vrmKey)
+    {
+        vrmKey = default;
+        if (key.IsCustom)
+        {
+            if (string.IsNullOrWhiteSpace(key.KeyId)) return false;
+            vrmKey = ExpressionKey.CreateCustom(key.KeyId);
+            return true;
+        }
+        if (!Enum.TryParse(key.KeyId, false, out ExpressionPreset preset) || preset == ExpressionPreset.custom)
+            return false;
+        vrmKey = ExpressionKey.CreateFromPreset(preset);
         return true;
     }
 }

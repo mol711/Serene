@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using Serene.Shared;
+using Serene.Shared.Contract;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.Build;
@@ -60,9 +61,10 @@ public static class SereneBuild
             errors += ValidateAnimations(character);
         errors += ValidateEntryScene(scene);
         errors += ValidateSharedAssets();
+        errors += ValidateGestureAndExpressionMaps();
         errors += ValidateMessageContract();
         if (errors != 0) throw new BuildFailedException("Validation errors: " + errors);
-        Debug.Log("SERENE_VALIDATION_OK: scene references and configured animation states checked.");
+        Debug.Log("SERENE_VALIDATION_OK: scene references, gesture/expression maps and configured animation states checked.");
     }
 
     // Unity's Newtonsoft.Json must produce the same JSON and framing as the desktop app (message-contract 4.1).
@@ -147,7 +149,9 @@ public static class SereneBuild
         var states = new Dictionary<string, Motion>();
         foreach (var layer in controller.layers) CollectStates(layer.stateMachine, layer.name, states);
         var settings = character.AnimationSettings;
-        var names = Enum.GetValues(typeof(CharacterAction)).Cast<CharacterAction>().Select(settings.StateName)
+        var names = Enum.GetValues(typeof(CharacterAction)).Cast<CharacterAction>()
+            .Where(action => action != CharacterAction.Gesturing)
+            .Select(settings.StateName)
             .Concat(new[] { settings.sitDown, settings.standUp });
         int errors = 0;
         foreach (string name in names)
@@ -163,6 +167,90 @@ public static class SereneBuild
     {
         foreach (var child in machine.states) states[path + "." + child.state.name] = child.state.motion;
         foreach (var child in machine.stateMachines) CollectStates(child.stateMachine, path + "." + child.stateMachine.name, states);
+    }
+
+    private static int ValidateGestureAndExpressionMaps()
+    {
+        int errors = 0;
+
+        GestureTable gestureTable = Resources.Load<GestureTable>(GestureTable.ResourcePath);
+        if (gestureTable == null)
+        {
+            Debug.LogError("Missing or unreadable GestureTable at Assets/Resources/" + GestureTable.ResourcePath + ".asset. Run Serene > Create Gesture Placeholders.");
+            errors++;
+        }
+        else
+        {
+            AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(SereneGesturePlaceholders.AnimatorControllerPath);
+            if (controller == null)
+            {
+                Debug.LogError("Animator controller missing: " + SereneGesturePlaceholders.AnimatorControllerPath);
+                errors++;
+            }
+            else
+            {
+                var states = new Dictionary<string, Motion>(StringComparer.Ordinal);
+                foreach (var layer in controller.layers) CollectStates(layer.stateMachine, layer.name, states);
+
+                foreach (string requiredGesture in new[] { Gestures.Wave, Gestures.Nod })
+                {
+                    if (!gestureTable.TryGetStateName(requiredGesture, out _))
+                    {
+                        Debug.LogError("GestureTable is missing required gesture entry: " + requiredGesture, gestureTable);
+                        errors++;
+                    }
+                }
+
+                if (gestureTable.Entries != null)
+                {
+                    foreach (GestureTable.Entry entry in gestureTable.Entries)
+                    {
+                        if (entry == null || string.IsNullOrWhiteSpace(entry.gestureName) || string.IsNullOrWhiteSpace(entry.stateName))
+                        {
+                            Debug.LogError("GestureTable contains an entry with an empty gestureName or stateName.", gestureTable);
+                            errors++;
+                            continue;
+                        }
+                        string trimmed = entry.stateName.Trim();
+                        string fullPath = trimmed.IndexOf('.') >= 0 ? trimmed : "Base Layer." + trimmed;
+                        if (!states.TryGetValue(fullPath, out Motion motion) || motion == null)
+                        {
+                            Debug.LogError($"GestureTable state '{fullPath}' (for '{entry.gestureName}') is missing or has no motion in {SereneGesturePlaceholders.AnimatorControllerPath}.", gestureTable);
+                            errors++;
+                        }
+                    }
+                }
+            }
+        }
+
+        ExpressionMap expressionMap = Resources.Load<ExpressionMap>(ExpressionMap.ResourcePath);
+        if (expressionMap == null)
+        {
+            Debug.LogError("Missing or unreadable ExpressionMap at Assets/Resources/" + ExpressionMap.ResourcePath + ".asset. Run Serene > Create Gesture Placeholders.");
+            errors++;
+        }
+        else
+        {
+            string[] requiredExpressions =
+            {
+                Expressions.Neutral,
+                Expressions.Happy,
+                Expressions.Angry,
+                Expressions.Sad,
+                Expressions.Relaxed,
+                Expressions.Surprised
+            };
+            foreach (string required in requiredExpressions)
+            {
+                if (!expressionMap.HasEntry(required))
+                {
+                    Debug.LogError("ExpressionMap is missing required expression entry: " + required, expressionMap);
+                    errors++;
+                }
+            }
+        }
+
+        return errors;
     }
 
     [MenuItem("Serene/Build Windows Renderer")]

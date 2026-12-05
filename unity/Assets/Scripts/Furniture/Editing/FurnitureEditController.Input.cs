@@ -108,6 +108,11 @@ public sealed partial class FurnitureEditController
                 () => furnitureDrag.HasMoved, workDisplay))
                 Debug.LogWarning("椅子での動作を開始できません。座れる家具を選び、椅子の前と通路を空けてください。");
         }
+        else if (keyboard.digit7Key.wasPressedThisFrame)
+        {
+            if (!characterActions.TryPlayNextGesture())
+                Debug.LogWarning("ジェスチャーを再生できません。立って待機している状態で、Gesture_ ステートがあることを確認してください。");
+        }
     }
 
     internal FurnitureStatusDisplay FindNearestStatusDisplay(EditableFurniture chair)

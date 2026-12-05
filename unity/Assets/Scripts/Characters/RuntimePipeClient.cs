@@ -36,6 +36,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     private ICharacterExpressionTarget expressions;
     private CharacterActionController actions;
     private FurnitureEditController furniture;
+    private GestureTable gestureTable;
     private RuntimeLinkClient link;
     private BodyCommandTracker bodyCommands;
     private Task sendChain = Task.CompletedTask;
@@ -73,6 +74,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
         bodyCommands?.Reset();
         bodyCommands = null;
+        gestureTable = null;
         expressionByAgent = false;
         link?.Dispose();
         link = null;
@@ -179,6 +181,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ActionWorkAt:
                 ExecuteChairAction(message, command, args, CharacterAction.Working);
                 return;
+            case CommandVerbs.ActionGesture:
+                ExecuteGesture(message, command, args);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
@@ -197,6 +202,30 @@ public sealed class RuntimePipeClient : MonoBehaviour
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
         int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, null);
         if (!actions.TryStartIdleCommand(controller, (status, reason) => CompleteBodyCommand(token, status, reason)))
+            bodyCommands.Fail(token, ResultReasons.NotPossible);
+    }
+
+    private void ExecuteGesture(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args)
+    {
+        if (actions == null)
+        {
+            bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
+            return;
+        }
+
+        if (gestureTable == null) gestureTable = GestureTable.LoadDefault();
+        if (gestureTable == null ||
+            !gestureTable.TryGetStateName(args.Name, out string stateName) ||
+            !actions.CanPlayGesture(stateName))
+        {
+            bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
+            return;
+        }
+
+        bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
+        string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
+        int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, null);
+        if (!actions.TryStartGestureCommand(stateName, controller, (status, reason) => CompleteBodyCommand(token, status, reason)))
             bodyCommands.Fail(token, ResultReasons.NotPossible);
     }
 
@@ -327,6 +356,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
             CharacterAction.Walking => CharacterActions.Walking,
             CharacterAction.Sitting => CharacterActions.Sitting,
             CharacterAction.Working => CharacterActions.Working,
+            CharacterAction.Gesturing => CharacterActions.Gesturing,
             _ => CharacterActions.Idle
         };
         var state = new StatePayload
