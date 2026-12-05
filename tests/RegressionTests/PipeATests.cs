@@ -594,7 +594,7 @@ static class PipeATests
         var personas = new PersonaStore(dir);
 
         using (var coordinator = new AgentCoordinator(bridge, new PermissionManager(), personas))
-        await using (var runtime = new AgentRuntime(coordinator, inProcess: true))
+        await using (var runtime = new AgentRuntime(coordinator, inProcess: true, responderFactory: () => new DummyDialogueResponder()))
         {
             runtime.Start();
             await WaitUntil(() => runtime.IsReady, "in-process runtime ready");
@@ -610,7 +610,7 @@ static class PipeATests
         Check(restored.Count == 1 && restored[0].UserText == "座って");
 
         using (var coordinator2 = new AgentCoordinator(bridge, new PermissionManager(), personas))
-        await using (var runtime2 = new AgentRuntime(coordinator2, inProcess: true))
+        await using (var runtime2 = new AgentRuntime(coordinator2, inProcess: true, responderFactory: () => new DummyDialogueResponder()))
         {
             runtime2.Start();
             await WaitUntil(() => runtime2.IsReady, "second in-process runtime ready");
@@ -719,6 +719,8 @@ static class PipeATests
 
         int firstPid;
         int secondPid;
+        string previousDummy = Environment.GetEnvironmentVariable(DialogueResponderFactory.DummyEnvironmentVariable);
+        Environment.SetEnvironmentVariable(DialogueResponderFactory.DummyEnvironmentVariable, "1");
         try
         {
             runtime.Start();
@@ -755,6 +757,7 @@ static class PipeATests
         finally
         {
             runtime.Shutdown(TimeSpan.FromSeconds(3));
+            Environment.SetEnvironmentVariable(DialogueResponderFactory.DummyEnvironmentVariable, previousDummy);
         }
 
         // After shutdown, no Serene.Agent process may remain alive!

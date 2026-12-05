@@ -28,6 +28,8 @@
     <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/PersonaStore.cs" Link="PersonaStore.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentPipeServer.cs" Link="AgentPipeServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/GeminiModelProvider.cs" Link="GeminiModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
   </ItemGroup>
