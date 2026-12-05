@@ -13,6 +13,8 @@
 | 7 | [家具・キャラクター等の拡張手順](extension-guide.md) | 家具、着席位置、表示面、アニメーション、表情の追加 |
 | 8 | [アニメーション制作](animation.md)・[3Dモデル制作](models.md) | 制作と取り込みの手順 |
 | 9 | [検証手順](verification.md) | 自動テスト、ビルド、Unity での確認の手順 |
+| 10 | [会話画面の見た目と文言の差し替えガイド](chat-ui-customization.md) | デザイン担当向け。色・フォント・余白・文言を差し替えるファイルと対応表 |
+| 11 | [人格（キャラクター）の差し替えガイド](persona-customization.md) | 開発経験のない人向け。`settings.json` と `persona.json` で人格を切り替える手順 |
 
 その日の確認・調査の結果は、仕様と分けて [records/](records/README.md) に置いています（検証記録、不具合の確認、きゃらくるの監査）。
 
