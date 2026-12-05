@@ -289,13 +289,18 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource ChatInputCornerRadius}">
-                        <Grid Margin="{TemplateBinding Padding}">
+                        <!-- TextBox applies its own Padding inside PART_ContentHost, so the host gets no margin here.
+                             The placeholder gets the same Padding plus the 2px the text view keeps on each side. -->
+                        <Grid>
                             <ScrollViewer x:Name="PART_ContentHost"
                                           Margin="0"
                                           Padding="0"
                                           Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden"
                                           VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" />
+                            <Border x:Name="PlaceholderHost"
+                                    Padding="{TemplateBinding Padding}"
+                                    IsHitTestVisible="False">
                             <TextBlock x:Name="PlaceholderText"
                                        Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                        FontFamily="{TemplateBinding FontFamily}"
@@ -308,6 +313,7 @@
                                        IsHitTestVisible="False"
                                        TextTrimming="CharacterEllipsis"
                                        Visibility="Collapsed" />
+                            </Border>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
