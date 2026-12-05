@@ -9,6 +9,8 @@ internal sealed class SessionLog
     private readonly string directory;
     public SessionLog(string directory) { this.directory = directory; }
 
+    public string LogPath => Path.Combine(directory, "session.log");
+
     public void Append(string message)
     {
         try

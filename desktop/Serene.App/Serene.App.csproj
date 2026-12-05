@@ -14,7 +14,24 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets/DefaultWallpaper.png" />
-    <Compile Include="../../unity/Assets/Scripts/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="..\Serene.Agent.Core\Serene.Agent.Core.csproj" />
+    <ProjectReference Include="..\Serene.Agent\Serene.Agent.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets/DefaultWallpaper.png" />
+    <Content Include="Assets\Personas\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CopyAgentExecutable" AfterTargets="Build">
+    <ItemGroup>
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.exe" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.dll" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.deps.json" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_AgentHostFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.exe')" />
+  </Target>
 </Project>

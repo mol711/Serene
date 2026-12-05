@@ -1,0 +1,585 @@
+#nullable enable
+using System.Collections.Concurrent;
+using System.IO;
+using Serene.Agent.Core;
+using Serene.Shared.Contract;
+
+namespace Serene.Desktop;
+
+internal enum AgentSessionStatus
+{
+    Starting,
+    Ready,
+    Reconnecting,
+    VersionMismatch,
+    Failed,
+    Stopped
+}
+
+// System Core's Pipe A protocol coordinator (message-contract 3.3, 5.1, 5.4, 6.4, 6.5, 7.1, 7.2, 8).
+// Works identically over NamedPipeChannel and InMemoryChannel.
+internal sealed class AgentCoordinator : IDisposable
+{
+    public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan SessionStartTimeout = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan DialogueTimeout = TimeSpan.FromSeconds(60);
+
+    private sealed class PendingDialogue
+    {
+        public PendingDialogue(Envelope originalEnvelope, string conversationId, string text, long sentAt)
+        {
+            OriginalEnvelope = originalEnvelope;
+            ConversationId = conversationId;
+            Text = text;
+            SentAt = sentAt;
+        }
+
+        public Envelope OriginalEnvelope { get; }
+        public string MessageId => OriginalEnvelope.Id;
+        public string ConversationId { get; }
+        public string Text { get; }
+        public long SentAt { get; }
+        public int Resent;
+        public TaskCompletionSource<DialogueReplyPayload> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class TrackedCommand
+    {
+        private const int StatePending = 0;
+        private const int StateAccepted = 1;
+        private const int StateTerminal = 2;
+
+        private int state;
+
+        public TrackedCommand(string decisionId, string? correlationId)
+        {
+            DecisionId = decisionId;
+            CorrelationId = correlationId;
+        }
+
+        public string DecisionId { get; }
+        public string? CorrelationId { get; }
+
+        // Allows accepted to be forwarded at most once, and never after a terminal result.
+        public bool TryClaimAccepted() =>
+            Interlocked.CompareExchange(ref state, StateAccepted, StatePending) == StatePending;
+
+        // Allows a terminal result (completed / cancelled / failed) to be forwarded at most once.
+        public bool TryClaimTerminal() =>
+            Interlocked.Exchange(ref state, StateTerminal) != StateTerminal;
+    }
+
+    private readonly IRuntimeCommandBridge runtimeBridge;
+    private readonly PermissionManager permissionManager;
+    private readonly PersonaStore personaStore;
+    private readonly string defaultPersonaId;
+    private readonly string defaultConversationId;
+    private readonly Func<long> clock;
+    private readonly Action<string> log;
+    private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim stateRelayGate = new(1, 1);
+    private IMessageChannel? activeChannel;
+    private int disposed;
+
+    public AgentCoordinator(
+        IRuntimeCommandBridge runtimeBridge,
+        PermissionManager permissionManager,
+        PersonaStore personaStore,
+        string defaultPersonaId = PersonaStore.DefaultPersonaId,
+        string defaultConversationId = "main",
+        Func<long>? clock = null,
+        Action<string>? log = null)
+    {
+        this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
+        this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
+        this.personaStore = personaStore ?? throw new ArgumentNullException(nameof(personaStore));
+        this.defaultPersonaId = defaultPersonaId;
+        this.defaultConversationId = defaultConversationId;
+        this.clock = clock ?? UnixTime.NowMilliseconds;
+        this.log = log ?? (_ => { });
+
+        runtimeBridge.StateSnapshotReceived += OnUnityStateSnapshot;
+        runtimeBridge.StateChangedReceived += OnUnityStateChanged;
+        runtimeBridge.CommandResultReceived += OnUnityCommandResult;
+        runtimeBridge.ConnectionChanged += OnUnityConnectionChanged;
+    }
+
+    public event Action<bool>? ReadyChanged;
+    public event Action<ActionResultPayload>? ActionResultSent;
+    public event Action<string>? VersionMismatchDetected;
+
+    public bool IsReady => Volatile.Read(ref activeChannel) is not null;
+
+    // Serves one connected Pipe A channel from hello through disconnect.
+    // Returns true if the session became ready (completed hello.ack + session.start.ack), false otherwise.
+    public async Task<bool> ServeChannelAsync(IMessageChannel channel, CancellationToken cancellationToken = default)
+    {
+        if (channel is null) throw new ArgumentNullException(nameof(channel));
+
+        var hello = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool greeted = false;
+        bool becameReady = false;
+
+        async Task OnMessage(Envelope message)
+        {
+            if (!greeted)
+            {
+                if (message.Type != MessageTypes.Hello)
+                {
+                    await channel.SendErrorAsync(ErrorCodes.InvalidMessage, "Send hello first.", message.Id, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                HelloPayload peer = message.ReadPayload<HelloPayload>();
+                if (peer.Role != PeerRoles.Agent || !ContractVersion.CanConnect(peer.ContractVersion))
+                {
+                    string reason = $"Agent speaks contract {peer.ContractVersion} as '{peer.Role}'; System Core speaks {ContractVersion.Current}.";
+                    await channel.SendErrorAsync(ErrorCodes.VersionMismatch, reason, message.Id, cancellationToken).ConfigureAwait(false);
+                    log("Version mismatch: " + reason);
+                    VersionMismatchDetected?.Invoke(reason);
+                    hello.TrySetResult(false);
+                    return;
+                }
+                await channel.RespondAsync(message, MessageTypes.HelloAck,
+                    new HelloPayload { Role = MessageSource.System, ContractVersion = ContractVersion.Current },
+                    cancellationToken).ConfigureAwait(false);
+                greeted = true;
+                hello.TrySetResult(true);
+                return;
+            }
+
+            switch (message.Type)
+            {
+                case MessageTypes.DialogueReply:
+                    HandleDialogueReply(message);
+                    break;
+                case MessageTypes.ActionIntent:
+                    await HandleActionIntentAsync(channel, message, cancellationToken).ConfigureAwait(false);
+                    break;
+                case MessageTypes.Error:
+                    HandleError(message.ReadPayload<ErrorPayload>());
+                    break;
+                default:
+                    await channel.SendErrorAsync(ErrorCodes.InvalidMessage,
+                        $"System Core does not accept '{message.Type}' from Agent.", message.Id, cancellationToken).ConfigureAwait(false);
+                    break;
+            }
+        }
+
+        Task reading = channel.RunAsync(OnMessage, cancellationToken);
+        try
+        {
+            using (var helloTimer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                Task first = await Task.WhenAny(hello.Task, reading, Task.Delay(HelloTimeout, helloTimer.Token)).ConfigureAwait(false);
+                helloTimer.Cancel();
+                if (first != hello.Task || !hello.Task.Result)
+                {
+                    if (first != hello.Task) log("Agent did not send hello in time.");
+                    await channel.DisposeAsync().ConfigureAwait(false);
+                    await reading.ConfigureAwait(false);
+                    return false;
+                }
+            }
+
+            string memoryPath = personaStore.EnsurePersonaDirectory(defaultPersonaId);
+            Envelope sessionReply = await channel.RequestAsync(
+                MessageTypes.SessionStart,
+                new SessionStartPayload
+                {
+                    PersonaId = defaultPersonaId,
+                    MemoryPath = memoryPath,
+                    ConversationId = defaultConversationId
+                },
+                SessionStartTimeout,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (sessionReply.Type == MessageTypes.Error)
+            {
+                ErrorPayload error = sessionReply.ReadPayload<ErrorPayload>();
+                log($"session.start failed: {error.Code}: {error.Message}");
+                await channel.DisposeAsync().ConfigureAwait(false);
+                await reading.ConfigureAwait(false);
+                return false;
+            }
+
+            if (sessionReply.Type != MessageTypes.SessionStartAck)
+            {
+                log($"Unexpected response '{sessionReply.Type}' to session.start.");
+                await channel.DisposeAsync().ConfigureAwait(false);
+                await reading.ConfigureAwait(false);
+                return false;
+            }
+
+            Volatile.Write(ref activeChannel, channel);
+            becameReady = true;
+            log($"Agent session ready (persona={defaultPersonaId}).");
+            ReadyChanged?.Invoke(true);
+
+            // 8: Send Unity's current state copy to Agent on connect/reconnect.
+            if (runtimeBridge.State is StatePayload snapshot)
+                await RelayStateAsync(channel, MessageTypes.StateSnapshot, snapshot, cancellationToken).ConfigureAwait(false);
+
+            // 7.2: Automatically resend any pending user message once with the exact same id.
+            await ResendPendingDialoguesAsync(channel, cancellationToken).ConfigureAwait(false);
+
+            await reading.ConfigureAwait(false);
+            return becameReady;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+                log("Pipe A session ended: " + ex.Message);
+            return becameReady;
+        }
+        finally
+        {
+            bool wasActive = Interlocked.CompareExchange(ref activeChannel, null, channel) == channel;
+            await channel.DisposeAsync().ConfigureAwait(false);
+            try { await reading.ConfigureAwait(false); } catch { }
+            if (wasActive)
+            {
+                ReadyChanged?.Invoke(false);
+                // 8: Notify Unity that Agent stopped so Unity cancels AI-initiated actions/expressions.
+                try { await runtimeBridge.SendAgentStoppedAsync(CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            }
+        }
+    }
+
+    // Sends a user message and waits for its validated dialogue.reply (message-contract 7.1, 7.2).
+    // If Pipe A drops before the reply arrives, the pending request survives so ServeChannelAsync resends it once on reconnect.
+    public async Task<DialogueReplyPayload> SendUserMessageAsync(string text, string? conversationId = null,
+        CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Message text cannot be empty.", nameof(text));
+        string convId = string.IsNullOrWhiteSpace(conversationId) ? defaultConversationId : conversationId;
+
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        if (channel is null)
+            throw new InvalidOperationException("AI が停止しています。再起動中…");
+
+        Envelope request = channel.Create(
+            MessageKind.Request,
+            MessageTypes.DialogueUserMessage,
+            new DialogueUserMessagePayload { ConversationId = convId, Text = text },
+            correlationId: Envelope.NewId());
+
+        var pending = new PendingDialogue(request, convId, text, clock());
+        if (!pendingDialogues.TryAdd(convId, pending))
+            throw new InvalidOperationException("前の返事を待っています。");
+
+        TimeSpan waitLimit = timeout ?? DialogueTimeout;
+        try
+        {
+            try
+            {
+                await channel.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                log($"Pipe A broke while sending user message {request.Id}; waiting for reconnect resend.");
+            }
+
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task finished = await Task.WhenAny(pending.Completion.Task, Task.Delay(waitLimit, timer.Token)).ConfigureAwait(false);
+            timer.Cancel();
+            if (finished != pending.Completion.Task)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException($"No dialogue.reply within {waitLimit.TotalSeconds:0.#} s.");
+            }
+            return await pending.Completion.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(convId, pending));
+        }
+    }
+
+    public void FailPendingDialogues(string reason)
+    {
+        foreach (KeyValuePair<string, PendingDialogue> entry in pendingDialogues.ToArray())
+        {
+            if (pendingDialogues.TryRemove(entry))
+                entry.Value.Completion.TrySetException(new IOException(reason));
+        }
+    }
+
+    private async Task ResendPendingDialoguesAsync(IMessageChannel channel, CancellationToken cancellationToken)
+    {
+        foreach (KeyValuePair<string, PendingDialogue> entry in pendingDialogues.ToArray())
+        {
+            PendingDialogue pending = entry.Value;
+            if (Interlocked.CompareExchange(ref pending.Resent, 1, 0) == 0)
+            {
+                log($"Resending dialogue.user_message {pending.MessageId} after reconnect.");
+                Envelope resend = new()
+                {
+                    ContractVersion = ContractVersion.Current,
+                    Id = pending.MessageId,
+                    Kind = MessageKind.Request,
+                    Type = MessageTypes.DialogueUserMessage,
+                    CorrelationId = pending.OriginalEnvelope.CorrelationId,
+                    Source = MessageSource.System,
+                    Payload = ContractJson.ToPayload(new DialogueUserMessagePayload
+                    {
+                        ConversationId = pending.ConversationId,
+                        Text = pending.Text
+                    })
+                };
+                try
+                {
+                    await channel.SendAsync(resend, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                {
+                    if (pendingDialogues.TryRemove(entry))
+                        pending.Completion.TrySetException(new IOException("Failed to resend user message after reconnect.", ex));
+                }
+            }
+            else
+            {
+                // Already retried once and disconnected again -> fail so UI preserves input for manual resend (7.2 step 4).
+                if (pendingDialogues.TryRemove(entry))
+                    pending.Completion.TrySetException(new IOException("Agent disconnected again after automatic resend."));
+            }
+        }
+    }
+
+    // 7.2 reply validation: verify replyTo, conversationId and non-empty text; accept only the first valid reply.
+    private void HandleDialogueReply(Envelope message)
+    {
+        DialogueReplyPayload reply = message.ReadPayload<DialogueReplyPayload>();
+        PendingDialogue? match = pendingDialogues.Values.FirstOrDefault(
+            p => string.Equals(p.MessageId, message.ReplyTo, StringComparison.Ordinal));
+
+        if (match is null)
+        {
+            log($"Ignored dialogue.reply with unmatched replyTo={message.ReplyTo ?? "null"}.");
+            return;
+        }
+        if (!string.Equals(reply.ConversationId, match.ConversationId, StringComparison.Ordinal))
+        {
+            log($"Ignored dialogue.reply for {match.MessageId}: conversationId '{reply.ConversationId}' != '{match.ConversationId}'.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(reply.Text))
+        {
+            log($"Rejected empty dialogue.reply for {match.MessageId}.");
+            if (pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
+                match.Completion.TrySetException(new InvalidDataException("Agent returned an empty reply."));
+            return;
+        }
+        if (pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
+            match.Completion.TrySetResult(reply);
+        else
+            log($"Ignored duplicate dialogue.reply for {match.MessageId}.");
+    }
+
+    private void HandleError(ErrorPayload error)
+    {
+        log($"Agent reported {error.Code}: {error.Message}");
+        if (string.IsNullOrEmpty(error.RelatedId)) return;
+        PendingDialogue? match = pendingDialogues.Values.FirstOrDefault(
+            p => string.Equals(p.MessageId, error.RelatedId, StringComparison.Ordinal));
+        if (match is not null && pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
+            match.Completion.TrySetException(new ContractErrorException(error));
+    }
+
+    private async Task HandleActionIntentAsync(IMessageChannel channel, Envelope message, CancellationToken cancellationToken)
+    {
+        ActionIntentPayload payload = message.ReadPayload<ActionIntentPayload>();
+        if (string.IsNullOrWhiteSpace(payload.DecisionId))
+        {
+            await channel.SendErrorAsync(ErrorCodes.InvalidMessage, "action.intent requires decisionId.", message.Id, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        PermissionDecision decision = permissionManager.Evaluate(payload, runtimeBridge.State);
+        if (decision.Outcome == PermissionOutcome.Duplicate)
+        {
+            log($"Ignored duplicate action.intent decisionId={payload.DecisionId}.");
+            return;
+        }
+        if (decision.Outcome == PermissionOutcome.Rejected)
+        {
+            log($"Rejected action.intent decision={payload.DecisionId} intent={payload.Intent?.Name ?? "null"} reason={decision.Reason}.");
+            var rejected = new ActionResultPayload
+            {
+                DecisionId = payload.DecisionId,
+                Status = ResultStatus.Rejected,
+                Reason = decision.Reason
+            };
+            await SendActionResultAsync(channel, rejected, message.CorrelationId, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        TranslatedCommand translated = CommandTranslator.Translate(payload.Intent!);
+        string commandId = Envelope.NewId();
+        var tracked = new TrackedCommand(payload.DecisionId, message.CorrelationId);
+        activeCommands[commandId] = tracked;
+        log($"Dispatching intent={payload.Intent!.Name} -> verb={translated.Verb} decision={payload.DecisionId} cmd={commandId}.");
+
+        // Run Pipe B dispatch in the background so Pipe A stays responsive to other messages.
+        _ = DispatchCommandAsync(channel, commandId, tracked, translated, cancellationToken);
+    }
+
+    private async Task DispatchCommandAsync(IMessageChannel channel, string commandId, TrackedCommand tracked,
+        TranslatedCommand translated, CancellationToken cancellationToken)
+    {
+        try
+        {
+            CommandResultPayload first = await runtimeBridge.SendCommandAsync(
+                translated.Verb,
+                translated.Args,
+                tracked.DecisionId,
+                tracked.CorrelationId,
+                cancellationToken,
+                commandId).ConfigureAwait(false);
+
+            // Results from Unity itself are forwarded exclusively by OnUnityCommandResult.
+            // DispatchCommandAsync only emits a terminal failure when Unity never answered
+            // (local failed / unity_unavailable returned by SendCommandAsync).
+            if (first.Status == ResultStatus.Failed && first.Reason == ResultReasons.UnityUnavailable)
+            {
+                if (tracked.TryClaimTerminal())
+                {
+                    activeCommands.TryRemove(commandId, out _);
+                    await SendActionResultAsync(channel, CommandTranslator.ToActionResult(tracked.DecisionId, first),
+                        tracked.CorrelationId, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (TimeoutException ex)
+        {
+            log($"Command {commandId} timed out: {ex.Message}");
+            if (tracked.TryClaimTerminal())
+            {
+                activeCommands.TryRemove(commandId, out _);
+                var failed = new ActionResultPayload
+                {
+                    DecisionId = tracked.DecisionId,
+                    Status = ResultStatus.Failed,
+                    Reason = ResultReasons.UnityUnavailable
+                };
+                await SendActionResultAsync(channel, failed, tracked.CorrelationId, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            tracked.TryClaimTerminal();
+            activeCommands.TryRemove(commandId, out _);
+        }
+    }
+
+    private void OnUnityCommandResult(CommandResultPayload result)
+    {
+        if (string.IsNullOrEmpty(result.CommandId)) return;
+        if (!activeCommands.TryGetValue(result.CommandId, out TrackedCommand? tracked)) return;
+
+        bool shouldForward;
+        if (result.Status == ResultStatus.Accepted)
+        {
+            shouldForward = tracked.TryClaimAccepted();
+        }
+        else if (ResultStatus.IsFinal(result.Status))
+        {
+            shouldForward = tracked.TryClaimTerminal();
+            if (shouldForward)
+                activeCommands.TryRemove(result.CommandId, out _);
+        }
+        else
+        {
+            return;
+        }
+
+        if (!shouldForward) return;
+
+        ActionResultPayload actionResult = CommandTranslator.ToActionResult(tracked.DecisionId, result);
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        if (channel is not null)
+            _ = SendActionResultAsync(channel, actionResult, tracked.CorrelationId, CancellationToken.None);
+    }
+
+    private void OnUnityConnectionChanged(bool connected)
+    {
+        if (connected) return;
+        // Unity disconnected: atomically fail any unfinished commands once so Agent does not wait forever.
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        foreach (KeyValuePair<string, TrackedCommand> entry in activeCommands.ToArray())
+        {
+            if (!entry.Value.TryClaimTerminal()) continue;
+            activeCommands.TryRemove(entry);
+            if (channel is not null)
+            {
+                var failed = new ActionResultPayload
+                {
+                    DecisionId = entry.Value.DecisionId,
+                    Status = ResultStatus.Failed,
+                    Reason = ResultReasons.UnityUnavailable
+                };
+                _ = SendActionResultAsync(channel, failed, entry.Value.CorrelationId, CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task SendActionResultAsync(IMessageChannel channel, ActionResultPayload result, string? correlationId,
+        CancellationToken cancellationToken)
+    {
+        ActionResultSent?.Invoke(result);
+        try
+        {
+            await channel.SendAsync(MessageKind.Event, MessageTypes.ActionResult, result, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"Could not deliver action.result decision={result.DecisionId}: {ex.Message}");
+        }
+    }
+
+    private void OnUnityStateSnapshot(StatePayload snapshot)
+    {
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        if (channel is not null)
+            _ = RelayStateAsync(channel, MessageTypes.StateSnapshot, snapshot, CancellationToken.None);
+    }
+
+    private void OnUnityStateChanged(StatePayload change)
+    {
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        if (channel is not null)
+            _ = RelayStateAsync(channel, MessageTypes.StateChanged, change, CancellationToken.None);
+    }
+
+    private async Task RelayStateAsync(IMessageChannel channel, string type, StatePayload payload, CancellationToken cancellationToken)
+    {
+        await stateRelayGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(Volatile.Read(ref activeChannel), channel)) return;
+            await channel.SendAsync(MessageKind.Event, type, payload, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"Could not relay {type} to Agent: {ex.Message}");
+        }
+        finally
+        {
+            stateRelayGate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        runtimeBridge.StateSnapshotReceived -= OnUnityStateSnapshot;
+        runtimeBridge.StateChangedReceived -= OnUnityStateChanged;
+        runtimeBridge.CommandResultReceived -= OnUnityCommandResult;
+        runtimeBridge.ConnectionChanged -= OnUnityConnectionChanged;
+        FailPendingDialogues("System Core is shutting down.");
+        Volatile.Read(ref activeChannel)?.DisposeAsync();
+    }
+}

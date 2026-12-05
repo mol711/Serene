@@ -5,10 +5,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Serene.Desktop"
         mc:Ignorable="d"
-        Title="Serene" Height="450" Width="800">
+        Title="Serene" Height="560" Width="800">
     <Grid Background="#202020">
     <Grid.RowDefinitions>
         <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
@@ -86,5 +87,48 @@
             Padding="12,6"
             Click="CloseWallpaper_Click" />
 </StackPanel>
+<Border Grid.Row="4"
+        BorderBrush="#404040"
+        BorderThickness="0,1,0,0"
+        Padding="12,8"
+        Background="#282828">
+    <StackPanel>
+        <DockPanel Margin="0,0,0,6">
+            <Button x:Name="RestartAgentButton"
+                    DockPanel.Dock="Right"
+                    Content="AIを再起動"
+                    Padding="10,4"
+                    Margin="8,0,0,0"
+                    Visibility="Collapsed"
+                    Click="RestartAgent_Click" />
+            <TextBlock x:Name="AgentStatus"
+                       Text="AI を起動中…"
+                       Foreground="#CCCCCC"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+        </DockPanel>
+        <TextBlock x:Name="AgentReplyText"
+                   Text="（返事はここに表示されます）"
+                   Foreground="White"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,4" />
+        <TextBlock x:Name="AgentActionText"
+                   Foreground="#A0C8FF"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,6" />
+        <DockPanel>
+            <Button x:Name="SendDialogueButton"
+                    DockPanel.Dock="Right"
+                    Content="送信"
+                    Padding="16,6"
+                    Margin="8,0,0,0"
+                    Click="SendDialogue_Click" />
+            <TextBox x:Name="DialogueInput"
+                     Padding="6,4"
+                     KeyDown="DialogueInput_KeyDown" />
+        </DockPanel>
+    </StackPanel>
+</Border>
 </Grid>
 </Window>

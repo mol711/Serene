@@ -38,6 +38,8 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
 
     public event Action<bool>? ConnectionChanged;
     public event Action? StateUpdated;
+    public event Action<StatePayload>? StateSnapshotReceived;
+    public event Action<StatePayload>? StateChangedReceived;
     // Every command.result, including completed / cancelled / failed after accepted.
     public event Action<CommandResultPayload>? CommandResultReceived;
 
@@ -167,11 +169,18 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
             switch (message.Type)
             {
                 case MessageTypes.StateSnapshot:
-                    state.ApplySnapshot(message.Seq, message.ReadPayload<StatePayload>());
+                    StatePayload snapshot = message.ReadPayload<StatePayload>();
+                    state.ApplySnapshot(message.Seq, snapshot);
                     StateUpdated?.Invoke();
+                    StateSnapshotReceived?.Invoke(snapshot);
                     break;
                 case MessageTypes.StateChanged:
-                    if (state.ApplyChange(message.Seq, message.ReadPayload<StatePayload>())) StateUpdated?.Invoke();
+                    StatePayload change = message.ReadPayload<StatePayload>();
+                    if (state.ApplyChange(message.Seq, change))
+                    {
+                        StateUpdated?.Invoke();
+                        StateChangedReceived?.Invoke(change);
+                    }
                     else log($"Dropped state.changed #{message.Seq} that arrived before a snapshot.");
                     break;
                 case MessageTypes.CommandResult:
@@ -217,12 +226,13 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
     // Sends character.command and returns its first result (accepted, rejected or failed). Without Unity,
     // returns failed / unity_unavailable (8). Throws TimeoutException after AcceptTimeout (7.1).
     public async Task<CommandResultPayload> SendCommandAsync(string verb, CharacterCommandArgs? args, string? decisionId = null,
-        string? correlationId = null, CancellationToken cancellationToken = default)
+        string? correlationId = null, CancellationToken cancellationToken = default, string? commandId = null)
     {
         MessageConnection? link = Volatile.Read(ref connection);
-        if (link is null) return Unavailable(null);
+        if (link is null) return Unavailable(commandId);
         var payload = new CharacterCommandPayload { DecisionId = decisionId, Verb = verb, Args = args ?? new CharacterCommandArgs() };
         Envelope command = link.Create(MessageKind.Command, MessageTypes.CharacterCommand, payload, correlationId);
+        if (!string.IsNullOrEmpty(commandId)) command.Id = commandId;
         payload.CommandId = command.Id;
         command.Payload = ContractJson.ToPayload(payload);
         var result = new TaskCompletionSource<CommandResultPayload>(TaskCreationOptions.RunContinuationsAsynchronously);

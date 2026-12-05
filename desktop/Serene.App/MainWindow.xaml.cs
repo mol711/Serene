@@ -19,6 +19,9 @@ public partial class MainWindow : Window
     private readonly LivelyWallpaperService wallpaper;
     private readonly SettingsStore settings;
     private readonly SessionLog sessionLog;
+    private readonly PersonaStore personaStore;
+    private readonly AgentCoordinator agentCoordinator;
+    private readonly AgentRuntime agentRuntime;
     private readonly SemaphoreSlim wallpaperCommandGate = new(1);
     private readonly CancellationTokenSource lifetime = new();
     private string? resumeRendererPath;
@@ -32,6 +35,17 @@ public partial class MainWindow : Window
         sessionLog = new SessionLog(options.SettingsDirectory);
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
         wallpaper = new LivelyWallpaperService(options, sessionLog);
+        personaStore = new PersonaStore(options.SettingsDirectory);
+        agentCoordinator = new AgentCoordinator(
+            new RuntimeLinkCommandBridge(runtimeLink),
+            new PermissionManager(),
+            personaStore,
+            log: message => sessionLog.Append("PipeA " + message));
+        agentRuntime = new AgentRuntime(
+            agentCoordinator,
+            options.AgentInProcess,
+            options.AgentExecutable,
+            log: message => sessionLog.Append("AgentRuntime " + message));
         InitializeComponent();
         Title = options.DisplayName;
         Loaded += OnLoaded;
@@ -86,6 +100,7 @@ public partial class MainWindow : Window
             return;
         }
         ShowRuntimeLink(false);
+        StartAgentIntegration();
     }
 
     private void ShowRuntimeLink(bool connected) =>
@@ -150,6 +165,7 @@ public partial class MainWindow : Window
         resumeRendererPath = null;
         lifetime.Cancel();
         lifetime.Dispose();
+        agentRuntime.Shutdown(TimeSpan.FromSeconds(2));
         _ = runtimeLink.DisposeAsync().AsTask();
         base.OnClosed(e);
     }

@@ -14,12 +14,20 @@ internal sealed record DesktopOptions
     public string? LivelyWallpaperFolder { get; init; }
     public int LivelyMonitor { get; init; } = 1;
     public TimeSpan WallpaperTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    public bool AgentInProcess { get; init; }
+    public string? AgentExecutable { get; init; }
 
     public static DesktopOptions FromEnvironment() => new()
     {
         LivelyExecutable = Environment.GetEnvironmentVariable("SERENE_LIVELY_EXE"),
         LivelyWallpaperFolder = Environment.GetEnvironmentVariable("SERENE_LIVELY_WALLPAPER_FOLDER"),
         LivelyMonitor = int.TryParse(Environment.GetEnvironmentVariable("SERENE_LIVELY_MONITOR"), out int monitor) && monitor > 0
-            ? monitor : 1
+            ? monitor : 1,
+        AgentInProcess = ParseFlag(Environment.GetEnvironmentVariable("SERENE_AGENT_INPROCESS")),
+        AgentExecutable = Environment.GetEnvironmentVariable("SERENE_AGENT_EXE")
     };
+
+    private static bool ParseFlag(string? value) =>
+        string.Equals(value?.Trim(), "1", StringComparison.Ordinal) ||
+        string.Equals(value?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
 }
