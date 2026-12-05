@@ -41,6 +41,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
     private BodyCommandTracker bodyCommands;
     private Task sendChain = Task.CompletedTask;
     private bool snapshotPending;
+    private bool snapshotSentOnConnection;
+    private string lastReportedSeatFurnitureId;
     private bool expressionByAgent;
     private bool settingExpressionFromCommand;
 
@@ -62,7 +64,11 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (actions != null) actions.StateChanged += SendCharacterChanged;
 
         var client = new RuntimeLinkClient(RuntimeContract.ResolvePipeName(), message => Debug.Log("[Pipe B] " + message));
-        client.Connected += () => mainThread.Enqueue(() => snapshotPending = true);
+        client.Connected += () => mainThread.Enqueue(() =>
+        {
+            snapshotPending = true;
+            snapshotSentOnConnection = false;
+        });
         client.MessageReceived += message => mainThread.Enqueue(() => Handle(message));
         link = client;
         client.Start();
@@ -72,6 +78,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
         gestureTable = null;
@@ -80,18 +87,74 @@ public sealed class RuntimePipeClient : MonoBehaviour
         link = null;
         while (mainThread.TryDequeue(out _)) { }
         snapshotPending = false;
+        snapshotSentOnConnection = false;
+        lastReportedSeatFurnitureId = null;
     }
 
     private void Update()
     {
         while (mainThread.TryDequeue(out Action action)) action();
-        if (furniture == null) furniture = FindFirstObjectByType<FurnitureEditController>();
+        if (furniture == null)
+        {
+            FurnitureEditController found = FindFirstObjectByType<FurnitureEditController>();
+            if (found != null) BindFurniture(found);
+        }
         // Send the snapshot once the saved layout has loaded, so it lists the furniture actually in the room.
         if (snapshotPending && (furniture == null || !furniture.IsLoadingLayout))
         {
             snapshotPending = false;
-            Send(MessageTypes.StateSnapshot, BuildState(includeAll: true));
+            SendSnapshot();
         }
+    }
+
+    private void BindFurniture(FurnitureEditController controller)
+    {
+        if (ReferenceEquals(furniture, controller)) return;
+        UnbindFurniture();
+        furniture = controller;
+        if (furniture == null) return;
+        furniture.FurnitureDraggingChanged += OnFurnitureDraggingChanged;
+        furniture.FurnitureLayoutChanged += OnFurnitureLayoutChanged;
+        if (snapshotSentOnConnection && link != null && link.IsConnected)
+            snapshotPending = true;
+    }
+
+    private void UnbindFurniture()
+    {
+        if (furniture == null) return;
+        furniture.FurnitureDraggingChanged -= OnFurnitureDraggingChanged;
+        furniture.FurnitureLayoutChanged -= OnFurnitureLayoutChanged;
+        furniture = null;
+    }
+
+    private void OnFurnitureDraggingChanged(bool editing)
+    {
+        // Only send room state.changed once at drag start and drag end (message-contract 5.3).
+        if (link == null || !link.IsConnected || snapshotPending) return;
+        Send(MessageTypes.StateChanged, new StatePayload
+        {
+            Room = BuildRoomState(editing, UnixTime.NowMilliseconds())
+        });
+    }
+
+    private void OnFurnitureLayoutChanged()
+    {
+        if (link == null || !link.IsConnected) return;
+        if (snapshotPending || (furniture != null && furniture.IsLoadingLayout))
+        {
+            snapshotPending = true;
+            return;
+        }
+        SendSnapshot();
+    }
+
+    private void SendSnapshot()
+    {
+        if (link == null || !link.IsConnected) return;
+        StatePayload snapshot = BuildState(includeAll: true);
+        lastReportedSeatFurnitureId = snapshot.Character?.SeatFurnitureId;
+        snapshotSentOnConnection = true;
+        Send(MessageTypes.StateSnapshot, snapshot);
     }
 
     private void OnExpressionChanged()
@@ -344,12 +407,48 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         // Changes before the snapshot would be dropped by System Core anyway (message-contract 7.1).
         if (link == null || !link.IsConnected || snapshotPending) return;
-        Send(MessageTypes.StateChanged, BuildState(includeAll: false));
+        long now = UnixTime.NowMilliseconds();
+        StatePayload state = BuildState(includeAll: false, observedAt: now);
+        Send(MessageTypes.StateChanged, state);
+
+        // When seated/stood up, report the single furniture item whose occupied flag changed (message-contract 5.3).
+        string currentSeat = state.Character?.SeatFurnitureId;
+        string previousSeat = lastReportedSeatFurnitureId;
+        if (!string.Equals(previousSeat, currentSeat, StringComparison.Ordinal))
+        {
+            lastReportedSeatFurnitureId = currentSeat;
+            if (!string.IsNullOrEmpty(previousSeat))
+                SendFurnitureOccupiedChanged(previousSeat, occupied: false, now);
+            if (!string.IsNullOrEmpty(currentSeat))
+                SendFurnitureOccupiedChanged(currentSeat, occupied: true, now);
+        }
     }
 
-    private StatePayload BuildState(bool includeAll)
+    private void SendFurnitureOccupiedChanged(string furnitureId, bool occupied, long observedAt)
     {
-        long now = UnixTime.NowMilliseconds();
+        EditableFurniture item = FindActiveFurnitureById(furnitureId);
+        if (item == null) return;
+        Send(MessageTypes.StateChanged, new StatePayload
+        {
+            Furniture = new List<FurnitureState> { BuildFurnitureState(item, occupied, observedAt) }
+        });
+    }
+
+    private EditableFurniture FindActiveFurnitureById(string furnitureId)
+    {
+        if (furniture == null || string.IsNullOrEmpty(furnitureId)) return null;
+        foreach (EditableFurniture item in furniture.ActiveFurniture)
+        {
+            if (item != null && item.gameObject.activeInHierarchy &&
+                string.Equals(item.FurnitureId, furnitureId, StringComparison.Ordinal))
+                return item;
+        }
+        return null;
+    }
+
+    private StatePayload BuildState(bool includeAll, long? observedAt = null)
+    {
+        long now = observedAt ?? UnixTime.NowMilliseconds();
         string seat = actions != null ? actions.SeatFurnitureId : null;
         string action = actions == null ? CharacterActions.Idle : actions.CurrentAction switch
         {
@@ -373,26 +472,38 @@ public sealed class RuntimePipeClient : MonoBehaviour
         };
         if (!includeAll) return state;
 
-        state.Room = new RoomState { Id = RoomTemplate.LoadSelection().Id, ObservedAt = now };
+        state.Room = BuildRoomState(furniture != null && furniture.IsDraggingFurniture, now);
         state.Furniture = new List<FurnitureState>();
         if (furniture != null)
         {
             foreach (EditableFurniture item in furniture.ActiveFurniture)
             {
                 if (item == null || !item.gameObject.activeInHierarchy || string.IsNullOrEmpty(item.FurnitureId)) continue;
-                var capabilities = new List<string>();
-                if (item.TryGetComponent<FurnitureSeat>(out _)) capabilities.Add(FurnitureCapabilities.Seat);
-                if (item.Function == FurnitureFunction.StatusDisplay) capabilities.Add(FurnitureCapabilities.StatusDisplay);
-                state.Furniture.Add(new FurnitureState
-                {
-                    FurnitureId = item.FurnitureId,
-                    Capabilities = capabilities,
-                    Occupied = item.FurnitureId == seat,
-                    ObservedAt = now
-                });
+                state.Furniture.Add(BuildFurnitureState(item, string.Equals(item.FurnitureId, seat, StringComparison.Ordinal), now));
             }
         }
         return state;
+    }
+
+    private static RoomState BuildRoomState(bool editingFurniture, long observedAt) => new RoomState
+    {
+        Id = RoomTemplate.LoadSelection().Id,
+        EditingFurniture = editingFurniture,
+        ObservedAt = observedAt
+    };
+
+    private static FurnitureState BuildFurnitureState(EditableFurniture item, bool occupied, long observedAt)
+    {
+        var capabilities = new List<string>();
+        if (item.TryGetComponent<FurnitureSeat>(out _)) capabilities.Add(FurnitureCapabilities.Seat);
+        if (item.Function == FurnitureFunction.StatusDisplay) capabilities.Add(FurnitureCapabilities.StatusDisplay);
+        return new FurnitureState
+        {
+            FurnitureId = item.FurnitureId,
+            Capabilities = capabilities,
+            Occupied = occupied,
+            ObservedAt = observedAt
+        };
     }
 
     private void Send(string type, object payload, string correlationId = null)

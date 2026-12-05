@@ -15,10 +15,12 @@ internal sealed class FurnitureDragInteraction
     private Vector3 horizontalUp;
     private Vector2 pressPosition;
     private bool moved;
+    private bool notifiedDragging;
 
     public bool IsActive => target != null;
     public bool HasMoved => IsActive && moved;
     public event System.Action<EditableFurniture, Vector3> Committed;
+    public event System.Action<bool> DraggingChanged;
 
     public void Begin(Camera camera, EditableFurniture furniture, Vector2 pointer)
     {
@@ -65,6 +67,7 @@ internal sealed class FurnitureDragInteraction
         if (!float.IsFinite(position.x) || !float.IsFinite(position.z)) return;
         target.transform.position = position;
         moved = true;
+        UpdateDraggingState();
     }
 
     private static Vector3 GroundDirection(Vector3 viewAxis, Vector3 cameraForward)
@@ -86,7 +89,14 @@ internal sealed class FurnitureDragInteraction
         bool changed = completed != null && moved && completed.transform.position != originalPosition;
         target = null;
         moved = false;
-        if (changed) Committed?.Invoke(completed, originalPosition);
+        try
+        {
+            if (changed) Committed?.Invoke(completed, originalPosition);
+        }
+        finally
+        {
+            UpdateDraggingState();
+        }
     }
 
     public void Cancel()
@@ -94,5 +104,13 @@ internal sealed class FurnitureDragInteraction
         if (target != null && moved) target.transform.position = originalPosition;
         moved = false;
         End();
+    }
+
+    private void UpdateDraggingState()
+    {
+        bool dragging = HasMoved;
+        if (dragging == notifiedDragging) return;
+        notifiedDragging = dragging;
+        DraggingChanged?.Invoke(dragging);
     }
 }

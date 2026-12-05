@@ -105,6 +105,12 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     internal IReadOnlyList<EditableFurniture> ActiveFurniture => activeFurniture;
     internal bool IsDraggingFurniture => furnitureDrag.HasMoved;
     internal bool IsLoadingLayout => isLoadingLayout;
+    internal event Action<bool> FurnitureDraggingChanged
+    {
+        add => furnitureDrag.DraggingChanged += value;
+        remove => furnitureDrag.DraggingChanged -= value;
+    }
+    internal event Action FurnitureLayoutChanged;
     private EditableFurniture restorableFurniture;
     private FurniturePose restorableFurniturePose;
     private string restorableFurnitureName;
@@ -173,12 +179,18 @@ public sealed partial class FurnitureEditController : MonoBehaviour
         }
 
         if (this == null) return;
+        NotifyFurnitureLayoutChanged();
         transformPanel.ShowMissingModels(missingModelPlacements.Count);
         if (resumeEditing)
         {
             transformPanel.ShowRoomSelection();
             SetEditMode(true);
         }
+    }
+
+    private void NotifyFurnitureLayoutChanged()
+    {
+        if (!isLoadingLayout) FurnitureLayoutChanged?.Invoke();
     }
 
     private void SetEditMode(bool enabled)

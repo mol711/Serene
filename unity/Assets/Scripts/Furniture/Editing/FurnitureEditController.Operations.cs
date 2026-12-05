@@ -73,6 +73,7 @@ public sealed partial class FurnitureEditController
         }
         furniture.gameObject.SetActive(present);
         selectedFurniture = present ? furniture : null;
+        NotifyFurnitureLayoutChanged();
     }
 
     private bool IsInitialFurnitureId(string id) =>
@@ -126,6 +127,7 @@ public sealed partial class FurnitureEditController
         activeFurniture[index] = replacement;
         replacement.gameObject.SetActive(true);
         selectedFurniture = replacement;
+        NotifyFurnitureLayoutChanged();
     }
 
     private async void DuplicateFurniture()
@@ -272,6 +274,7 @@ public sealed partial class FurnitureEditController
             selectedFurniture = furniture;
             EditableFurniture added = furniture;
             editHistory.Record(() => SetFurniturePresent(added, false), () => SetFurniturePresent(added, true));
+            NotifyFurnitureLayoutChanged();
             Debug.Log($"家具を追加しました: {furniture.name}。配置をSaveで保存できます。");
         }
         catch (Exception ex)
@@ -307,6 +310,7 @@ public sealed partial class FurnitureEditController
 
         furniture.gameObject.SetActive(false);
         editHistory.Record(() => SetFurniturePresent(furniture, true), () => SetFurniturePresent(furniture, false));
+        NotifyFurnitureLayoutChanged();
 
         Debug.Log($"家具を削除しました: {furniture.FurnitureId}");
     }
@@ -359,8 +363,15 @@ public sealed partial class FurnitureEditController
         FurnitureFunction previous = furniture.Function;
         FurnitureFunction updated = previous == FurnitureFunction.StatusDisplay
             ? FurnitureFunction.None : FurnitureFunction.StatusDisplay;
-        furniture.Function = updated;
-        editHistory.Record(() => furniture.Function = previous, () => furniture.Function = updated);
+        SetFurnitureFunction(furniture, updated);
+        editHistory.Record(() => SetFurnitureFunction(furniture, previous), () => SetFurnitureFunction(furniture, updated));
+    }
+
+    private void SetFurnitureFunction(EditableFurniture furniture, FurnitureFunction function)
+    {
+        if (furniture == null) return;
+        furniture.Function = function;
+        NotifyFurnitureLayoutChanged();
     }
 
     private Task<EditableFurniture> LoadImportedFurnitureAsync(string path, string id, string modelId) =>
