@@ -111,8 +111,8 @@ internal sealed class AgentRuntime : IAsyncDisposable
             ? ResolveDefaultAgentExecutable()
             : agentExecutablePath;
         this.restartPolicy = restartPolicy ?? new AgentRestartPolicy();
-        this.responderFactory = responderFactory ?? (() => new DummyDialogueResponder());
         this.log = log ?? (_ => { });
+        this.responderFactory = responderFactory ?? (() => DialogueResponderFactory.CreateFromEnvironment(log: m => this.log("Agent(inproc) " + m)));
 
         coordinator.ReadyChanged += ready =>
         {

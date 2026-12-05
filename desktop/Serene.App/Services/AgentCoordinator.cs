@@ -73,12 +73,15 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly IRuntimeCommandBridge runtimeBridge;
     private readonly PermissionManager permissionManager;
     private readonly PersonaStore personaStore;
+    private readonly IModelProvider modelProvider;
+    private readonly bool ownsModelProvider;
     private readonly string defaultPersonaId;
     private readonly string defaultConversationId;
     private readonly Func<long> clock;
     private readonly Action<string> log;
     private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim stateRelayGate = new(1, 1);
     private IMessageChannel? activeChannel;
     private int disposed;
@@ -90,7 +93,8 @@ internal sealed class AgentCoordinator : IDisposable
         string defaultPersonaId = PersonaStore.DefaultPersonaId,
         string defaultConversationId = "main",
         Func<long>? clock = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        IModelProvider? modelProvider = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
@@ -99,6 +103,16 @@ internal sealed class AgentCoordinator : IDisposable
         this.defaultConversationId = defaultConversationId;
         this.clock = clock ?? UnixTime.NowMilliseconds;
         this.log = log ?? (_ => { });
+        if (modelProvider is null)
+        {
+            this.modelProvider = GeminiModelProvider.FromEnvironment(this.log);
+            ownsModelProvider = true;
+        }
+        else
+        {
+            this.modelProvider = modelProvider;
+            ownsModelProvider = false;
+        }
 
         runtimeBridge.StateSnapshotReceived += OnUnityStateSnapshot;
         runtimeBridge.StateChangedReceived += OnUnityStateChanged;
@@ -118,6 +132,7 @@ internal sealed class AgentCoordinator : IDisposable
     {
         if (channel is null) throw new ArgumentNullException(nameof(channel));
 
+        using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var hello = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool greeted = false;
         bool becameReady = false;
@@ -153,6 +168,12 @@ internal sealed class AgentCoordinator : IDisposable
             {
                 case MessageTypes.DialogueReply:
                     HandleDialogueReply(message);
+                    break;
+                case MessageTypes.ModelGenerate:
+                    HandleModelGenerate(channel, message, sessionCts.Token);
+                    break;
+                case MessageTypes.ModelCancel:
+                    HandleModelCancel(message);
                     break;
                 case MessageTypes.ActionIntent:
                     await HandleActionIntentAsync(channel, message, cancellationToken).ConfigureAwait(false);
@@ -235,6 +256,10 @@ internal sealed class AgentCoordinator : IDisposable
         }
         finally
         {
+            // 8: Cancel any in-flight model.generate requests when Agent Core disconnects.
+            try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
+            CancelAllActiveModelRequests();
+
             bool wasActive = Interlocked.CompareExchange(ref activeChannel, null, channel) == channel;
             await channel.DisposeAsync().ConfigureAwait(false);
             try { await reading.ConfigureAwait(false); } catch { }
@@ -387,6 +412,86 @@ internal sealed class AgentCoordinator : IDisposable
             p => string.Equals(p.MessageId, error.RelatedId, StringComparison.Ordinal));
         if (match is not null && pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
             match.Completion.TrySetException(new ContractErrorException(error));
+    }
+
+    private void HandleModelGenerate(IMessageChannel channel, Envelope message, CancellationToken sessionToken)
+    {
+        ModelGeneratePayload payload = message.ReadPayload<ModelGeneratePayload>();
+        var requestCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+        activeModelRequests[message.Id] = requestCts;
+
+        // Run Model Provider in the background so Pipe A remains responsive to model.cancel and other messages.
+        _ = ExecuteModelGenerateAsync(channel, message, payload, requestCts);
+    }
+
+    private async Task ExecuteModelGenerateAsync(
+        IMessageChannel channel,
+        Envelope message,
+        ModelGeneratePayload payload,
+        CancellationTokenSource requestCts)
+    {
+        try
+        {
+            ModelGenerateResultPayload result = await modelProvider
+                .GenerateAsync(payload, requestCts.Token)
+                .ConfigureAwait(false);
+
+            if (result.Error is not null)
+                log($"model.generate {message.Id} error: code={result.Error.Code} providerCode={result.Error.ProviderCode ?? "-"}");
+
+            await channel.RespondAsync(message, MessageTypes.ModelGenerateResult, result, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Pipe closed before response could be delivered.
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected model.generate failure for {message.Id}: {ex.GetType().Name}");
+            try
+            {
+                await channel.RespondAsync(
+                    message,
+                    MessageTypes.ModelGenerateResult,
+                    new ModelGenerateResultPayload
+                    {
+                        Error = new ModelError
+                        {
+                            Code = ModelErrorCodes.ProviderError,
+                            ProviderCode = "internal_error",
+                            Message = "Model provider encountered an unexpected error."
+                        }
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception sendEx) when (sendEx is IOException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        finally
+        {
+            activeModelRequests.TryRemove(new KeyValuePair<string, CancellationTokenSource>(message.Id, requestCts));
+            requestCts.Dispose();
+        }
+    }
+
+    private void HandleModelCancel(Envelope message)
+    {
+        ModelCancelPayload payload = message.ReadPayload<ModelCancelPayload>();
+        if (string.IsNullOrWhiteSpace(payload.TargetId)) return;
+        if (activeModelRequests.TryGetValue(payload.TargetId, out CancellationTokenSource? cts))
+        {
+            log($"Cancelling model.generate {payload.TargetId}.");
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void CancelAllActiveModelRequests()
+    {
+        foreach (KeyValuePair<string, CancellationTokenSource> entry in activeModelRequests.ToArray())
+        {
+            try { entry.Value.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     private async Task HandleActionIntentAsync(IMessageChannel channel, Envelope message, CancellationToken cancellationToken)
@@ -579,7 +684,9 @@ internal sealed class AgentCoordinator : IDisposable
         runtimeBridge.StateChangedReceived -= OnUnityStateChanged;
         runtimeBridge.CommandResultReceived -= OnUnityCommandResult;
         runtimeBridge.ConnectionChanged -= OnUnityConnectionChanged;
+        CancelAllActiveModelRequests();
         FailPendingDialogues("System Core is shutting down.");
         Volatile.Read(ref activeChannel)?.DisposeAsync();
+        if (ownsModelProvider) modelProvider.Dispose();
     }
 }

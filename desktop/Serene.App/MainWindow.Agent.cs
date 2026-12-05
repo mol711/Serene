@@ -96,12 +96,18 @@ public partial class MainWindow
         }
         catch (TimeoutException)
         {
-            AgentReplyText.Text = "AI からの返事がタイムアウトしました。もう一度送信できます。";
+            AgentReplyText.Text = DialogueErrorFormatter.FormatTimeout();
         }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or ContractErrorException)
+        catch (ContractErrorException ex)
+        {
+            string? formatted = DialogueErrorFormatter.Format(ex.Error);
+            if (formatted is not null)
+                AgentReplyText.Text = formatted;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException)
         {
             AgentReplyText.Text = $"送信できませんでした: {ex.Message}";
         }
