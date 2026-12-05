@@ -10,7 +10,10 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../unity/Assets/Scripts/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="../../desktop/Serene.Agent.Core/Serene.Agent.Core.csproj" />
+    <ProjectReference Include="../../desktop/Serene.Agent/Serene.Agent.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
@@ -21,5 +24,24 @@
     <Compile Include="../../desktop/Serene.App/Services/LivelyWallpaperService.cs" Link="LivelyWallpaperService.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
     <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PermissionManager.cs" Link="PermissionManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaStore.cs" Link="PersonaStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentPipeServer.cs" Link="AgentPipeServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
   </ItemGroup>
+
+  <Target Name="CopyAgentExecutableForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.exe" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.dll" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.deps.json" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TestAgentFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.exe')" />
+  </Target>
 </Project>
