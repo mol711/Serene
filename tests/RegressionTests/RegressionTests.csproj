@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelId.cs" Link="CharacterModelId.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/ExpressionMapResolver.cs" Link="ExpressionMapResolver.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
@@ -32,6 +33,7 @@
     <Compile Include="../../desktop/Serene.App/Services/GeminiModelProvider.cs" Link="GeminiModelProvider.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatStrings.cs" Link="ChatStrings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatHistoryLoader.cs" Link="ChatHistoryLoader.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatPersonaViewState.cs" Link="ChatPersonaViewState.cs" />
     <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />

@@ -61,7 +61,7 @@ static class PipeATests
             Action = CharacterActions.Idle,
             Expression = Expressions.Neutral,
             ControlledBy = ControlledBy.None,
-            ModelId = "sendagaya-shino",
+            ModelId = "mogana",
             ObservedAt = 100
         },
         Room = new RoomState { Id = "cozy", ObservedAt = 100 },

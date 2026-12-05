@@ -48,7 +48,7 @@ static class ChatUiTests
             "senderUser", "senderAssistant", "sendButton", "retryButton", "restartAgentButton",
             "developerSectionTitle", "inputPlaceholder", "emptyHistoryMessage", "thinkingMessage",
             "statusStarting", "statusReady", "statusReconnecting", "statusVersionMismatch",
-            "statusFailed", "statusStopped", "logLocationTemplate",
+            "statusFailed", "statusStopped", "statusPersonaSwitched", "logLocationTemplate",
             "errorAuthFailed", "errorQuotaExceeded", "errorRateLimited", "errorBlockedBySafety",
             "errorTimeout", "errorNetwork", "errorProviderError", "errorSendFailed", "errorAgentUnavailable",
             "emotionJoy", "emotionSadness", "emotionAnger", "emotionSurprise", "emotionCuriosity", "emotionBoredom"
@@ -117,6 +117,7 @@ static class ChatUiTests
         Check(ChatStrings.Default.FormatAgentStatus(AgentSessionStatus.Failed) == "AI を起動できません");
         Check(ChatStrings.Default.FormatAgentStatus(AgentSessionStatus.VersionMismatch) == "AI の版が合いません。");
         Check(ChatStrings.Default.FormatLogLocation(@"C:\Logs\session.log") == @"ログの場所: C:\Logs\session.log");
+        Check(ChatStrings.Default.FormatPersonaSwitched("シノ") == "シノ に切り替えました");
 
         // §5.5 emotion labels.
         foreach (string component in new[]
