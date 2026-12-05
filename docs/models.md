@@ -12,9 +12,21 @@
 
 ## キャラクター
 
-現在は `Assets/3Dmodels/Sendagaya_shino/sendagaya-shino.vrm` を使用します。UniVRMでVRM 0.xを読み込み時にVRM 1.0へ移行する設定です。独自キャラクターはHumanoid骨格と必要な表情を備えたVRMとして用意します。
+同梱のキャラクターモデルは 2 つです。既定のモデルは **もがな（`mogana`）** です。
 
-差し替え時は、元のキャラクターに設定されたAnimator、`CharacterActionController`、`CharacterExpressionController`、`CharacterExpressionPipe`、家具編集側の参照を引き継ぎ、VRM Expressionの `happy` が動くか確認します。AIとの接続後は、標準表情の `happy` / `angry` / `sad` / `relaxed` / `surprised` をすべて使います（[メッセージ契約](message-contract.md) §6）。3Dモデルごとに人格を用意するため、モデルには固有のIDを付けます。身長や足元位置が変わると、椅子に座る位置も調整が必要です。
+| 順番 | モデル ID | 表示名 | VRM パス | 既定の対応人格 |
+|---|---|---|---|---|
+| 1（既定） | `mogana` | もがな | `Assets/3Dmodels/Mogana/mogana.vrm`（検証用の VRM 1.0 モデル。3D 担当のモデルができたら差し替え） | `mogana`（もがな） |
+| 2 | `sendagaya-shino` | 千駄ヶ谷 篠 | `Assets/3Dmodels/Sendagaya_shino/sendagaya-shino.vrm`（UniVRM で VRM 1.0 へ移行） | `shino`（シノ） |
+
+独自キャラクターは Humanoid 骨格（`Animator`）と `Vrm10Instance`、必要な表情を備えた VRM として用意します。
+
+新しいキャラクターを追加・切り替えするときは、シーンや Prefab を直接書き換えずに名簿（`Assets/Resources/Serene/CharacterRoster.asset`）へ登録します。既定の名簿は 1 行目が `mogana`、2 行目が `sendagaya-shino` の 2 行です（シーンに配置されたモデルと違っても、記憶された選択がなければ起動時に 1 行目の `mogana` へ自動で切り替わります）。詳しい手順（VRM の配置 → 名簿への追加 → `settings.json` の `modelPersonas` 設定 → `persona.json` の用意 → Play で `E` → `M` 切り替え）は [人格（キャラクター）の差し替えガイド](persona-customization.md) を参照してください。
+
+- 切り替え時には、元のキャラクターの `Animator` の Controller（`ShinoAnimator.controller`）、`CharacterActionController`、`CharacterExpressionController`、`RuntimePipeClient`、および家具編集側（`FurnitureEditController`）の参照が自動で引き継がれます。
+- 表情は `Assets/Resources/Serene/ExpressionMap.asset` を通じて、標準表情の `happy` / `angry` / `sad` / `relaxed` / `surprised` と `neutral` を使います（[メッセージ契約](message-contract.md) §6、[ジェスチャーと表情の差し替えガイド](gesture-and-expression-guide.md)）。
+- 3D モデルごとに人格を割り当てるため、名簿の `modelId` には固有の ID（小文字の半角英数字とハイフン `-`）を付けます。本体は既定の対応表（`mogana` → `mogana`、`sendagaya-shino` → `shino`）を持ち、`settings.json` の `modelPersonas` で上書きや追加ができます。
+- 切り替え後は、キー `1`〜`7`、家具編集、AI の「座って」「手を振って」、笑顔（表情）が動くか確認してください。身長や足元位置が変わると、椅子に座る位置がずれることがあるため、必要に応じて椅子の着席位置（`FurnitureSeat`）を確認・調整してください。
 
 素材ごとに制作元・作者・ライセンス・配布条件を記録します。ローカル検証用購入素材をそのままチームのソースへ追加しないでください。既存同梱物の情報は [素材一覧](../licenses/THIRD_PARTY.md) にあります。
 

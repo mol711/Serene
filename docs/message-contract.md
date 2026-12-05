@@ -285,6 +285,12 @@ Agent Core は `memoryPath` の中にだけ書き込み、その外のファイ�
 - 人格の初期値（`persona.json`）は開発用リポジトリに同梱し、フォルダーがないときに System Core がコピーする。人格の文章はチームで書く。
 - `conversations.json` は既存の `AtomicFile` と同じ方法（一時ファイルに書いてから置き換える）で保存する。
 - 人格の切り替えは、Unity が `state.changed` で `character.modelId` の変化を知らせ、System Core が対応する人格で `session.start` を送ることで行う。Unity でモデルを切り替える仕組みは、ハッカソンで新しく作る。
+- 本体の設定（`settings.json`）の書き方（2026-12-05 決定。メッセージの形は変わらないので契約の版は上げない）:
+  - `personaId`: 対応表にないモデルのときに使う人格。省くと `mogana`。
+  - `modelPersonas`: 「モデル ID → 人格 ID」の対応表（例 `{ "sendagaya-shino": "mogana" }`）。
+  - 本体には既定の対応表を持つ: `mogana` → `mogana`、`sendagaya-shino` → `shino`。`modelPersonas` に同じモデル ID があれば、そちらを使う。
+  - 使う人格は「`modelPersonas[modelId]` → 既定の対応表 → `personaId` → `mogana`」の順で決める。Unity に接続する前と、接続していない間は、今の人格のままにする。
+- 返事を待っている発言があるときは、返事（または失敗）が出てから `session.start` を送る。切り替えの途中（`session.start.ack` が返るまで）に会話UIから送られた発言は、ack の後に送る。
 
 ### 5.5 感情（`emotion`）の値
 
