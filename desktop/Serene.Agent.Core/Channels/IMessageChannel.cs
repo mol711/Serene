@@ -17,5 +17,6 @@ public interface IMessageChannel : IAsyncDisposable
     Task RespondAsync(Envelope request, string type, object? payload, CancellationToken cancellationToken = default);
     Task SendErrorAsync(string code, string message, string? relatedId, CancellationToken cancellationToken = default);
     Task<Envelope> RequestAsync(string type, object? payload, TimeSpan timeout, string? correlationId = null, CancellationToken cancellationToken = default);
+    Task<Envelope> SendRequestAsync(Envelope request, TimeSpan timeout, CancellationToken cancellationToken = default);
     Task RunAsync(Func<Envelope, Task> onMessage, CancellationToken cancellationToken = default);
 }

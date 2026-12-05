@@ -11,11 +11,13 @@ public sealed record DialogueRequest(
     string ConversationId,
     string UserText,
     StatePayload? WorldState,
-    IReadOnlyList<ConversationEntry> History);
+    IReadOnlyList<ConversationEntry> History,
+    IModelClient? ModelClient = null,
+    string? CorrelationId = null);
 
 public sealed record DialogueDecision(
     string ReplyText,
-    Emotion Emotion,
+    Emotion? Emotion,
     ActionIntent? Intent);
 
 public interface IDialogueResponder

@@ -80,10 +80,16 @@ public abstract class MessageChannelBase : IMessageChannel
         SendAsync(Create(MessageKind.Event, MessageTypes.Error,
             new ErrorPayload { Code = code, Message = message, RelatedId = relatedId }), cancellationToken);
 
-    public async Task<Envelope> RequestAsync(string type, object? payload, TimeSpan timeout, string? correlationId = null,
+    public Task<Envelope> RequestAsync(string type, object? payload, TimeSpan timeout, string? correlationId = null,
         CancellationToken cancellationToken = default)
     {
         Envelope request = Create(MessageKind.Request, type, payload, correlationId);
+        return SendRequestAsync(request, timeout, cancellationToken);
+    }
+
+    public async Task<Envelope> SendRequestAsync(Envelope request, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        if (request is null) throw new ArgumentNullException(nameof(request));
         var reply = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending[request.Id] = reply;
         try
@@ -95,7 +101,7 @@ public abstract class MessageChannelBase : IMessageChannel
             if (finished != reply.Task)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                throw new TimeoutException($"No response to {type} within {timeout.TotalSeconds:0.#} s.");
+                throw new TimeoutException($"No response to {request.Type} within {timeout.TotalSeconds:0.#} s.");
             }
             return await reply.Task.ConfigureAwait(false);
         }

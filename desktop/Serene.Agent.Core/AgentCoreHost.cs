@@ -14,6 +14,7 @@ public sealed class AgentCoreHost
     private readonly Func<long> clock;
     private readonly Action<string> log;
     private readonly StateMirror state = new();
+    private readonly SemaphoreSlim turnGate = new(1, 1);
     private string? activePersonaId;
     private string? activeConversationId;
     private PersonaDocument? activePersona;
@@ -21,9 +22,9 @@ public sealed class AgentCoreHost
 
     public AgentCoreHost(IDialogueResponder? responder = null, Func<long>? clock = null, Action<string>? log = null)
     {
-        this.responder = responder ?? new DummyDialogueResponder();
-        this.clock = clock ?? UnixTime.NowMilliseconds;
         this.log = log ?? (_ => { });
+        this.responder = responder ?? DialogueResponderFactory.CreateFromEnvironment(log: this.log);
+        this.clock = clock ?? UnixTime.NowMilliseconds;
     }
 
     public event Action<ActionResultPayload>? ActionResultReceived;
@@ -38,14 +39,18 @@ public sealed class AgentCoreHost
     {
         if (channel is null) throw new ArgumentNullException(nameof(channel));
 
-        Task readLoop = channel.RunAsync(envelope => HandleMessageAsync(channel, envelope, cancellationToken), cancellationToken);
+        using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var modelClient = new PipeModelClient(channel, log);
+        Task readLoop = channel.RunAsync(
+            envelope => HandleMessageAsync(channel, modelClient, envelope, sessionCts.Token),
+            sessionCts.Token);
         try
         {
             Envelope helloReply = await channel.RequestAsync(
                 MessageTypes.Hello,
                 new HelloPayload { Role = PeerRoles.Agent, ContractVersion = ContractVersion.Current },
                 HelloTimeout,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                cancellationToken: sessionCts.Token).ConfigureAwait(false);
 
             if (helloReply.Type == MessageTypes.Error)
                 throw new ContractErrorException(helloReply.ReadPayload<ErrorPayload>());
@@ -61,13 +66,18 @@ public sealed class AgentCoreHost
         }
         catch
         {
+            sessionCts.Cancel();
             await channel.DisposeAsync().ConfigureAwait(false);
             try { await readLoop.ConfigureAwait(false); } catch { }
             throw;
         }
+        finally
+        {
+            sessionCts.Cancel();
+        }
     }
 
-    private async Task HandleMessageAsync(IMessageChannel channel, Envelope message, CancellationToken cancellationToken)
+    private async Task HandleMessageAsync(IMessageChannel channel, IModelClient modelClient, Envelope message, CancellationToken cancellationToken)
     {
         switch (message.Type)
         {
@@ -75,7 +85,7 @@ public sealed class AgentCoreHost
                 await HandleSessionStartAsync(channel, message, cancellationToken).ConfigureAwait(false);
                 break;
             case MessageTypes.DialogueUserMessage:
-                await HandleUserMessageAsync(channel, message, cancellationToken).ConfigureAwait(false);
+                await HandleUserMessageAsync(channel, modelClient, message, cancellationToken).ConfigureAwait(false);
                 break;
             case MessageTypes.StateSnapshot:
                 state.ApplySnapshot(message.Seq, message.ReadPayload<StatePayload>());
@@ -130,7 +140,7 @@ public sealed class AgentCoreHost
             new SessionStartAckPayload { PersonaId = activePersonaId }, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleUserMessageAsync(IMessageChannel channel, Envelope message, CancellationToken cancellationToken)
+    private async Task HandleUserMessageAsync(IMessageChannel channel, IModelClient modelClient, Envelope message, CancellationToken cancellationToken)
     {
         if (conversationStore is null || string.IsNullOrEmpty(activePersonaId))
         {
@@ -155,36 +165,102 @@ public sealed class AgentCoreHost
             return;
         }
 
-        var request = new DialogueRequest(
-            activePersonaId,
-            activePersona,
-            payload.ConversationId,
-            payload.Text,
-            state.Read(),
-            conversationStore.GetHistory(payload.ConversationId));
+        string personaId = activePersonaId;
+        PersonaDocument? persona = activePersona;
+        ConversationStore store = conversationStore;
 
-        DialogueDecision decision = await responder.RespondAsync(request, cancellationToken).ConfigureAwait(false);
-        var reply = new DialogueReplyPayload
+        // Offload turn execution so the channel read loop stays free to receive model.generate.result and state updates.
+        _ = ProcessUserMessageAsync(channel, modelClient, message, payload, personaId, persona, store, cancellationToken);
+    }
+
+    private async Task ProcessUserMessageAsync(
+        IMessageChannel channel,
+        IModelClient modelClient,
+        Envelope message,
+        DialogueUserMessagePayload payload,
+        string personaId,
+        PersonaDocument? persona,
+        ConversationStore store,
+        CancellationToken cancellationToken)
+    {
+        bool acquired = false;
+        try
         {
-            ConversationId = payload.ConversationId,
-            Text = decision.ReplyText,
-            Emotion = decision.Emotion
-        };
+            await turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
 
-        // Atomically persist before replying so a reconnect resend finds the saved reply (message-contract 5.4, 7.2).
-        conversationStore.SaveTurn(message.Id, payload.ConversationId, payload.Text, reply, clock());
-        await channel.RespondAsync(message, MessageTypes.DialogueReply, reply, cancellationToken).ConfigureAwait(false);
-
-        if (decision.Intent is not null)
-        {
-            var intentPayload = new ActionIntentPayload
+            if (store.TryGetReply(message.Id, out DialogueReplyPayload? savedReply) && savedReply is not null)
             {
-                DecisionId = Envelope.NewId(),
-                ExpiresAt = clock() + ActionIntentPayload.DefaultLifetimeMs,
-                Intent = decision.Intent
+                log($"Replaying saved reply for resent message {message.Id}.");
+                await channel.RespondAsync(message, MessageTypes.DialogueReply, savedReply, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var request = new DialogueRequest(
+                personaId,
+                persona,
+                payload.ConversationId,
+                payload.Text,
+                state.Read(),
+                store.GetHistory(payload.ConversationId),
+                modelClient,
+                message.CorrelationId);
+
+            DialogueDecision decision;
+            try
+            {
+                decision = await responder.RespondAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ModelGenerationException ex)
+            {
+                string code = ModelErrorCodes.IsKnown(ex.Error.Code) ? ex.Error.Code : ModelErrorCodes.ProviderError;
+                string detail = string.IsNullOrWhiteSpace(ex.Error.Message) ? code : ex.Error.Message;
+                log($"model.generate failed for {message.Id}: code={code} providerCode={ex.Error.ProviderCode ?? "-"}");
+                await channel.SendErrorAsync(code, detail, message.Id, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+
+            var reply = new DialogueReplyPayload
+            {
+                ConversationId = payload.ConversationId,
+                Text = decision.ReplyText,
+                Emotion = decision.Emotion
             };
-            await channel.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, intentPayload,
-                message.CorrelationId, cancellationToken).ConfigureAwait(false);
+
+            // Atomically persist before replying so a reconnect resend finds the saved reply (message-contract 5.4, 7.2).
+            store.SaveTurn(message.Id, payload.ConversationId, payload.Text, reply, clock());
+            await channel.RespondAsync(message, MessageTypes.DialogueReply, reply, cancellationToken).ConfigureAwait(false);
+
+            if (decision.Intent is not null)
+            {
+                var intentPayload = new ActionIntentPayload
+                {
+                    DecisionId = Envelope.NewId(),
+                    ExpiresAt = clock() + ActionIntentPayload.DefaultLifetimeMs,
+                    Intent = decision.Intent
+                };
+                await channel.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, intentPayload,
+                    message.CorrelationId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+                log($"Turn {message.Id} stopped: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected error handling {message.Id}: {ex.GetType().Name}");
+            try
+            {
+                await channel.SendErrorAsync(ModelErrorCodes.ProviderError,
+                    "Unexpected error while generating reply.", message.Id, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception sendEx) when (sendEx is IOException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        finally
+        {
+            if (acquired) turnGate.Release();
         }
     }
 }

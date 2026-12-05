@@ -36,7 +36,7 @@ internal static class Program
             await pipe.ConnectAsync(ConnectTimeoutMs, shutdown.Token).ConfigureAwait(false);
 
             await using var channel = new NamedPipeChannel(pipe, MessageSource.Agent, log: Log);
-            var host = new AgentCoreHost(new DummyDialogueResponder(), log: Log);
+            var host = new AgentCoreHost(DialogueResponderFactory.CreateFromEnvironment(log: Log), log: Log);
             await host.RunAsync(channel, shutdown.Token).ConfigureAwait(false);
             return 0;
         }
