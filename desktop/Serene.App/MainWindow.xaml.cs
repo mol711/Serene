@@ -40,7 +40,7 @@ public partial class MainWindow : Window
         activePersonaId = settings.LoadPersonaId(message => sessionLog.Append("Settings " + message));
         agentCoordinator = new AgentCoordinator(
             new RuntimeLinkCommandBridge(runtimeLink),
-            new PermissionManager(),
+            new PermissionManager(isFurnitureEditing: () => runtimeLink.State?.Room?.EditingFurniture == true),
             personaStore,
             defaultPersonaId: activePersonaId,
             log: message => sessionLog.Append("PipeA " + message));

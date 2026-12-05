@@ -21,13 +21,13 @@ internal readonly record struct PermissionDecision(PermissionOutcome Outcome, st
 internal sealed class PermissionManager
 {
     private readonly Func<long> clock;
-    private readonly Func<bool> isFurnitureEditing;
+    private readonly Func<bool>? isFurnitureEditing;
     private readonly DuplicateFilter seenDecisions;
 
     public PermissionManager(Func<long>? clock = null, Func<bool>? isFurnitureEditing = null, DuplicateFilter? seenDecisions = null)
     {
         this.clock = clock ?? UnixTime.NowMilliseconds;
-        this.isFurnitureEditing = isFurnitureEditing ?? (() => false);
+        this.isFurnitureEditing = isFurnitureEditing;
         this.seenDecisions = seenDecisions ?? new DuplicateFilter();
     }
 
@@ -80,10 +80,16 @@ internal sealed class PermissionManager
                 return PermissionDecision.Reject(ResultReasons.UnknownIntent);
         }
 
-        // 6.4-4: refuse while the user is editing (dragging) furniture.
-        if (isFurnitureEditing())
+        // 6.4-4: refuse body actions while the user is editing (dragging) furniture; express is allowed.
+        bool editing = isFurnitureEditing is not null
+            ? isFurnitureEditing()
+            : state?.Room?.EditingFurniture == true;
+        if (IsBodyIntent(intent.Name) && editing)
             return PermissionDecision.Reject(ResultReasons.Busy);
 
         return PermissionDecision.Allow();
     }
+
+    private static bool IsBodyIntent(string? intentName) =>
+        intentName is IntentNames.Idle or IntentNames.Sit or IntentNames.Work or IntentNames.Gesture;
 }
