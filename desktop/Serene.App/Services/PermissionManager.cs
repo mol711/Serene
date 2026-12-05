@@ -59,6 +59,10 @@ internal sealed class PermissionManager
                 break;
             case IntentNames.Idle:
                 break;
+            case IntentNames.Gesture:
+                if (!Gestures.IsKnown(intent.GestureName))
+                    return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                break;
             case IntentNames.Sit:
             case IntentNames.Work:
                 // 6.4-3: if furnitureId is specified, verify it exists as a seat in the state copy.

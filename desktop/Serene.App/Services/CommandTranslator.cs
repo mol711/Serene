@@ -30,6 +30,9 @@ internal static class CommandTranslator
             IntentNames.Work => new TranslatedCommand(
                 CommandVerbs.ActionWorkAt,
                 new CharacterCommandArgs { FurnitureId = intent.FurnitureId }),
+            IntentNames.Gesture => new TranslatedCommand(
+                CommandVerbs.ActionGesture,
+                new CharacterCommandArgs { Name = intent.GestureName }),
             _ => throw new ArgumentException($"Unsupported intent '{intent.Name}'.", nameof(intent))
         };
     }
