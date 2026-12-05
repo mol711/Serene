@@ -16,6 +16,7 @@ internal sealed record DesktopOptions
     public TimeSpan WallpaperTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public bool AgentInProcess { get; init; }
     public string? AgentExecutable { get; init; }
+    public string? RendererExecutable { get; init; }
 
     public static DesktopOptions FromEnvironment() => new()
     {
@@ -24,7 +25,8 @@ internal sealed record DesktopOptions
         LivelyMonitor = int.TryParse(Environment.GetEnvironmentVariable("SERENE_LIVELY_MONITOR"), out int monitor) && monitor > 0
             ? monitor : 1,
         AgentInProcess = ParseFlag(Environment.GetEnvironmentVariable("SERENE_AGENT_INPROCESS")),
-        AgentExecutable = Environment.GetEnvironmentVariable("SERENE_AGENT_EXE")
+        AgentExecutable = Environment.GetEnvironmentVariable(AgentExecutableResolver.EnvironmentVariableName),
+        RendererExecutable = Environment.GetEnvironmentVariable(RendererExecutableResolver.EnvironmentVariableName)
     };
 
     private static bool ParseFlag(string? value) =>

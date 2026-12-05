@@ -107,9 +107,7 @@ internal sealed class AgentRuntime : IAsyncDisposable
     {
         this.coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         this.inProcess = inProcess;
-        this.agentExecutablePath = string.IsNullOrWhiteSpace(agentExecutablePath)
-            ? ResolveDefaultAgentExecutable()
-            : agentExecutablePath;
+        this.agentExecutablePath = AgentExecutableResolver.ResolveOrDefault(agentExecutablePath);
         this.restartPolicy = restartPolicy ?? new AgentRestartPolicy();
         this.log = log ?? (_ => { });
         this.responderFactory = responderFactory ?? (() => DialogueResponderFactory.CreateFromEnvironment(log: m => this.log("Agent(inproc) " + m)));
@@ -143,8 +141,8 @@ internal sealed class AgentRuntime : IAsyncDisposable
         }
     }
 
-    public static string ResolveDefaultAgentExecutable() =>
-        Path.Combine(AppContext.BaseDirectory, "Serene.Agent.exe");
+    public static string ResolveDefaultAgentExecutable(string? baseDirectory = null) =>
+        AgentExecutableResolver.ResolveOrDefault(configuredPath: null, baseDirectory: baseDirectory);
 
     public void Start()
     {

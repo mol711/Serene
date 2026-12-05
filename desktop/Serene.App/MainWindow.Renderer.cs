@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using Microsoft.Win32;
-using Serene.Shared;
 
 namespace Serene.Desktop;
 
@@ -12,11 +11,17 @@ public partial class MainWindow
     private void StartRenderer_Click(object sender, RoutedEventArgs e)
     {
         if (!CanStartRenderer) return;
+        string? resolved = RendererExecutableResolver.TryResolve(options.RendererExecutable);
+        if (resolved is not null)
+        {
+            _ = RunRendererAsync(resolved);
+            return;
+        }
         var dialog = new OpenFileDialog
         {
             Title = "Unityでビルドした描画アプリを選ぶ",
             Filter = "実行ファイル (*.exe)|*.exe",
-            FileName = RuntimeContract.ApplicationName + ".exe"
+            FileName = RendererExecutableResolver.ExecutableFileName
         };
         if (dialog.ShowDialog(this) == true) _ = RunRendererAsync(dialog.FileName);
     }
