@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly SettingsStore settings;
     private readonly SessionLog sessionLog;
     private readonly PersonaStore personaStore;
+    private readonly string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
     private readonly AgentRuntime agentRuntime;
     private readonly SemaphoreSlim wallpaperCommandGate = new(1);
@@ -36,10 +37,12 @@ public partial class MainWindow : Window
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
         wallpaper = new LivelyWallpaperService(options, sessionLog);
         personaStore = new PersonaStore(options.SettingsDirectory);
+        activePersonaId = settings.LoadPersonaId(message => sessionLog.Append("Settings " + message));
         agentCoordinator = new AgentCoordinator(
             new RuntimeLinkCommandBridge(runtimeLink),
             new PermissionManager(),
             personaStore,
+            defaultPersonaId: activePersonaId,
             log: message => sessionLog.Append("PipeA " + message));
         agentRuntime = new AgentRuntime(
             agentCoordinator,

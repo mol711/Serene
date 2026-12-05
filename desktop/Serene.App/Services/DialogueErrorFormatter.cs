@@ -3,36 +3,79 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
-// Formats message-contract §5.6 error classifications for the chat UI so the user sees what happened and whether retry is possible.
+// Resolved UI presentation for a dialogue error: classification code, localized user message, and retry availability.
+internal sealed record DialogueErrorPresentation(string Code, string Message, bool CanRetry);
+
+// Maps message-contract §5.6 error classifications to ChatStrings messages and retry availability (A7).
 internal static class DialogueErrorFormatter
 {
+    public static bool IsRetryable(string? code) => code is
+        ModelErrorCodes.Timeout or
+        ModelErrorCodes.Network or
+        ModelErrorCodes.RateLimited or
+        ModelErrorCodes.ProviderError;
+
     // Returns null when the error should not be shown to the user (cancelled per message-contract §5.6).
-    public static string? Format(ErrorPayload? error)
+    public static DialogueErrorPresentation? Resolve(ErrorPayload? error, ChatStrings? strings = null)
     {
-        string code = error?.Code ?? string.Empty;
+        ChatStrings s = strings ?? ChatStrings.Default;
+        string code = (error?.Code ?? string.Empty).Trim();
+
         return code switch
         {
             ModelErrorCodes.AuthFailed =>
-                $"[{ModelErrorCodes.AuthFailed}] API キーが未設定か無効です。環境変数 {GeminiModelProvider.ApiKeyEnvironmentVariable} を確認してください。",
+                new DialogueErrorPresentation(ModelErrorCodes.AuthFailed, s.ErrorAuthFailed, CanRetry: false),
             ModelErrorCodes.QuotaExceeded =>
-                $"[{ModelErrorCodes.QuotaExceeded}] 利用枠の上限に達しました。時間をおいて再試行してください。",
+                new DialogueErrorPresentation(ModelErrorCodes.QuotaExceeded, s.ErrorQuotaExceeded, CanRetry: false),
             ModelErrorCodes.RateLimited =>
-                $"[{ModelErrorCodes.RateLimited}] 短時間に呼び出しすぎました。少し待ってから再送できます。",
+                new DialogueErrorPresentation(ModelErrorCodes.RateLimited, s.ErrorRateLimited, CanRetry: true),
             ModelErrorCodes.BlockedBySafety =>
-                $"[{ModelErrorCodes.BlockedBySafety}] 安全フィルターで止められました。言い換えて再送できます。",
+                new DialogueErrorPresentation(ModelErrorCodes.BlockedBySafety, s.ErrorBlockedBySafety, CanRetry: false),
             ModelErrorCodes.Timeout =>
-                $"[{ModelErrorCodes.Timeout}] 応答がタイムアウトしました。もう一度送信できます。",
+                new DialogueErrorPresentation(ModelErrorCodes.Timeout, s.ErrorTimeout, CanRetry: true),
             ModelErrorCodes.Network =>
-                $"[{ModelErrorCodes.Network}] 接続先に届きませんでした。ネットワーク接続を確認して再送できます。",
+                new DialogueErrorPresentation(ModelErrorCodes.Network, s.ErrorNetwork, CanRetry: true),
             ModelErrorCodes.Cancelled => null,
             ModelErrorCodes.ProviderError =>
-                $"[{ModelErrorCodes.ProviderError}] 接続先でエラーが起きました。もう一度送信できます。",
-            _ => string.IsNullOrWhiteSpace(code)
-                ? "送信できませんでした。もう一度送信できます。"
-                : $"[{code}] 送信できませんでした: {error?.Message}"
+                new DialogueErrorPresentation(ModelErrorCodes.ProviderError, s.ErrorProviderError, CanRetry: true),
+            _ => new DialogueErrorPresentation(
+                code,
+                s.ErrorSendFailed,
+                CanRetry: true)
         };
     }
 
-    public static string FormatTimeout() =>
-        $"[{ModelErrorCodes.Timeout}] AI からの返事がタイムアウトしました。もう一度送信できます。";
+    public static DialogueErrorPresentation ResolveTimeout(ChatStrings? strings = null)
+    {
+        ChatStrings s = strings ?? ChatStrings.Default;
+        return new DialogueErrorPresentation(ModelErrorCodes.Timeout, s.ErrorTimeout, CanRetry: true);
+    }
+
+    public static DialogueErrorPresentation ResolveSendFailure(ChatStrings? strings = null)
+    {
+        ChatStrings s = strings ?? ChatStrings.Default;
+        return new DialogueErrorPresentation(string.Empty, s.ErrorSendFailed, CanRetry: true);
+    }
+
+    public static DialogueErrorPresentation ResolveAgentUnavailable(ChatStrings? strings = null)
+    {
+        ChatStrings s = strings ?? ChatStrings.Default;
+        return new DialogueErrorPresentation(string.Empty, s.ErrorAgentUnavailable, CanRetry: false);
+    }
+
+    // Backwards-compatible single-line formatting including the classification code (used by A5 tests and logs).
+    public static string? Format(ErrorPayload? error, ChatStrings? strings = null)
+    {
+        DialogueErrorPresentation? presentation = Resolve(error, strings);
+        if (presentation is null) return null;
+        return string.IsNullOrEmpty(presentation.Code)
+            ? presentation.Message
+            : $"[{presentation.Code}] {presentation.Message}";
+    }
+
+    public static string FormatTimeout(ChatStrings? strings = null)
+    {
+        DialogueErrorPresentation presentation = ResolveTimeout(strings);
+        return $"[{presentation.Code}] {presentation.Message}";
+    }
 }

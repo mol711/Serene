@@ -20,6 +20,7 @@
   <ItemGroup>
     <Resource Include="Assets/DefaultWallpaper.png" />
     <Content Include="Assets\Personas\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Strings\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="CopyAgentExecutable" AfterTargets="Build">

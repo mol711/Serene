@@ -5,130 +5,354 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Serene.Desktop"
         mc:Ignorable="d"
-        Title="Serene" Height="560" Width="800">
-    <Grid Background="#202020">
-    <Grid.RowDefinitions>
-        <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-    </Grid.RowDefinitions>
+        Title="Serene"
+        Height="680"
+        Width="860"
+        MinHeight="480"
+        MinWidth="560"
+        FontFamily="{StaticResource ChatFontFamily}"
+        Background="{StaticResource ChatWindowBackgroundBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-    <Image x:Name="WallpaperImage"
-           Grid.Row="0"
-           Source="Assets/DefaultWallpaper.png"
-           Stretch="Uniform" />
+        <!-- Row 0: Agent connection status header (message-contract §8) -->
+        <Border Grid.Row="0"
+                Background="{StaticResource ChatHeaderBackgroundBrush}"
+                BorderBrush="{StaticResource ChatHeaderBorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="{StaticResource ChatHeaderPadding}">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="RestartAgentButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource ChatSecondaryButtonStyle}"
+                        Margin="{StaticResource ChatSendButtonMargin}"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed"
+                        Click="RestartAgent_Click" />
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="AgentStatusDot"
+                                 Width="{StaticResource ChatStatusDotSize}"
+                                 Height="{StaticResource ChatStatusDotSize}"
+                                 Fill="{StaticResource ChatStatusBusyDotBrush}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,8,0" />
+                        <TextBlock x:Name="AgentStatus"
+                                   Foreground="{StaticResource ChatStatusTextBrush}"
+                                   FontSize="{StaticResource ChatStatusFontSize}"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBox x:Name="AgentLogPathText"
+                             Style="{StaticResource ChatReadOnlyLogTextBoxStyle}"
+                             Margin="17,4,0,0"
+                             Visibility="Collapsed" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
-    <StackPanel Grid.Row="1"
-                Orientation="Horizontal"
-                HorizontalAlignment="Right"
-                Margin="12">
-        <TextBlock x:Name="RendererStatus"
-               Text="3Dは停止中"
-               Foreground="White"
-               VerticalAlignment="Center"
-               Margin="0,0,12,0" />
+        <!-- Row 1: Conversation history and thinking indicator -->
+        <Grid Grid.Row="1"
+              Background="{StaticResource ChatHistoryBackgroundBrush}">
+            <ScrollViewer x:Name="ChatScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="{StaticResource ChatHistoryPadding}">
+                <StackPanel>
+                    <TextBlock x:Name="EmptyHistoryText"
+                               Foreground="{StaticResource ChatEmptyHintTextBrush}"
+                               FontSize="{StaticResource ChatHintFontSize}"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,24,0,24" />
 
-        <Button Content="画像を選ぶ"
-                Padding="12,6"
-                Click="ChooseImage_Click" />
+                    <ItemsControl x:Name="ChatMessagesList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="{StaticResource ChatBubbleMargin}">
+                                    <Border MaxWidth="{StaticResource ChatBubbleMaxWidth}"
+                                            CornerRadius="{StaticResource ChatBubbleCornerRadius}"
+                                            Padding="{StaticResource ChatBubblePadding}"
+                                            BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="HorizontalAlignment" Value="Left" />
+                                                <Setter Property="Background" Value="{StaticResource ChatAssistantBubbleBackgroundBrush}" />
+                                                <Setter Property="BorderBrush" Value="{StaticResource ChatAssistantBubbleBorderBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                                        <Setter Property="HorizontalAlignment" Value="Right" />
+                                                        <Setter Property="Background" Value="{StaticResource ChatUserBubbleBackgroundBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{StaticResource ChatUserBubbleBorderBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
 
-        <Button x:Name="StartRendererButton"
-                Content="3Dを起動"
-                Margin="8,0,0,0"
-                Padding="12,6"
-                Click="StartRenderer_Click" />
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Margin="{StaticResource ChatBubbleSenderMargin}">
+                                                <TextBlock Text="{Binding Sender}"
+                                                           FontSize="{StaticResource ChatSenderFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{StaticResource ChatAssistantSenderTextBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource ChatUserSenderTextBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
 
-        <Button x:Name="StopRendererButton"
-                Content="3Dを終了"
-                Margin="8,0,0,0"
-                Padding="12,6"
-                IsEnabled="False"
-                Click="StopRenderer_Click" />
-    </StackPanel>
-    <StackPanel Grid.Row="2"
-            Orientation="Horizontal"
-            HorizontalAlignment="Right"
-            Margin="12,0,12,12">
-    <TextBlock x:Name="ExpressionStatus"
-               Foreground="White"
-               VerticalAlignment="Center"
-               Margin="0,0,12,0" />
+                                                <Border Background="{StaticResource ChatEmotionTagBackgroundBrush}"
+                                                        CornerRadius="{StaticResource ChatEmotionTagCornerRadius}"
+                                                        Padding="{StaticResource ChatEmotionTagPadding}"
+                                                        Margin="{StaticResource ChatEmotionTagMargin}"
+                                                        VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasEmotionLabel}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding EmotionLabel}"
+                                                               FontSize="{StaticResource ChatEmotionTagFontSize}"
+                                                               Foreground="{StaticResource ChatEmotionTagTextBrush}" />
+                                                </Border>
+                                            </StackPanel>
 
-    <Button x:Name="SmileButton"
-            Content="笑顔にする"
-            Padding="12,6"
-            Click="Smile_Click" />
+                                            <TextBlock Text="{Binding Text}"
+                                                       FontSize="{StaticResource ChatMessageFontSize}"
+                                                       TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource ChatAssistantBubbleTextBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource ChatUserBubbleTextBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-    <Button x:Name="ResetSmileButton"
-            Content="笑顔を解除"
-            Margin="8,0,0,0"
-            Padding="12,6"
-            Click="ResetSmile_Click" />
-</StackPanel>
-<StackPanel Grid.Row="3"
-            Orientation="Horizontal"
-            HorizontalAlignment="Right"
-            Margin="12,0,12,12">
-    <TextBlock x:Name="WallpaperStatus"
-               Foreground="White"
-               VerticalAlignment="Center"
-               Margin="0,0,12,0" />
+                    <!-- Visible while waiting for Gemini reply (~6-8 seconds) -->
+                    <Border x:Name="ThinkingBubble"
+                            HorizontalAlignment="Left"
+                            MaxWidth="{StaticResource ChatBubbleMaxWidth}"
+                            Background="{StaticResource ChatThinkingBackgroundBrush}"
+                            BorderBrush="{StaticResource ChatThinkingBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource ChatBubbleCornerRadius}"
+                            Padding="{StaticResource ChatThinkingPadding}"
+                            Margin="{StaticResource ChatThinkingMargin}"
+                            Visibility="Collapsed">
+                        <StackPanel MinWidth="180">
+                            <TextBlock x:Name="ThinkingSenderText"
+                                       Foreground="{StaticResource ChatAssistantSenderTextBrush}"
+                                       FontSize="{StaticResource ChatSenderFontSize}"
+                                       FontWeight="SemiBold"
+                                       Margin="{StaticResource ChatBubbleSenderMargin}" />
+                            <TextBlock x:Name="ThinkingText"
+                                       Foreground="{StaticResource ChatThinkingTextBrush}"
+                                       FontSize="{StaticResource ChatMessageFontSize}"
+                                       Margin="0,0,0,8" />
+                            <ProgressBar IsIndeterminate="True"
+                                         Style="{StaticResource ChatThinkingProgressBarStyle}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
 
-    <Button x:Name="ApplyWallpaperButton"
-            Content="壁紙を適用"
-            Padding="12,6"
-            Click="ApplyWallpaper_Click" />
+        <!-- Row 2: Failure notification and retry action (message-contract §5.6, §7.2) -->
+        <Border x:Name="ErrorBanner"
+                Grid.Row="2"
+                Background="{StaticResource ChatErrorBackgroundBrush}"
+                BorderBrush="{StaticResource ChatErrorBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource ChatErrorBannerCornerRadius}"
+                Padding="{StaticResource ChatErrorBannerPadding}"
+                Margin="{StaticResource ChatErrorBannerMargin}"
+                Visibility="Collapsed">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="RetryDialogueButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource ChatSecondaryButtonStyle}"
+                        Margin="{StaticResource ChatSendButtonMargin}"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed"
+                        Click="RetryDialogue_Click" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="ErrorMessageText"
+                               Foreground="{StaticResource ChatErrorTextBrush}"
+                               FontSize="{StaticResource ChatErrorFontSize}"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="ErrorCodeText"
+                               Foreground="{StaticResource ChatErrorCodeTextBrush}"
+                               FontSize="{StaticResource ChatErrorCodeFontSize}"
+                               Margin="0,2,0,0"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
-    <Button x:Name="CloseWallpaperButton"
-            Content="壁紙を解除"
-            Margin="8,0,0,0"
-            Padding="12,6"
-            Click="CloseWallpaper_Click" />
-</StackPanel>
-<Border Grid.Row="4"
-        BorderBrush="#404040"
-        BorderThickness="0,1,0,0"
-        Padding="12,8"
-        Background="#282828">
-    <StackPanel>
-        <DockPanel Margin="0,0,0,6">
-            <Button x:Name="RestartAgentButton"
-                    DockPanel.Dock="Right"
-                    Content="AIを再起動"
-                    Padding="10,4"
-                    Margin="8,0,0,0"
-                    Visibility="Collapsed"
-                    Click="RestartAgent_Click" />
-            <TextBlock x:Name="AgentStatus"
-                       Text="AI を起動中…"
-                       Foreground="#CCCCCC"
-                       VerticalAlignment="Center"
-                       TextWrapping="Wrap" />
-        </DockPanel>
-        <TextBlock x:Name="AgentReplyText"
-                   Text="（返事はここに表示されます）"
-                   Foreground="White"
-                   TextWrapping="Wrap"
-                   Margin="0,0,0,4" />
-        <TextBlock x:Name="AgentActionText"
-                   Foreground="#A0C8FF"
-                   FontSize="12"
-                   TextWrapping="Wrap"
-                   Margin="0,0,0,6" />
-        <DockPanel>
-            <Button x:Name="SendDialogueButton"
-                    DockPanel.Dock="Right"
-                    Content="送信"
-                    Padding="16,6"
-                    Margin="8,0,0,0"
-                    Click="SendDialogue_Click" />
-            <TextBox x:Name="DialogueInput"
-                     Padding="6,4"
-                     KeyDown="DialogueInput_KeyDown" />
-        </DockPanel>
-    </StackPanel>
-</Border>
-</Grid>
+        <!-- Row 3: Message input box and send button -->
+        <Border Grid.Row="3"
+                Background="{StaticResource ChatInputAreaBackgroundBrush}"
+                BorderBrush="{StaticResource ChatInputAreaBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="{StaticResource ChatInputAreaPadding}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Grid Grid.Column="0">
+                    <TextBox x:Name="DialogueInput"
+                             Style="{StaticResource ChatInputTextBoxStyle}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="{StaticResource ChatInputMinHeight}"
+                             MaxHeight="{StaticResource ChatInputMaxHeight}"
+                             VerticalScrollBarVisibility="Auto"
+                             PreviewKeyDown="DialogueInput_PreviewKeyDown"
+                             TextChanged="DialogueInput_TextChanged" />
+                    <TextBlock x:Name="DialogueInputPlaceholder"
+                               Foreground="{StaticResource ChatInputPlaceholderBrush}"
+                               FontSize="{StaticResource ChatInputFontSize}"
+                               Margin="{StaticResource ChatInputPadding}"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"
+                               TextTrimming="CharacterEllipsis" />
+                </Grid>
+
+                <Button x:Name="SendDialogueButton"
+                        Grid.Column="1"
+                        Style="{StaticResource ChatSendButtonStyle}"
+                        Margin="{StaticResource ChatSendButtonMargin}"
+                        VerticalAlignment="Bottom"
+                        Click="SendDialogue_Click" />
+            </Grid>
+        </Border>
+
+        <!-- Row 4: Existing controls grouped under developer section -->
+        <Border Grid.Row="4"
+                Background="{StaticResource ChatDevPanelBackgroundBrush}"
+                BorderBrush="{StaticResource ChatDevPanelBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="{StaticResource ChatDevPanelPadding}">
+            <Expander x:Name="DeveloperExpander"
+                      IsExpanded="False"
+                      Foreground="{StaticResource ChatDevPanelTextBrush}"
+                      FontSize="{StaticResource ChatDevFontSize}">
+                <StackPanel Margin="{StaticResource ChatDevRowMargin}">
+                    <Image x:Name="WallpaperImage"
+                           Source="Assets/DefaultWallpaper.png"
+                           MaxHeight="{StaticResource ChatDevImageMaxHeight}"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Left"
+                           Margin="0,0,0,8" />
+
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Margin="{StaticResource ChatDevRowMargin}">
+                        <TextBlock x:Name="RendererStatus"
+                                   Text="3Dは停止中"
+                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
+                                   FontSize="{StaticResource ChatDevFontSize}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+
+                        <Button Content="画像を選ぶ"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Click="ChooseImage_Click" />
+
+                        <Button x:Name="StartRendererButton"
+                                Content="3Dを起動"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Margin="{StaticResource ChatDevButtonMargin}"
+                                Click="StartRenderer_Click" />
+
+                        <Button x:Name="StopRendererButton"
+                                Content="3Dを終了"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Margin="{StaticResource ChatDevButtonMargin}"
+                                IsEnabled="False"
+                                Click="StopRenderer_Click" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Margin="{StaticResource ChatDevRowMargin}">
+                        <TextBlock x:Name="ExpressionStatus"
+                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
+                                   FontSize="{StaticResource ChatDevFontSize}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+
+                        <Button x:Name="SmileButton"
+                                Content="笑顔にする"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Click="Smile_Click" />
+
+                        <Button x:Name="ResetSmileButton"
+                                Content="笑顔を解除"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Margin="{StaticResource ChatDevButtonMargin}"
+                                Click="ResetSmile_Click" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Margin="{StaticResource ChatDevRowMargin}">
+                        <TextBlock x:Name="WallpaperStatus"
+                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
+                                   FontSize="{StaticResource ChatDevFontSize}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+
+                        <Button x:Name="ApplyWallpaperButton"
+                                Content="壁紙を適用"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Click="ApplyWallpaper_Click" />
+
+                        <Button x:Name="CloseWallpaperButton"
+                                Content="壁紙を解除"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Margin="{StaticResource ChatDevButtonMargin}"
+                                Click="CloseWallpaper_Click" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="AgentActionText"
+                               Foreground="{StaticResource ChatDevActionTextBrush}"
+                               FontSize="{StaticResource ChatDevFontSize}"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource ChatDevRowMargin}" />
+                </StackPanel>
+            </Expander>
+        </Border>
+    </Grid>
 </Window>
