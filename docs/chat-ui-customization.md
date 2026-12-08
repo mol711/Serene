@@ -1,9 +1,9 @@
 # 会話画面の見た目と文言の差し替えガイド（デザイン担当向け）
 
-更新日: 2026-12-05
+更新日: 2026-12-08
 
 このページは、**プログラムの知識がなくても**会話画面の色・フォント・余白・文言を差し替えられるようにまとめた1ページガイドです。  
-画面の見た目と文言を変えるときに編集するファイルは次の **2つだけ** です。キャラクターの性格や名前（人格）を差し替えたい場合は [人格（キャラクター）の差し替えガイド](persona-customization.md) を見てください。
+会話画面の見た目と文言を変えるときに編集するファイルは次の **2つだけ** です。設定ウィンドウ（「状態」と「開発者向け」のボタン群）の色・余白・文言は [設定ウィンドウの操作・見た目と文言の差し替えガイド](settings-ui-customization.md) を、キャラクターの性格や名前（人格）は [人格（キャラクター）の差し替えガイド](persona-customization.md) を見てください。
 
 ## 編集するファイル
 
@@ -72,16 +72,16 @@
 | `ChatSendButtonDisabledBackgroundColor` | `#DCE1EA` | 返事待ちなどで送信ボタンが押せないときの背景色 |
 | `ChatSendButtonTextColor` | `#FFFFFF` | 送信ボタンの文字色 |
 | `ChatSendButtonDisabledTextColor` | `#6B7280` | 送信ボタンが押せないときの文字色 |
-| `ChatSecondaryButtonBackgroundColor` | `#F3F5F8` | 「再試行」「AI を再起動」・開発用ボタンの背景色 |
+| `ChatSecondaryButtonBackgroundColor` | `#F3F5F8` | 「再試行」などの補助ボタン（設定ウィンドウのボタンでも共通利用）の背景色 |
 | `ChatSecondaryButtonHoverBackgroundColor` | `#E6EAF0` | 補助ボタンにマウスを乗せたときの背景色 |
 | `ChatSecondaryButtonDisabledBackgroundColor` | `#F7F8FA` | 補助ボタンが押せないときの背景色 |
 | `ChatSecondaryButtonBorderColor` | `#C9CFD9` | 補助ボタンの枠線の色 |
 | `ChatSecondaryButtonTextColor` | `#1F2329` | 補助ボタンの文字色 |
 | `ChatSecondaryButtonDisabledTextColor` | `#8C94A4` | 補助ボタンが押せないときの文字色 |
-| `ChatDevPanelBackgroundColor` | `#F7F8FA` | 画面下の「開発用」折り畳みエリアの背景色 |
-| `ChatDevPanelBorderColor` | `#E2E5EC` | 「開発用」エリアの上の区切り線の色 |
-| `ChatDevPanelTextColor` | `#2C323D` | 「開発用」エリアの文字色 |
-| `ChatDevActionTextColor` | `#2F6396` | 「開発用」エリアの動作結果ログの文字色 |
+| `ChatIconButtonHoverBackgroundColor` | `#EEF1F6` | 右上の歯車ボタンにマウスを乗せたときの背景色 |
+| `ChatIconButtonForegroundColor` | `#4B5262` | 右上の歯車ボタンのアイコン色 |
+| `ChatIconButtonHoverForegroundColor` | `#1F2329` | 右上の歯車ボタンにマウスを乗せたときのアイコン色 |
+| `ChatDevActionTextColor` | `#2F6396` | 設定ウィンドウ「開発者向け」の Intent 結果表示の文字色 |
 
 ### フォントと文字の大きさ（3. フォントと文字サイズ セクション）
 
@@ -97,7 +97,6 @@
 | `ChatErrorFontSize` | `13` | エラー帯の本文の文字サイズ |
 | `ChatErrorCodeFontSize` | `11` | エラー帯の分類コードの文字サイズ |
 | `ChatHintFontSize` | `13` | 履歴が空のときの案内文の文字サイズ |
-| `ChatDevFontSize` | `12` | 「開発用」エリアの文字サイズ |
 
 ### 余白・角丸・幅（4. 余白・角丸・幅 セクション）
 
@@ -125,7 +124,8 @@
 | `ChatSecondaryButtonPadding` | `12,6` | 補助ボタンの内側の余白 |
 | `ChatButtonCornerRadius` | `8` | ボタンの角の丸さ |
 | `ChatStatusDotSize` | `9` | 状態ランプの丸の大きさ |
-| `ChatDevPanelPadding` | `12,8` | 「開発用」エリアの内側の余白 |
+| `ChatIconButtonSize` | `30` | 右上の歯車ボタンの大きさ |
+| `ChatIconGlyphSize` | `16` | 右上の歯車アイコンの大きさ |
 
 ---
 
@@ -139,8 +139,9 @@
 | `senderAssistant` | `もがな` | 人格の `persona.json` に `name` がないときの予備の AI 表示名（ふだんは `persona.json` の `name` を表示します。詳しくは [人格の差し替えガイド](persona-customization.md)） |
 | `sendButton` | `送信` | 送信ボタンの文字 |
 | `retryButton` | `再試行` | 失敗したときに出る再試行ボタンの文字 |
-| `restartAgentButton` | `AI を再起動` | AI の起動を諦めたときに出る手動再起動ボタンの文字 |
-| `developerSectionTitle` | `開発用` | 画面下の折り畳みパネルの見出し |
+| `openSettingsButton` | `設定を開く` | 会話ウィンドウ右上の歯車ボタンのツールチップ・読み上げ名 |
+| `restartAgentButton` | `AI を再起動` | 互換維持用のキー（再起動ボタンは設定ウィンドウの「状態」へ移動。表示文言は `Settings.ja.json` の `restartAgentButton`） |
+| `developerSectionTitle` | `開発用` | 互換維持用のキー（開発用ボタンは設定ウィンドウの「開発者向け」へ移動。見出しは `Settings.ja.json` の `devSectionTitle`） |
 | `inputPlaceholder` | `メッセージを入力（Enter で送信 / Shift+Enter で改行）` | 入力欄が空のときに薄く表示される案内 |
 | `emptyHistoryMessage` | `メッセージを入力して会話を始めましょう。` | 会話履歴が1件もないときに中央に出る案内 |
 | `thinkingMessage` | `考え中…` | 送信してから返事が届くまで（約6〜8秒）の表示文字 |

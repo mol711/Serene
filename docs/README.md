@@ -1,6 +1,6 @@
 # 開発資料の入口
 
-更新日: 2026-12-04
+更新日: 2026-12-08
 
 | 順番 | 文書 | 内容 |
 |---|---|---|
@@ -14,9 +14,10 @@
 | 8 | [アニメーション制作](animation.md)・[3Dモデル制作](models.md) | 制作と取り込みの手順 |
 | 9 | [検証手順](verification.md) | 自動テスト、ビルド、Unity での確認の手順 |
 | 10 | [会話画面の見た目と文言の差し替えガイド](chat-ui-customization.md) | デザイン担当向け。色・フォント・余白・文言を差し替えるファイルと対応表 |
-| 11 | [人格（キャラクター）の差し替えガイド](persona-customization.md) | 開発経験のない人向け。`CharacterRoster.asset`・`settings.json`（`modelPersonas`）・`persona.json` で 3D モデルと人格を追加・切り替える手順 |
-| 12 | [ジェスチャーと表情の差し替えガイド](gesture-and-expression-guide.md) | 3D 担当向け。Animator・`ExpressionMap.asset` の差し替えと確認手順 |
-| 13 | [配布物の受け取り・起動と作成手順（Windows）](distribution.md) | 開発環境のない PC での起動手順（ZIP 展開・API キー設定・SmartScreen）と、`Publish-Serene.ps1` による配布 ZIP の作成手順 |
+| 11 | [設定ウィンドウの操作・見た目と文言の差し替えガイド](settings-ui-customization.md) | 設定ウィンドウ（「状態」「開発者向け」など）の操作と、`Themes/Settings.xaml`・`Strings/Settings.ja.json` の対応表 |
+| 12 | [人格（キャラクター）の差し替えガイド](persona-customization.md) | 開発経験のない人向け。`CharacterRoster.asset`・`settings.json`（`modelPersonas`）・`persona.json` で 3D モデルと人格を追加・切り替える手順 |
+| 13 | [ジェスチャーと表情の差し替えガイド](gesture-and-expression-guide.md) | 3D 担当向け。Animator・`ExpressionMap.asset` の差し替えと確認手順 |
+| 14 | [配布物の受け取り・起動と作成手順（Windows）](distribution.md) | 開発環境のない PC での起動手順（ZIP 展開・API キー設定・SmartScreen）と、`Publish-Serene.ps1` による配布 ZIP の作成手順 |
 
 その日の確認・調査の結果は、仕様と分けて [records/](records/README.md) に置いています（検証記録、不具合の確認、きゃらくるの監査）。
 
