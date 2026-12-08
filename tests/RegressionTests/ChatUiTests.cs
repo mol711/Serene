@@ -45,7 +45,7 @@ static class ChatUiTests
         JObject json = JObject.Parse(raw);
         string[] expectedKeys =
         {
-            "senderUser", "senderAssistant", "sendButton", "retryButton", "restartAgentButton",
+            "senderUser", "senderAssistant", "sendButton", "retryButton", "restartAgentButton", "openSettingsButton",
             "developerSectionTitle", "inputPlaceholder", "emptyHistoryMessage", "thinkingMessage",
             "statusStarting", "statusReady", "statusReconnecting", "statusVersionMismatch",
             "statusFailed", "statusStopped", "statusPersonaSwitched", "logLocationTemplate",

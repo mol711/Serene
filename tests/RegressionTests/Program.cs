@@ -14,7 +14,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("history branch, capacity and failed undo retain cursor", Sync(TestHistory)),
     ("Lively arguments preserve paths and selected monitor", Sync(TestLivelyArguments))
 };
-tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).ToArray();
+tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).Concat(SettingsWindowTests.All).ToArray();
 int failed = 0;
 foreach (var test in tests)
 {
