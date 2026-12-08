@@ -38,7 +38,7 @@ Unityのレジストリ依存パッケージはインターネットから取得
 
 共有用ZIPは、このフォルダーで `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Export-UnityShare.ps1` を実行すると `artifacts/` に作成されます。素材・`.meta`・Packages・ProjectSettings・手順書を含め、Library・Temp・UserSettings・ビルド・ローカル購入素材は除外します。ZIPはすべて展開してから開きます。
 
-Windowsアプリは .NET 10 SDK を用意し、**`Start-Serene.cmd`** をダブルクリックします（PowerShell は不要。ビルドしてから起動し、`artifacts/renderer/Serene.exe` があれば「3Dを起動」で自動的に使います）。使い方は [Serene の使い方](docs/usage.md) にあります。PowerShell から起動する場合は次のとおりです。
+Windowsアプリは .NET 10 SDK を用意し、**`Start-Serene.cmd`** をダブルクリックします（PowerShell は不要。ビルドしてから起動し、`artifacts/renderer/Serene.exe` があれば「3Dを起動」で自動的に使います）。PowerShell から起動する場合は次のとおりです。
 
 ```powershell
 dotnet run --project .\desktop\Serene.App\Serene.App.csproj
