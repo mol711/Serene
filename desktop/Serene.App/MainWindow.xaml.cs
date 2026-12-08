@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Serene.Shared;
@@ -11,7 +12,7 @@ using Serene.Shared.Contract;
 namespace Serene.Desktop;
 
 // View orchestration only: process, pipe, storage and Lively IO live in services.
-public partial class MainWindow : Window
+public partial class MainWindow : Window, ISettingsHost
 {
     private readonly DesktopOptions options = DesktopOptions.FromEnvironment();
     private readonly RendererProcessService renderer = new();
@@ -25,6 +26,19 @@ public partial class MainWindow : Window
     private readonly AgentRuntime agentRuntime;
     private readonly SemaphoreSlim wallpaperCommandGate = new(1);
     private readonly CancellationTokenSource lifetime = new();
+    private SettingsStrings settingsStrings = SettingsStrings.Default;
+    private SettingsWindow? settingsWindow;
+    private ImageSource? wallpaperPreviewSource;
+    private string rendererStatusText = string.Empty;
+    private string expressionStatusText = string.Empty;
+    private string wallpaperStatusText = string.Empty;
+    private string agentActionStatusText = string.Empty;
+    private bool isExpressionBusy;
+    private bool isWallpaperBusy;
+    private bool isAgentRestarting;
+    private bool lastGenerationFailed;
+    private bool wasUnityConnected;
+    private RecentStatusError? lastStatusError;
     private string? resumeRendererPath;
     private bool sessionLocked;
     private bool wallpaperRequested;
@@ -34,6 +48,11 @@ public partial class MainWindow : Window
     {
         settings = new SettingsStore(options.SettingsDirectory);
         sessionLog = new SessionLog(options.SettingsDirectory);
+        settingsStrings = SettingsStrings.LoadDefault(log: message => sessionLog.Append("SettingsStrings " + message));
+        settings.MigrateToCurrentVersion(message => sessionLog.Append("Settings " + message));
+        rendererStatusText = settingsStrings.DevRendererStopped;
+        expressionStatusText = settingsStrings.DevUnityWaiting;
+
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
         wallpaper = new LivelyWallpaperService(options, sessionLog);
         personaStore = new PersonaStore(options.SettingsDirectory);
@@ -55,29 +74,131 @@ public partial class MainWindow : Window
         Title = options.DisplayName;
         Loaded += OnLoaded;
         SystemEvents.SessionSwitch += OnSessionSwitch;
+
+        wallpaperPreviewSource = LoadDefaultWallpaperPreview();
         string? imagePath = settings.LoadImagePath();
-        if (string.IsNullOrWhiteSpace(imagePath)) return;
-        try { WallpaperImage.Source = LoadImage(imagePath); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
+        if (!string.IsNullOrWhiteSpace(imagePath))
         {
-            // Keep the bundled default image if the previously selected file is unavailable.
+            try { wallpaperPreviewSource = LoadImage(imagePath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
+            {
+                // Keep the bundled default image if the previously selected file is unavailable.
+            }
         }
     }
 
-    private void ChooseImage_Click(object sender, RoutedEventArgs e)
+    SettingsStrings ISettingsHost.SettingsStrings => settingsStrings;
+    bool ISettingsHost.IsAgentRestarting => isAgentRestarting;
+
+    public event Action? StatusChanged;
+    public event Action? DeveloperStateChanged;
+
+    private void NotifyStatusChanged() => StatusChanged?.Invoke();
+    private void NotifyDeveloperStateChanged() => DeveloperStateChanged?.Invoke();
+
+    SettingsStatusInput ISettingsHost.GetStatusInput() => new(
+        AgentStatus: currentAgentStatus,
+        UnityConnected: runtimeLink.IsConnected,
+        UnityContractVersion: runtimeLink.PeerContractVersion,
+        AiProviderName: settingsStrings.StatusAiProviderGemini,
+        AiModelName: GeminiModelProvider.ResolveModelFromEnvironment(),
+        LastGenerationFailed: lastGenerationFailed,
+        McpTotalCount: 0,
+        McpRunningCount: 0,
+        PersonaDisplayName: assistantDisplayName,
+        ModelId: runtimeLink.State?.Character?.ModelId,
+        LastError: lastStatusError);
+
+    DeveloperViewState ISettingsHost.GetDeveloperState() => new(
+        RendererStatus: rendererStatusText,
+        CanStartRenderer: CanStartRenderer,
+        CanStopRenderer: renderer.IsRunning,
+        ExpressionStatus: expressionStatusText,
+        CanSendExpression: !isExpressionBusy,
+        WallpaperStatus: wallpaperStatusText,
+        CanChangeWallpaper: !isWallpaperBusy,
+        WallpaperPreview: wallpaperPreviewSource,
+        AgentActionStatus: agentActionStatusText);
+
+    private void OpenSettings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "表示する画像を選ぶ", Filter = "画像ファイル (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" };
-        if (dialog.ShowDialog(this) != true) return;
-        try { WallpaperImage.Source = LoadImage(dialog.FileName); }
+        if (settingsWindow is not null)
+        {
+            if (settingsWindow.WindowState == WindowState.Minimized)
+                settingsWindow.WindowState = WindowState.Normal;
+            settingsWindow.Activate();
+            return;
+        }
+
+        settingsWindow = new SettingsWindow(this);
+        settingsWindow.Closed += (_, _) => settingsWindow = null;
+        settingsWindow.Show();
+    }
+
+    void ISettingsHost.OpenLogFolder(Window owner) => OpenDirectoryInExplorer(owner, options.SettingsDirectory);
+    void ISettingsHost.OpenSettingsFolder(Window owner) => OpenDirectoryInExplorer(owner, options.SettingsDirectory);
+
+    private void OpenDirectoryInExplorer(Window owner, string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = directory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
+        {
+            sessionLog.Append($"Could not open folder '{directory}': {ex.GetType().Name}");
+            RecordStatusError(settingsStrings.ErrorOpenFolderFailed);
+            MessageBox.Show(owner, settingsStrings.ErrorOpenFolderFailed, options.DisplayName);
+        }
+    }
+
+    void ISettingsHost.ChooseImage(Window owner) => ChooseImageCore(owner);
+
+    private void ChooseImageCore(Window owner)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = settingsStrings.DevImageDialogTitle,
+            Filter = settingsStrings.DevImageDialogFilter
+        };
+        if (dialog.ShowDialog(owner) != true) return;
+        try
+        {
+            wallpaperPreviewSource = LoadImage(dialog.FileName);
+            NotifyDeveloperStateChanged();
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
         {
-            MessageBox.Show(this, "画像を読み込めませんでした。", options.DisplayName);
+            MessageBox.Show(owner, settingsStrings.DevImageLoadFailed, options.DisplayName);
             return;
         }
         try { settings.SaveImagePath(dialog.FileName); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, "画像は表示できましたが、設定を保存できませんでした。", options.DisplayName);
+            MessageBox.Show(owner, settingsStrings.DevImageSaveFailed, options.DisplayName);
+        }
+    }
+
+    private static BitmapImage? LoadDefaultWallpaperPreview()
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.UriSource = new Uri("pack://application:,,,/Assets/DefaultWallpaper.png", UriKind.Absolute);
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is IOException or UriFormatException or NotSupportedException)
+        {
+            return null;
         }
     }
 
@@ -89,13 +210,26 @@ public partial class MainWindow : Window
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.StreamSource = stream;
         image.EndInit();
+        image.Freeze();
         return image;
+    }
+
+    private void RecordStatusError(string? message)
+    {
+        string? apiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
+        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, apiKey);
+        if (string.IsNullOrEmpty(sanitized)) return;
+
+        lastStatusError = new RecentStatusError(DateTimeOffset.Now, sanitized);
+        NotifyStatusChanged();
     }
 
     // Pipe B listens from startup (message-contract 3.1). A second copy of the app cannot listen and exits.
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         runtimeLink.ConnectionChanged += connected => Dispatcher.InvokeAsync(() => ShowRuntimeLink(connected));
+        runtimeLink.StateUpdated += () => Dispatcher.InvokeAsync(NotifyStatusChanged);
+        runtimeLink.VersionMismatchDetected += _ => Dispatcher.InvokeAsync(() => RecordStatusError(settingsStrings.ErrorUnityVersionMismatch));
         try { runtimeLink.Start(); }
         catch (RuntimeLinkUnavailableException ex)
         {
@@ -108,35 +242,54 @@ public partial class MainWindow : Window
         StartAgentIntegration();
     }
 
-    private void ShowRuntimeLink(bool connected) =>
-        ExpressionStatus.Text = connected ? "Unityと接続中" : "Unityの接続を待っています";
+    private void ShowRuntimeLink(bool connected)
+    {
+        if (!connected && wasUnityConnected)
+            RecordStatusError(settingsStrings.ErrorUnityDisconnected);
 
-    private async void Smile_Click(object sender, RoutedEventArgs e) => await SendExpressionAsync(Expressions.Happy);
-    private async void ResetSmile_Click(object sender, RoutedEventArgs e) => await SendExpressionAsync(Expressions.Neutral);
+        wasUnityConnected = connected;
+        expressionStatusText = connected ? settingsStrings.DevUnityConnected : settingsStrings.DevUnityWaiting;
+        NotifyDeveloperStateChanged();
+        NotifyStatusChanged();
+    }
+
+    Task ISettingsHost.SendSmileAsync() => SendExpressionAsync(Expressions.Happy);
+    Task ISettingsHost.ResetSmileAsync() => SendExpressionAsync(Expressions.Neutral);
 
     // A button press is the user's own request, so the expression is kept (no durationMs) until changed.
     private async Task SendExpressionAsync(string expression)
     {
-        SmileButton.IsEnabled = false;
-        ResetSmileButton.IsEnabled = false;
-        ExpressionStatus.Text = "Unityに送信中…";
+        isExpressionBusy = true;
+        expressionStatusText = settingsStrings.DevExpressionSending;
+        NotifyDeveloperStateChanged();
         try
         {
             CommandResultPayload result = await runtimeLink.SendCommandAsync(CommandVerbs.ExpressionSet,
                 new CharacterCommandArgs { Expression = expression }, cancellationToken: lifetime.Token);
-            ExpressionStatus.Text = result.Status switch
+            expressionStatusText = result.Status switch
             {
-                ResultStatus.Accepted or ResultStatus.Completed => expression == Expressions.Happy ? "笑顔にしました" : "笑顔を解除しました",
-                ResultStatus.Failed when result.Reason == ResultReasons.UnityUnavailable => "Unityが接続していません。3Dを起動してください",
-                _ => $"Unityが実行しませんでした（{result.Status} / {result.Reason}）"
+                ResultStatus.Accepted or ResultStatus.Completed => expression == Expressions.Happy
+                    ? settingsStrings.DevExpressionSmiled
+                    : settingsStrings.DevExpressionReset,
+                ResultStatus.Failed when result.Reason == ResultReasons.UnityUnavailable => settingsStrings.DevExpressionUnityUnavailable,
+                _ => settingsStrings.FormatExpressionFailed(result.Status, result.Reason)
             };
+            if (result.Status is not (ResultStatus.Accepted or ResultStatus.Completed) &&
+                result.Reason != ResultReasons.UnityUnavailable)
+            {
+                RecordStatusError(expressionStatusText);
+            }
         }
-        catch (TimeoutException) { ExpressionStatus.Text = "Unityからの応答がタイムアウトしました"; }
+        catch (TimeoutException)
+        {
+            expressionStatusText = settingsStrings.DevExpressionTimeout;
+            RecordStatusError(expressionStatusText);
+        }
         catch (OperationCanceledException) { }
         finally
         {
-            SmileButton.IsEnabled = true;
-            ResetSmileButton.IsEnabled = true;
+            isExpressionBusy = false;
+            NotifyDeveloperStateChanged();
         }
     }
 
@@ -154,18 +307,25 @@ public partial class MainWindow : Window
         _ = UpdateWallpaperAsync(locked: sessionLocked);
         if (sessionLocked)
         {
-            StartRendererButton.IsEnabled = false;
+            NotifyDeveloperStateChanged();
             if (renderer.ExecutablePath is string path && RequestRendererStop()) resumeRendererPath = path;
         }
         else
         {
-            UpdateRendererStartButton();
+            NotifyDeveloperStateChanged();
             TryResumeRenderer();
         }
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        if (settingsWindow is not null)
+        {
+            SettingsWindow toClose = settingsWindow;
+            settingsWindow = null;
+            toClose.Close();
+        }
+
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         lifetime.Cancel();

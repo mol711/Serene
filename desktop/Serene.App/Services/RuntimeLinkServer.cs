@@ -28,6 +28,7 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
     private readonly StateMirror state = new();
     private NamedPipeServerStream? listening;
     private MessageConnection? connection;
+    private string? peerContractVersion;
     private Task? acceptLoop;
 
     public RuntimeLinkServer(string pipeName, Action<string>? log = null)
@@ -42,8 +43,10 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
     public event Action<StatePayload>? StateChangedReceived;
     // Every command.result, including completed / cancelled / failed after accepted.
     public event Action<CommandResultPayload>? CommandResultReceived;
+    public event Action<string>? VersionMismatchDetected;
 
     public bool IsConnected => Volatile.Read(ref connection) is not null;
+    public string? PeerContractVersion => Volatile.Read(ref peerContractVersion);
     public StatePayload? State => state.Read();
 
     // Creates the first pipe instance before returning, so a second running app is detected here (3.1).
@@ -142,6 +145,7 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
         var link = new MessageConnection(pipe, MessageSource.System, duplicates, log);
         var hello = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool greeted = false;
+        string? greetedVersion = null;
 
         async Task OnMessage(Envelope message)
         {
@@ -155,13 +159,15 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
                 HelloPayload peer = message.ReadPayload<HelloPayload>();
                 if (peer.Role != PeerRoles.Unity || !ContractVersion.CanConnect(peer.ContractVersion))
                 {
-                    await link.SendErrorAsync(ErrorCodes.VersionMismatch,
-                        $"Unity speaks contract {peer.ContractVersion} as '{peer.Role}'; System Core speaks {ContractVersion.Current}.", message.Id);
+                    string mismatch = $"Unity speaks contract {peer.ContractVersion} as '{peer.Role}'; System Core speaks {ContractVersion.Current}.";
+                    await link.SendErrorAsync(ErrorCodes.VersionMismatch, mismatch, message.Id);
+                    VersionMismatchDetected?.Invoke(mismatch);
                     hello.TrySetResult(false);
                     return;
                 }
                 await link.RespondAsync(message, MessageTypes.HelloAck,
                     new HelloPayload { Role = MessageSource.System, ContractVersion = ContractVersion.Current });
+                greetedVersion = peer.ContractVersion;
                 greeted = true;
                 hello.TrySetResult(true);
                 return;
@@ -208,12 +214,14 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
             return;
         }
 
+        Volatile.Write(ref peerContractVersion, greetedVersion);
         Volatile.Write(ref connection, link);
         ConnectionChanged?.Invoke(true);
         try { await reading; }
         finally
         {
             Volatile.Write(ref connection, null);
+            Volatile.Write(ref peerContractVersion, null);
             state.Clear();
             foreach (string id in firstResults.Keys)
                 if (firstResults.TryRemove(id, out var waiter)) waiter.TrySetResult(Unavailable(id));

@@ -18,23 +18,29 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Agent connection status header (message-contract §8) -->
+        <!-- Row 0: Agent connection status header (message-contract §8) and settings trigger -->
         <Border Grid.Row="0"
                 Background="{StaticResource ChatHeaderBackgroundBrush}"
                 BorderBrush="{StaticResource ChatHeaderBorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="{StaticResource ChatHeaderPadding}">
             <DockPanel LastChildFill="True">
-                <Button x:Name="RestartAgentButton"
+                <Button x:Name="OpenSettingsButton"
                         DockPanel.Dock="Right"
-                        Style="{StaticResource ChatSecondaryButtonStyle}"
+                        Style="{StaticResource ChatIconButtonStyle}"
                         Margin="{StaticResource ChatSendButtonMargin}"
                         VerticalAlignment="Center"
-                        Visibility="Collapsed"
-                        Click="RestartAgent_Click" />
+                        Click="OpenSettings_Click">
+                    <Viewbox Width="{StaticResource ChatIconGlyphSize}"
+                             Height="{StaticResource ChatIconGlyphSize}">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="{StaticResource ChatGearIconGeometry}"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Canvas>
+                    </Viewbox>
+                </Button>
                 <StackPanel VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse x:Name="AgentStatusDot"
@@ -247,103 +253,6 @@
                         VerticalAlignment="Bottom"
                         Click="SendDialogue_Click" />
             </Grid>
-        </Border>
-
-        <!-- Row 4: Existing controls grouped under developer section -->
-        <Border Grid.Row="4"
-                Background="{StaticResource ChatDevPanelBackgroundBrush}"
-                BorderBrush="{StaticResource ChatDevPanelBorderBrush}"
-                BorderThickness="0,1,0,0"
-                Padding="{StaticResource ChatDevPanelPadding}">
-            <Expander x:Name="DeveloperExpander"
-                      IsExpanded="False"
-                      Foreground="{StaticResource ChatDevPanelTextBrush}"
-                      FontSize="{StaticResource ChatDevFontSize}">
-                <StackPanel Margin="{StaticResource ChatDevRowMargin}">
-                    <Image x:Name="WallpaperImage"
-                           Source="Assets/DefaultWallpaper.png"
-                           MaxHeight="{StaticResource ChatDevImageMaxHeight}"
-                           Stretch="Uniform"
-                           HorizontalAlignment="Left"
-                           Margin="0,0,0,8" />
-
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Margin="{StaticResource ChatDevRowMargin}">
-                        <TextBlock x:Name="RendererStatus"
-                                   Text="3Dは停止中"
-                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
-                                   FontSize="{StaticResource ChatDevFontSize}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0" />
-
-                        <Button Content="画像を選ぶ"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Click="ChooseImage_Click" />
-
-                        <Button x:Name="StartRendererButton"
-                                Content="3Dを起動"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Margin="{StaticResource ChatDevButtonMargin}"
-                                Click="StartRenderer_Click" />
-
-                        <Button x:Name="StopRendererButton"
-                                Content="3Dを終了"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Margin="{StaticResource ChatDevButtonMargin}"
-                                IsEnabled="False"
-                                Click="StopRenderer_Click" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Margin="{StaticResource ChatDevRowMargin}">
-                        <TextBlock x:Name="ExpressionStatus"
-                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
-                                   FontSize="{StaticResource ChatDevFontSize}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0" />
-
-                        <Button x:Name="SmileButton"
-                                Content="笑顔にする"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Click="Smile_Click" />
-
-                        <Button x:Name="ResetSmileButton"
-                                Content="笑顔を解除"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Margin="{StaticResource ChatDevButtonMargin}"
-                                Click="ResetSmile_Click" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Margin="{StaticResource ChatDevRowMargin}">
-                        <TextBlock x:Name="WallpaperStatus"
-                                   Foreground="{StaticResource ChatDevPanelTextBrush}"
-                                   FontSize="{StaticResource ChatDevFontSize}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0" />
-
-                        <Button x:Name="ApplyWallpaperButton"
-                                Content="壁紙を適用"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Click="ApplyWallpaper_Click" />
-
-                        <Button x:Name="CloseWallpaperButton"
-                                Content="壁紙を解除"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Margin="{StaticResource ChatDevButtonMargin}"
-                                Click="CloseWallpaper_Click" />
-                    </StackPanel>
-
-                    <TextBlock x:Name="AgentActionText"
-                               Foreground="{StaticResource ChatDevActionTextBrush}"
-                               FontSize="{StaticResource ChatDevFontSize}"
-                               TextWrapping="Wrap"
-                               Margin="{StaticResource ChatDevRowMargin}" />
-                </StackPanel>
-            </Expander>
         </Border>
     </Grid>
 </Window>

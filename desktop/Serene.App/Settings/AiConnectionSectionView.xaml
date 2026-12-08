@@ -1,0 +1,11 @@
+<UserControl x:Class="Serene.Desktop.Settings.AiConnectionSectionView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource SettingsFontFamily}">
+    <StackPanel>
+        <TextBlock x:Name="SectionTitleText"
+                   Style="{StaticResource SettingsHeadingTextStyle}" />
+        <TextBlock x:Name="PlaceholderText"
+                   Style="{StaticResource SettingsMutedTextStyle}" />
+    </StackPanel>
+</UserControl>

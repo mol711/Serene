@@ -77,12 +77,58 @@ internal sealed class PersonaResolver
 
 internal sealed class SettingsStore
 {
+    public const int LegacyVersion = 1;
+    public const int CurrentVersion = 2;
+
+    private const string SettingsVersionKey = "settingsVersion";
     private const string ImagePathKey = "ImagePath";
     private const string PersonaIdKey = "personaId";
     private const string ModelPersonasKey = "modelPersonas";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
+
+    public int LoadSettingsVersion(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath))
+            return LegacyVersion;
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return LegacyVersion;
+
+        return ParseSettingsVersion(root);
+    }
+
+    // Upgrades legacy settings.json (missing settingsVersion or version < CurrentVersion) in place to CurrentVersion,
+    // preserving ImagePath, personaId, modelPersonas and all unknown keys.
+    public bool MigrateToCurrentVersion(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath))
+            return false;
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return false;
+
+        int existingVersion = ParseSettingsVersion(root);
+        if (existingVersion >= CurrentVersion)
+            return false;
+
+        root[SettingsVersionKey] = CurrentVersion;
+        try
+        {
+            string json = root.ToString(Formatting.Indented);
+            Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+            log?.Invoke($"Migrated settings.json from version {existingVersion} to {CurrentVersion}.");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log?.Invoke($"Could not migrate settings.json ({ex.GetType().Name}); continuing with loaded values.");
+            return false;
+        }
+    }
 
     public string? LoadImagePath()
     {
@@ -143,9 +189,38 @@ internal sealed class SettingsStore
     public void SaveImagePath(string imagePath)
     {
         JObject root = TryReadObject(log: null) ?? new JObject();
+        EnsureVersionForWrite(root);
         root[ImagePathKey] = imagePath;
         string json = root.ToString(Formatting.Indented);
         Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+    }
+
+    private static int ParseSettingsVersion(JObject root)
+    {
+        if (!root.TryGetValue(SettingsVersionKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type != JTokenType.Integer)
+        {
+            return LegacyVersion;
+        }
+
+        try
+        {
+            int parsed = token.Value<int>();
+            return parsed >= LegacyVersion ? parsed : LegacyVersion;
+        }
+        catch (OverflowException)
+        {
+            return LegacyVersion;
+        }
+    }
+
+    private static void EnsureVersionForWrite(JObject root)
+    {
+        int existing = ParseSettingsVersion(root);
+        if (!root.ContainsKey(SettingsVersionKey) || existing < CurrentVersion)
+        {
+            root[SettingsVersionKey] = CurrentVersion;
+        }
     }
 
     private static string ParsePersonaId(JObject root, Action<string>? log)

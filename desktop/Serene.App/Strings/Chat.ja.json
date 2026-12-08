@@ -4,6 +4,7 @@
   "sendButton": "送信",
   "retryButton": "再試行",
   "restartAgentButton": "AI を再起動",
+  "openSettingsButton": "設定を開く",
   "developerSectionTitle": "開発用",
   "inputPlaceholder": "メッセージを入力（Enter で送信 / Shift+Enter で改行）",
   "emptyHistoryMessage": "メッセージを入力して会話を始めましょう。",

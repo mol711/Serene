@@ -8,51 +8,57 @@ namespace Serene.Desktop;
 
 public partial class MainWindow
 {
-    private void StartRenderer_Click(object sender, RoutedEventArgs e)
+    void ISettingsHost.StartRenderer(Window owner) => StartRendererCore(owner);
+
+    private void StartRendererCore(Window owner)
     {
         if (!CanStartRenderer) return;
         string? resolved = RendererExecutableResolver.TryResolve(options.RendererExecutable);
         if (resolved is not null)
         {
-            _ = RunRendererAsync(resolved);
+            _ = RunRendererAsync(resolved, owner);
             return;
         }
         var dialog = new OpenFileDialog
         {
-            Title = "Unityでビルドした描画アプリを選ぶ",
-            Filter = "実行ファイル (*.exe)|*.exe",
+            Title = settingsStrings.DevRendererFileDialogTitle,
+            Filter = settingsStrings.DevRendererFileDialogFilter,
             FileName = RendererExecutableResolver.ExecutableFileName
         };
-        if (dialog.ShowDialog(this) == true) _ = RunRendererAsync(dialog.FileName);
+        if (dialog.ShowDialog(owner) == true) _ = RunRendererAsync(dialog.FileName, owner);
     }
 
-    private async Task RunRendererAsync(string executablePath)
+    private async Task RunRendererAsync(string executablePath, Window? dialogOwner = null)
     {
         if (!CanStartRenderer) return;
         try
         {
             int exitCode = await renderer.RunAsync(executablePath, () =>
             {
-                StartRendererButton.IsEnabled = false;
-                StopRendererButton.IsEnabled = true;
-                RendererStatus.Text = "3Dプロセスが実行中";
+                rendererStatusText = settingsStrings.DevRendererRunning;
+                NotifyDeveloperStateChanged();
             });
-            RendererStatus.Text = exitCode == 0 ? "3Dは停止中" : $"3Dが終了しました（終了コード {exitCode}）";
+            rendererStatusText = exitCode == 0
+                ? settingsStrings.DevRendererStopped
+                : settingsStrings.FormatRendererExited(exitCode);
+            if (exitCode != 0)
+                RecordStatusError(settingsStrings.FormatErrorRendererExited(exitCode));
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
         {
-            RendererStatus.Text = "3Dを起動できませんでした";
-            MessageBox.Show(this, $"3Dを起動できませんでした。\n{ex.Message}", options.DisplayName);
+            rendererStatusText = settingsStrings.DevRendererStartFailed;
+            RecordStatusError(settingsStrings.ErrorRendererStartFailed);
+            Window owner = dialogOwner is { IsLoaded: true } ? dialogOwner : this;
+            MessageBox.Show(owner, settingsStrings.FormatRendererStartFailedDialog(ex.Message), options.DisplayName);
         }
         finally
         {
-            UpdateRendererStartButton();
-            StopRendererButton.IsEnabled = false;
+            NotifyDeveloperStateChanged();
             TryResumeRenderer();
         }
     }
 
-    private void StopRenderer_Click(object sender, RoutedEventArgs e)
+    void ISettingsHost.StopRenderer()
     {
         resumeRendererPath = null;
         RequestRendererStop();
@@ -64,12 +70,14 @@ public partial class MainWindow
         try
         {
             bool requested = renderer.RequestStop();
-            RendererStatus.Text = requested ? "3Dの終了を待っています" : "Unityのウィンドウを確認してください";
+            rendererStatusText = requested ? settingsStrings.DevRendererStopWaiting : settingsStrings.DevRendererCheckWindow;
+            NotifyDeveloperStateChanged();
             return requested;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
-            RendererStatus.Text = "3Dに終了を要求できませんでした";
+            rendererStatusText = settingsStrings.DevRendererStopRequestFailed;
+            NotifyDeveloperStateChanged();
             Debug.WriteLine(ex.Message);
             return false;
         }
@@ -84,13 +92,11 @@ public partial class MainWindow
 
     private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !wallpaperRequested && !wallpaperApplied;
 
-    private void UpdateRendererStartButton() => StartRendererButton.IsEnabled = CanStartRenderer;
-
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
         if (!renderer.IsRunning) return;
         e.Cancel = true;
-        MessageBox.Show(this, "アプリを閉じる前に、3Dを終了してください。", options.DisplayName);
+        MessageBox.Show(this, settingsStrings.DevCloseBeforeExitMessage, options.DisplayName);
     }
 }

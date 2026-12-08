@@ -64,13 +64,16 @@
     <Color x:Key="ChatSendButtonTextColor">#FFFFFF</Color>
     <Color x:Key="ChatSendButtonDisabledTextColor">#6B7280</Color>
 
-    <!-- 補助ボタン（再試行・AI を再起動・開発用ボタン） -->
+    <!-- 補助ボタン（再試行・設定を開く） -->
     <Color x:Key="ChatSecondaryButtonBackgroundColor">#F3F5F8</Color>
     <Color x:Key="ChatSecondaryButtonHoverBackgroundColor">#E6EAF0</Color>
     <Color x:Key="ChatSecondaryButtonDisabledBackgroundColor">#F7F8FA</Color>
     <Color x:Key="ChatSecondaryButtonBorderColor">#C9CFD9</Color>
     <Color x:Key="ChatSecondaryButtonTextColor">#1F2329</Color>
     <Color x:Key="ChatSecondaryButtonDisabledTextColor">#8C94A4</Color>
+    <Color x:Key="ChatIconButtonHoverBackgroundColor">#EEF1F6</Color>
+    <Color x:Key="ChatIconButtonForegroundColor">#4B5262</Color>
+    <Color x:Key="ChatIconButtonHoverForegroundColor">#1F2329</Color>
 
     <!-- 開発用パネル（既存ボタンの領域） -->
     <Color x:Key="ChatDevPanelBackgroundColor">#F7F8FA</Color>
@@ -138,6 +141,9 @@
     <SolidColorBrush x:Key="ChatSecondaryButtonBorderBrush" Color="{StaticResource ChatSecondaryButtonBorderColor}" />
     <SolidColorBrush x:Key="ChatSecondaryButtonTextBrush" Color="{StaticResource ChatSecondaryButtonTextColor}" />
     <SolidColorBrush x:Key="ChatSecondaryButtonDisabledTextBrush" Color="{StaticResource ChatSecondaryButtonDisabledTextColor}" />
+    <SolidColorBrush x:Key="ChatIconButtonHoverBackgroundBrush" Color="{StaticResource ChatIconButtonHoverBackgroundColor}" />
+    <SolidColorBrush x:Key="ChatIconButtonForegroundBrush" Color="{StaticResource ChatIconButtonForegroundColor}" />
+    <SolidColorBrush x:Key="ChatIconButtonHoverForegroundBrush" Color="{StaticResource ChatIconButtonHoverForegroundColor}" />
 
     <SolidColorBrush x:Key="ChatDevPanelBackgroundBrush" Color="{StaticResource ChatDevPanelBackgroundColor}" />
     <SolidColorBrush x:Key="ChatDevPanelBorderBrush" Color="{StaticResource ChatDevPanelBorderColor}" />
@@ -196,6 +202,12 @@
     <sys:Double x:Key="ChatStatusDotSize">9</sys:Double>
     <sys:Double x:Key="ChatThinkingProgressHeight">4</sys:Double>
     <sys:Double x:Key="ChatDevImageMaxHeight">120</sys:Double>
+    <sys:Double x:Key="ChatIconButtonSize">30</sys:Double>
+    <sys:Double x:Key="ChatIconGlyphSize">16</sys:Double>
+    <Thickness x:Key="ChatIconButtonPadding">6</Thickness>
+    <CornerRadius x:Key="ChatIconButtonCornerRadius">6</CornerRadius>
+
+    <StreamGeometry x:Key="ChatGearIconGeometry">M19.14,12.94 C19.18,12.64 19.2,12.33 19.2,12 C19.2,11.67 19.18,11.36 19.14,11.06 L21.16,9.48 C21.34,9.34 21.39,9.08 21.28,8.87 L19.36,5.55 C19.24,5.34 18.99,5.26 18.77,5.34 L16.38,6.3 C15.88,5.92 15.34,5.6 14.74,5.36 L14.38,2.81 C14.35,2.58 14.15,2.4 13.91,2.4 L10.09,2.4 C9.85,2.4 9.65,2.58 9.62,2.81 L9.26,5.36 C8.66,5.6 8.12,5.92 7.62,6.3 L5.23,5.34 C5.01,5.26 4.76,5.34 4.64,5.55 L2.72,8.87 C2.61,9.08 2.66,9.34 2.84,9.48 L4.86,11.06 C4.82,11.36 4.8,11.67 4.8,12 C4.8,12.33 4.82,12.64 4.86,12.94 L2.84,14.52 C2.66,14.66 2.61,14.92 2.72,15.13 L4.64,18.45 C4.76,18.66 5.01,18.74 5.23,18.66 L7.62,17.7 C8.12,18.08 8.66,18.4 9.26,18.64 L9.62,21.19 C9.65,21.42 9.85,21.6 10.09,21.6 L13.91,21.6 C14.15,21.6 14.35,21.42 14.38,21.19 L14.74,18.64 C15.34,18.4 15.88,18.08 16.38,17.7 L18.77,18.66 C18.99,18.74 19.24,18.66 19.36,18.45 L21.28,15.13 C21.39,14.92 21.34,14.66 21.16,14.52 L19.14,12.94 Z M12,15.4 C10.12,15.4 8.6,13.88 8.6,12 C8.6,10.12 10.12,8.6 12,8.6 C13.88,8.6 15.4,10.12 15.4,12 C15.4,13.88 13.88,15.4 12,15.4 Z</StreamGeometry>
 
     <!-- ===================================================================
          5. コントロールスタイル (Control Styles)
@@ -345,6 +357,39 @@
         <Setter Property="IsReadOnly" Value="True" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <Style x:Key="ChatIconButtonStyle" TargetType="Button">
+        <Setter Property="Width" Value="{StaticResource ChatIconButtonSize}" />
+        <Setter Property="Height" Value="{StaticResource ChatIconButtonSize}" />
+        <Setter Property="Padding" Value="{StaticResource ChatIconButtonPadding}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource ChatIconButtonForegroundBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="IconButtonBorder"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{StaticResource ChatIconButtonCornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="IconButtonBorder" Property="Background" Value="{StaticResource ChatIconButtonHoverBackgroundBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource ChatIconButtonHoverForegroundBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="IconButtonBorder" Property="Background" Value="{StaticResource ChatIconButtonHoverBackgroundBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource ChatIconButtonHoverForegroundBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
 </ResourceDictionary>
