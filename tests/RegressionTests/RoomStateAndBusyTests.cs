@@ -73,8 +73,8 @@ static class RoomStateAndBusyTests
 
     static void Contract12And11Compatibility()
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 2 && ContractVersion.Current == "1.2");
-        Check(ContractVersion.Check("1.2") == VersionCompatibility.Same && ContractVersion.CanConnect("1.2"));
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 2);
+        Check(ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));
 
         // 1.2 state.changed with room.editingFurniture = true -> JSON camelCase -> round trip.
@@ -86,7 +86,7 @@ static class RoomStateAndBusyTests
             new StatePayload { Room = new RoomState { Id = "cozy", EditingFurniture = true, ObservedAt = 500 } });
         byte[] encodedStart = ContractJson.Encode(startDrag);
         JObject startObj = JObject.Parse(Encoding.UTF8.GetString(encodedStart));
-        Check((string)startObj["contractVersion"] == "1.2");
+        Check((string)startObj["contractVersion"] == ContractVersion.Current);
         Check(startObj["payload"]!["room"]!["editingFurniture"]!.Value<bool>() == true);
         Check(startObj["payload"]!["character"] == null && startObj["payload"]!["furniture"] == null);
 
@@ -453,7 +453,7 @@ static class RoomStateAndBusyTests
             });
             Envelope ack = await conn.RequestAsync(MessageTypes.Hello,
                 new HelloPayload { Role = PeerRoles.Unity, ContractVersion = "1.1" }, TimeSpan.FromSeconds(5));
-            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.2");
+            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == ContractVersion.Current);
 
             // Send raw 1.1 snapshot without editingFurniture field.
             string v11Raw = """

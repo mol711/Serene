@@ -131,6 +131,20 @@ static class ContractTests
             Furniture = new List<FurnitureState> { new FurnitureState { FurnitureId = "chair-01", Capabilities = new List<string> { FurnitureCapabilities.Seat }, Occupied = true, ObservedAt = 1 } }
         },
         nameof(ErrorPayload) => new ErrorPayload { Code = ErrorCodes.UnknownType, Message = "?", RelatedId = "x" },
+        nameof(ToolsChangedPayload) => new ToolsChangedPayload
+        {
+            Tools = new List<ToolDescriptor>
+            {
+                new ToolDescriptor
+                {
+                    Name = "dummy/echo",
+                    Description = "Echo text",
+                    InputSchema = JObject.Parse("""{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]}""")
+                }
+            }
+        },
+        nameof(ToolCallPayload) => new ToolCallPayload { ConversationId = "main", Name = "dummy/echo", ArgumentsJson = """{"message":"hi"}""" },
+        nameof(ToolResultPayload) => new ToolResultPayload { Status = ToolResultStatus.Ok, Text = "echo:hi" },
         _ => throw new Exception("No sample for " + type.Name)
     };
 
@@ -157,7 +171,7 @@ static class ContractTests
     static void CatalogCoversAllTypes()
     {
         var types = AllTypeConstants().ToList();
-        Check(types.Count == 18 && types.Distinct().Count() == types.Count);
+        Check(types.Count == 21 && types.Distinct().Count() == types.Count);
         foreach (string type in types) Check(MessageCatalog.IsKnown(type), type);
         Check(!MessageCatalog.IsKnown(null) && !MessageCatalog.IsKnown("Hello"));
     }
@@ -226,7 +240,7 @@ static class ContractTests
 
     static void UnknownTypeDecodes()
     {
-        string json = """{"contractVersion":"1.3","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
+        string json = """{"contractVersion":"1.4","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
         Envelope envelope = ContractJson.Decode(Utf8(json));
         Check(!MessageCatalog.IsKnown(envelope.Type) && envelope.Id == "u");
         Check(ContractVersion.Check(envelope.ContractVersion) == VersionCompatibility.MinorDiffers);
@@ -250,8 +264,9 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.2");
-        Check(ContractVersion.Check("1.2") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.3");
+        Check(ContractVersion.Check("1.3") == VersionCompatibility.Same);
+        Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));
         Check(ContractVersion.Check("1.0") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.0"));
         Check(ContractVersion.Check("1.7") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.7"));
