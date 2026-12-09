@@ -1,9 +1,6 @@
 #nullable enable
-using System.Collections.ObjectModel;
-using System.IO;
 using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -11,31 +8,21 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
-internal sealed class ChatDisplayMessage
-{
-    public bool IsUser { get; init; }
-    public string Sender { get; init; } = string.Empty;
-    public string Text { get; init; } = string.Empty;
-    public string? EmotionLabel { get; init; }
-    public bool HasEmotionLabel => !string.IsNullOrEmpty(EmotionLabel);
-}
-
-// Chat UI view orchestration (A7): loads Strings/Chat.ja.json, displays history copy (§5.4),
-// shows waiting state, maps §5.6 errors with retry availability, and reflects §8 Agent lifecycle.
+// Chat UI view orchestration (A7, U4, U5): loads Strings/Chat.ja.json, displays history copy (§5.4),
+// shows waiting state & queued user messages while waiting, maps §5.6 errors with retry availability,
+// and reflects §8 Agent lifecycle.
 public partial class MainWindow
 {
-    private readonly ObservableCollection<ChatDisplayMessage> chatMessages = new();
     private ChatStrings chatStrings = ChatStrings.Default;
     private ChatPersonaViewState? personaViewState;
+    private ChatTurnController? dialogueController;
     private string assistantDisplayName = ChatStrings.Default.SenderAssistant;
-    private string? pendingUiPersonaId;
     private AgentSessionStatus currentAgentStatus = AgentSessionStatus.Starting;
-    private bool isWaitingForReply;
     private bool isUsingTool;
     private string? activeApprovalRequestId;
     private CancellationTokenSource? activeDialogueCts;
-    private bool errorBannerAllowsRetry;
-    private string? lastFailedInputText;
+
+    private bool isWaitingForReply => dialogueController?.IsWaitingForReply ?? false;
 
     private void StartAgentIntegration()
     {
@@ -45,7 +32,21 @@ public partial class MainWindow
             chatStrings,
             log: message => sessionLog.Append("PersonaStore " + message));
 
-        ChatMessagesList.ItemsSource = chatMessages;
+        dialogueController = new ChatTurnController(
+            sendDialogueAsync: SendDialogueRequestToAgentAsync,
+            isAgentReady: () => currentAgentStatus == AgentSessionStatus.Ready,
+            hasPendingPersonaSwitch: () => agentCoordinator.HasPendingPersonaSwitch,
+            strings: chatStrings,
+            initialPersonaId: activePersonaId,
+            initialAssistantDisplayName: assistantDisplayName);
+
+        dialogueController.StateChanged += SyncDialogueUiState;
+        dialogueController.TurnStarted += HandleDialogueTurnStarted;
+        dialogueController.ScrollToBottomRequested += ScrollChatToBottom;
+        dialogueController.ErrorShown += presentation => RecordStatusError(presentation.Message);
+        dialogueController.PersonaSwitchDeferred += HandleDeferredPersonaSwitch;
+
+        ChatMessagesList.ItemsSource = dialogueController.Messages;
         ApplyChatStrings();
         ApplyPersonaSnapshot(personaViewState.LoadPersona(activePersonaId), announceSwitch: false);
 
@@ -70,6 +71,7 @@ public partial class MainWindow
         EmptyHistoryText.Text = chatStrings.EmptyHistoryMessage;
         ThinkingSenderText.Text = assistantDisplayName;
         ThinkingText.Text = chatStrings.ThinkingMessage;
+        QueueLimitNoticeText.Text = chatStrings.QueueFullNotice;
         ToolApprovalToolLabelText.Text = chatStrings.ToolApprovalToolLabel;
         ToolApprovalArgsLabelText.Text = chatStrings.ToolApprovalArgumentsLabel;
         ToolApprovalHintText.Text = chatStrings.ToolApprovalTimeoutHint;
@@ -77,15 +79,25 @@ public partial class MainWindow
         AllowOnceToolButton.Content = chatStrings.ToolApprovalAllowOnceButton;
     }
 
+    private void DiscardPendingDialogueQueue()
+    {
+        dialogueController?.DiscardQueue();
+    }
+
     private void HandlePersonaChanged(string personaId)
     {
         if (string.IsNullOrWhiteSpace(personaId)) return;
-        if (isWaitingForReply)
-        {
-            pendingUiPersonaId = personaId;
+        if (dialogueController is not null && dialogueController.TryDeferPersonaSwitch(personaId))
             return;
-        }
         SwitchUiPersona(personaId);
+    }
+
+    private void HandleDeferredPersonaSwitch(string nextPersonaId, bool appendedReplyForPreviousPersona)
+    {
+        if (appendedReplyForPreviousPersona)
+            _ = Dispatcher.InvokeAsync(() => SwitchUiPersona(nextPersonaId), DispatcherPriority.Background);
+        else
+            SwitchUiPersona(nextPersonaId);
     }
 
     private void SwitchUiPersona(string personaId)
@@ -103,22 +115,7 @@ public partial class MainWindow
         assistantDisplayName = snapshot.AssistantDisplayName;
         ThinkingSenderText.Text = assistantDisplayName;
 
-        chatMessages.Clear();
-        foreach (ChatHistoryItem item in snapshot.Messages)
-        {
-            chatMessages.Add(new ChatDisplayMessage
-            {
-                IsUser = item.Role == ChatMessageRole.User,
-                Sender = item.Role == ChatMessageRole.User ? chatStrings.SenderUser : assistantDisplayName,
-                Text = item.Text,
-                EmotionLabel = item.Role == ChatMessageRole.Assistant
-                    ? chatStrings.GetEmotionLabel(item.EmotionDominant)
-                    : null
-            });
-        }
-        UpdateEmptyHistoryVisibility();
-        if (chatMessages.Count > 0)
-            ScrollChatToBottom();
+        dialogueController?.ApplyPersonaSnapshot(snapshot);
 
         if (announceSwitch && currentAgentStatus == AgentSessionStatus.Ready)
             AgentStatus.Text = chatStrings.FormatPersonaSwitched(assistantDisplayName);
@@ -263,140 +260,93 @@ public partial class MainWindow
 
     private async void RetryDialogue_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(DialogueInput.Text) && !string.IsNullOrWhiteSpace(lastFailedInputText))
-            DialogueInput.Text = lastFailedInputText;
-        await SendDialogueAsync();
+        if (dialogueController is null) return;
+        ChatSubmitOutcome outcome = await dialogueController.RetryAsync(
+            DialogueInput.Text,
+            ClearDialogueInput,
+            TryRestoreFailedInputIfEmpty,
+            lifetime.Token);
+        if (outcome is ChatSubmitOutcome.Sent or ChatSubmitOutcome.Queued)
+            FocusDialogueInputIfSafe();
     }
 
     private async Task SendDialogueAsync()
     {
-        if (isWaitingForReply) return;
+        if (dialogueController is null) return;
+        ChatSubmitOutcome outcome = await dialogueController.SubmitAsync(
+            DialogueInput.Text,
+            ClearDialogueInput,
+            TryRestoreFailedInputIfEmpty,
+            lifetime.Token);
+        if (outcome is ChatSubmitOutcome.Sent or ChatSubmitOutcome.Queued)
+            FocusDialogueInputIfSafe();
+    }
 
-        string text = DialogueInput.Text.Trim();
-        if (string.IsNullOrEmpty(text)) return;
-
-        if (currentAgentStatus != AgentSessionStatus.Ready)
-        {
-            ShowErrorBanner(DialogueErrorFormatter.ResolveAgentUnavailable(chatStrings));
-            return;
-        }
-
-        HideErrorBanner();
-        isWaitingForReply = true;
-        DialogueInput.IsReadOnly = true;
-        UpdateInputActionStates();
-
-        var pendingUserBubble = new ChatDisplayMessage
-        {
-            IsUser = true,
-            Sender = chatStrings.SenderUser,
-            Text = text
-        };
-        chatMessages.Add(pendingUserBubble);
-        ThinkingBubble.Visibility = Visibility.Visible;
-        UpdateEmptyHistoryVisibility();
-        ScrollChatToBottom();
-
-        agentActionStatusText = string.Empty;
-        NotifyDeveloperStateChanged();
-        string sentPersonaId = activePersonaId;
-        string sentAssistantName = assistantDisplayName;
-        bool appendedReplyForPreviousPersona = false;
-        using var turnCts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+    private async Task<(DialogueReplyPayload Reply, string PersonaId)> SendDialogueRequestToAgentAsync(
+        string text,
+        CancellationToken cancellationToken)
+    {
+        using var turnCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         activeDialogueCts = turnCts;
         try
         {
             TimeSpan? dialogueTimeout = aiSettings is not null && aiSettings.TimeoutSeconds > 45
                 ? TimeSpan.FromSeconds(aiSettings.TimeoutSeconds + 15)
                 : null;
-            (DialogueReplyPayload reply, string replyPersonaId) =
-                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: turnCts.Token, timeout: dialogueTimeout);
-
-            if (string.Equals(replyPersonaId, sentPersonaId, StringComparison.Ordinal))
-            {
-                chatMessages.Add(new ChatDisplayMessage
-                {
-                    IsUser = false,
-                    Sender = sentAssistantName,
-                    Text = reply.Text,
-                    EmotionLabel = chatStrings.GetEmotionLabel(reply.Emotion?.Dominant)
-                });
-                appendedReplyForPreviousPersona = true;
-            }
-            else
-            {
-                // Sent while session.start was in flight: switch UI directly to the new persona's persisted history.
-                pendingUiPersonaId = replyPersonaId;
-            }
-
-            // Clear input only on success; preserve text on failure so the user can edit or retry (§7.2, §8).
-            lastFailedInputText = null;
-            DialogueInput.Clear();
-            HideErrorBanner();
-        }
-        catch (TimeoutException)
-        {
-            chatMessages.Remove(pendingUserBubble);
-            lastFailedInputText = text;
-            ShowErrorBanner(DialogueErrorFormatter.ResolveTimeout(chatStrings));
-        }
-        catch (OperationCanceledException)
-        {
-            chatMessages.Remove(pendingUserBubble);
-        }
-        catch (ContractErrorException ex)
-        {
-            chatMessages.Remove(pendingUserBubble);
-            DialogueErrorPresentation? presentation = DialogueErrorFormatter.Resolve(ex.Error, chatStrings);
-            if (presentation is not null)
-            {
-                lastFailedInputText = text;
-                ShowErrorBanner(presentation);
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            chatMessages.Remove(pendingUserBubble);
-            lastFailedInputText = text;
-            DialogueErrorPresentation presentation = currentAgentStatus == AgentSessionStatus.Ready
-                ? DialogueErrorFormatter.ResolveSendFailure(chatStrings)
-                : DialogueErrorFormatter.ResolveAgentUnavailable(chatStrings);
-            ShowErrorBanner(presentation);
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException)
-        {
-            chatMessages.Remove(pendingUserBubble);
-            lastFailedInputText = text;
-            ShowErrorBanner(DialogueErrorFormatter.ResolveSendFailure(chatStrings));
+            return await agentRuntime.SendUserMessageWithPersonaAsync(
+                text,
+                cancellationToken: turnCts.Token,
+                timeout: dialogueTimeout);
         }
         finally
         {
             if (ReferenceEquals(activeDialogueCts, turnCts))
                 activeDialogueCts = null;
-            ThinkingBubble.Visibility = Visibility.Collapsed;
-            isWaitingForReply = false;
-            DialogueInput.IsReadOnly = false;
-            UpdateEmptyHistoryVisibility();
-            UpdateInputActionStates();
-            ScrollChatToBottom();
-            if (!string.IsNullOrEmpty(pendingUiPersonaId))
-            {
-                string nextPersonaId = pendingUiPersonaId;
-                pendingUiPersonaId = null;
-                if (!string.Equals(nextPersonaId, activePersonaId, StringComparison.Ordinal))
-                {
-                    if (appendedReplyForPreviousPersona)
-                        _ = Dispatcher.InvokeAsync(() => SwitchUiPersona(nextPersonaId), DispatcherPriority.Background);
-                    else
-                        SwitchUiPersona(nextPersonaId);
-                }
-            }
-            if (IsActive)
-                DialogueInput.Focus();
         }
     }
 
-    private void ShowErrorBanner(DialogueErrorPresentation presentation)
+    private void HandleDialogueTurnStarted()
+    {
+        agentActionStatusText = string.Empty;
+        NotifyDeveloperStateChanged();
+    }
+
+    private void ClearDialogueInput() => DialogueInput.Clear();
+
+    private bool TryRestoreFailedInputIfEmpty(string failedText)
+    {
+        if (!string.IsNullOrWhiteSpace(DialogueInput.Text))
+            return false;
+
+        DialogueInput.Text = failedText;
+        DialogueInput.CaretIndex = failedText.Length;
+        return true;
+    }
+
+    private void FocusDialogueInputIfSafe()
+    {
+        if (IsActive && ToolApprovalCard.Visibility != Visibility.Visible)
+            DialogueInput.Focus();
+    }
+
+    private void SyncDialogueUiState()
+    {
+        ThinkingBubble.Visibility = isWaitingForReply ? Visibility.Visible : Visibility.Collapsed;
+        QueueLimitNoticeText.Visibility = dialogueController?.ShouldShowQueueFullNotice == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        DialogueErrorPresentation? activeError = dialogueController?.ActiveError;
+        if (activeError is not null)
+            ShowErrorBannerVisual(activeError);
+        else
+            HideErrorBannerVisual();
+
+        UpdateEmptyHistoryVisibility();
+        UpdateInputActionStates();
+    }
+
+    private void ShowErrorBannerVisual(DialogueErrorPresentation presentation)
     {
         ErrorMessageText.Text = presentation.Message;
         if (string.IsNullOrEmpty(presentation.Code))
@@ -410,16 +360,18 @@ public partial class MainWindow
             ErrorCodeText.Visibility = Visibility.Visible;
         }
 
-        errorBannerAllowsRetry = presentation.CanRetry;
         RetryDialogueButton.Visibility = presentation.CanRetry ? Visibility.Visible : Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Visible;
-        RecordStatusError(presentation.Message);
-        UpdateInputActionStates();
     }
 
     private void HideErrorBanner()
     {
-        errorBannerAllowsRetry = false;
+        dialogueController?.ClearError();
+        HideErrorBannerVisual();
+    }
+
+    private void HideErrorBannerVisual()
+    {
         ErrorBanner.Visibility = Visibility.Collapsed;
         RetryDialogueButton.Visibility = Visibility.Collapsed;
         ErrorMessageText.Text = string.Empty;
@@ -429,14 +381,27 @@ public partial class MainWindow
 
     private void UpdateInputActionStates()
     {
-        bool canSendNow = !isWaitingForReply && currentAgentStatus == AgentSessionStatus.Ready;
-        SendDialogueButton.IsEnabled = canSendNow;
-        RetryDialogueButton.IsEnabled = canSendNow && errorBannerAllowsRetry;
+        bool ready = currentAgentStatus == AgentSessionStatus.Ready;
+        if (dialogueController is not null)
+        {
+            SendDialogueButton.IsEnabled = dialogueController.CanSend;
+            RetryDialogueButton.IsEnabled = dialogueController.CanRetry;
+            QueueLimitNoticeText.Visibility = dialogueController.ShouldShowQueueFullNotice
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        else
+        {
+            SendDialogueButton.IsEnabled = ready;
+            RetryDialogueButton.IsEnabled = false;
+            QueueLimitNoticeText.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void UpdateEmptyHistoryVisibility()
     {
-        EmptyHistoryText.Visibility = chatMessages.Count == 0 && !isWaitingForReply
+        int count = dialogueController?.Messages.Count ?? 0;
+        EmptyHistoryText.Visibility = count == 0 && !isWaitingForReply
             ? Visibility.Visible
             : Visibility.Collapsed;
     }

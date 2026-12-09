@@ -12,6 +12,10 @@ public partial class McpServersSectionView : UserControl
 
     private readonly ISettingsHost host;
     private readonly List<PolicyOption> policyOptions;
+    private readonly HashSet<string> testingServerIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, McpServerTestResult> lastTestResults = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> messagesExpandedByServerId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, McpServerRunState> previousRunStates = new(StringComparer.Ordinal);
 
     internal McpServersSectionView(ISettingsHost host)
     {
@@ -70,17 +74,28 @@ public partial class McpServersSectionView : UserControl
             var buttonsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(buttonsPanel, Dock.Right);
 
+            bool isTesting = testingServerIds.Contains(srv.Id);
+
             var editBtn = CreateSecondaryButton(s.McpServerEditButton);
+            editBtn.IsEnabled = !isTesting;
             editBtn.Click += async (_, _) => await OpenEditorAsync(srv);
             buttonsPanel.Children.Add(editBtn);
+
+            var testBtn = CreateSecondaryButton(isTesting ? s.McpServerTestingButton : s.McpServerTestButton);
+            if (TryFindResource("SettingsMcpInlineButtonMargin") is Thickness testMargin)
+                testBtn.Margin = testMargin;
+            testBtn.IsEnabled = !isTesting && srv.RunState != McpServerRunState.Starting;
+            testBtn.Click += async (_, _) => await TestServerAsync(srv.Id);
+            buttonsPanel.Children.Add(testBtn);
 
             var restartBtn = CreateSecondaryButton(s.McpServerRestartButton);
             if (TryFindResource("SettingsMcpInlineButtonMargin") is Thickness inlineMargin)
                 restartBtn.Margin = inlineMargin;
-            restartBtn.IsEnabled = srv.Enabled && srv.RunState != McpServerRunState.Starting;
+            restartBtn.IsEnabled = !isTesting && srv.Enabled && srv.RunState != McpServerRunState.Starting;
             restartBtn.Click += async (_, _) =>
             {
                 restartBtn.IsEnabled = false;
+                lastTestResults.Remove(srv.Id);
                 HideActionError();
                 await host.RestartMcpServerAsync(srv.Id);
             };
@@ -89,6 +104,7 @@ public partial class McpServersSectionView : UserControl
             var deleteBtn = CreateSecondaryButton(s.McpServerDeleteButton);
             if (TryFindResource("SettingsMcpInlineButtonMargin") is Thickness delMargin)
                 deleteBtn.Margin = delMargin;
+            deleteBtn.IsEnabled = !isTesting;
             deleteBtn.Click += async (_, _) => await DeleteServerWithConfirmAsync(srv);
             buttonsPanel.Children.Add(deleteBtn);
 
@@ -102,11 +118,13 @@ public partial class McpServersSectionView : UserControl
             };
             enabledCheck.Checked += async (_, _) =>
             {
+                lastTestResults.Remove(srv.Id);
                 HideActionError();
                 await host.SetMcpServerEnabledAsync(srv.Id, true);
             };
             enabledCheck.Unchecked += async (_, _) =>
             {
+                lastTestResults.Remove(srv.Id);
                 HideActionError();
                 await host.SetMcpServerEnabledAsync(srv.Id, false);
             };
@@ -169,7 +187,30 @@ public partial class McpServersSectionView : UserControl
                 commandText.Margin = cmdMargin;
             content.Children.Add(commandText);
 
-            // Row 3: Optional error message
+            // Row 3: Optional test result, startup/crash error, and last tool failure (U5)
+            if (lastTestResults.TryGetValue(srv.Id, out McpServerTestResult? testResult))
+            {
+                if (testResult.Succeeded)
+                {
+                    var okText = new TextBlock
+                    {
+                        Text = s.FormatMcpTestSuccess(testResult.ToolCount, testResult.PingElapsedMs ?? 0)
+                    };
+                    if (TryFindResource("SettingsFormSuccessTextStyle") is Style okStyle)
+                        okText.Style = okStyle;
+                    content.Children.Add(okText);
+                }
+                else if (!string.IsNullOrWhiteSpace(testResult.ErrorMessage) &&
+                         (srv.RunState != McpServerRunState.Error ||
+                          !string.Equals(srv.LastError, testResult.ErrorMessage, StringComparison.Ordinal)))
+                {
+                    var testErrText = new TextBlock { Text = testResult.ErrorMessage };
+                    if (TryFindResource("SettingsFormErrorTextStyle") is Style testErrStyle)
+                        testErrText.Style = testErrStyle;
+                    content.Children.Add(testErrText);
+                }
+            }
+
             if (srv.RunState == McpServerRunState.Error && !string.IsNullOrWhiteSpace(srv.LastError))
             {
                 var errText = new TextBlock { Text = srv.LastError };
@@ -177,6 +218,65 @@ public partial class McpServersSectionView : UserControl
                     errText.Style = errStyle;
                 content.Children.Add(errText);
             }
+
+            if (srv.LastToolFailure is not null)
+            {
+                var toolFailText = new TextBlock
+                {
+                    Text = s.FormatMcpLastToolFailure(srv.LastToolFailure.ToolName, srv.LastToolFailure.Timestamp)
+                };
+                if (TryFindResource("SettingsFormErrorTextStyle") is Style toolFailStyle)
+                    toolFailText.Style = toolFailStyle;
+                content.Children.Add(toolFailText);
+            }
+
+            // Row 4: Expandable recent stderr messages (expanded automatically on Error, U5)
+            bool transitionedToError = srv.RunState == McpServerRunState.Error &&
+                (!previousRunStates.TryGetValue(srv.Id, out McpServerRunState prevState) || prevState != McpServerRunState.Error);
+            previousRunStates[srv.Id] = srv.RunState;
+            if (transitionedToError)
+                messagesExpandedByServerId[srv.Id] = true;
+
+            bool isExpanded = messagesExpandedByServerId.TryGetValue(srv.Id, out bool savedExpanded)
+                ? savedExpanded
+                : srv.RunState == McpServerRunState.Error;
+
+            var messagesExpander = new Expander
+            {
+                Header = s.McpServerMessagesHeader,
+                IsExpanded = isExpanded
+            };
+            if (TryFindResource("SettingsMcpExpanderStyle") is Style expanderStyle)
+                messagesExpander.Style = expanderStyle;
+
+            string serverIdForToggle = srv.Id;
+            messagesExpander.Expanded += (_, _) => messagesExpandedByServerId[serverIdForToggle] = true;
+            messagesExpander.Collapsed += (_, _) => messagesExpandedByServerId[serverIdForToggle] = false;
+
+            var logBorder = new Border();
+            if (TryFindResource("SettingsMcpLogBorderStyle") is Style logBorderStyle)
+                logBorder.Style = logBorderStyle;
+
+            if (srv.RecentStderrLines.Count > 0)
+            {
+                var logBox = new TextBox
+                {
+                    Text = string.Join(Environment.NewLine, srv.RecentStderrLines)
+                };
+                if (TryFindResource("SettingsMcpLogTextBoxStyle") is Style logBoxStyle)
+                    logBox.Style = logBoxStyle;
+                logBorder.Child = logBox;
+            }
+            else
+            {
+                var emptyLogText = new TextBlock { Text = s.McpServerMessagesEmpty };
+                if (TryFindResource("SettingsMutedTextStyle") is Style emptyLogStyle)
+                    emptyLogText.Style = emptyLogStyle;
+                logBorder.Child = emptyLogText;
+            }
+
+            messagesExpander.Content = logBorder;
+            content.Children.Add(messagesExpander);
 
             card.Child = content;
             ServersListPanel.Children.Add(card);
@@ -292,7 +392,31 @@ public partial class McpServersSectionView : UserControl
                 : host.SettingsStrings.McpErrorSaveFailed;
             ShowActionError(message);
         }
+        else if (!string.IsNullOrEmpty(saveResult.ServerId))
+        {
+            lastTestResults.Remove(saveResult.ServerId);
+        }
         Refresh();
+    }
+
+    private async Task TestServerAsync(string serverId)
+    {
+        if (!testingServerIds.Add(serverId))
+            return;
+
+        lastTestResults.Remove(serverId);
+        HideActionError();
+        Refresh();
+        try
+        {
+            McpServerTestResult result = await host.TestMcpServerAsync(serverId);
+            lastTestResults[serverId] = result;
+        }
+        finally
+        {
+            testingServerIds.Remove(serverId);
+            Refresh();
+        }
     }
 
     private async Task DeleteServerWithConfirmAsync(McpServerStatusSnapshot srv)
@@ -310,6 +434,10 @@ public partial class McpServersSectionView : UserControl
         if (answer != MessageBoxResult.Yes)
             return;
 
+        testingServerIds.Remove(srv.Id);
+        lastTestResults.Remove(srv.Id);
+        messagesExpandedByServerId.Remove(srv.Id);
+        previousRunStates.Remove(srv.Id);
         await host.DeleteMcpServerAsync(srv.Id);
         Refresh();
     }

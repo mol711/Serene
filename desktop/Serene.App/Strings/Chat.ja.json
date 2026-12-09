@@ -9,6 +9,8 @@
   "inputPlaceholder": "メッセージを入力（Enter で送信 / Shift+Enter で改行）",
   "emptyHistoryMessage": "メッセージを入力して会話を始めましょう。",
   "thinkingMessage": "考え中…",
+  "queuedMessageBadge": "送信待ち",
+  "queueFullNotice": "返事が来るまでお待ちください",
   "statusStarting": "AI を起動中…",
   "statusReady": "AI と接続中",
   "statusReconnecting": "AI が停止しています。再起動中…",

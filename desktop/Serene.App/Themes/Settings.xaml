@@ -139,6 +139,10 @@
     <Thickness x:Key="SettingsMcpDialogPadding">20,18</Thickness>
     <Thickness x:Key="SettingsMcpInlineButtonMargin">6,0,0,0</Thickness>
     <Thickness x:Key="SettingsMcpEnvRowMargin">0,0,0,8</Thickness>
+    <Thickness x:Key="SettingsMcpExpanderMargin">0,8,0,0</Thickness>
+    <Thickness x:Key="SettingsMcpLogBorderPadding">8,6</Thickness>
+    <Thickness x:Key="SettingsMcpLogBorderMargin">0,6,0,0</Thickness>
+    <sys:Double x:Key="SettingsMcpLogMaxHeight">140</sys:Double>
     <sys:Double x:Key="SettingsMcpDialogWidth">540</sys:Double>
     <sys:Double x:Key="SettingsMcpDialogHeight">580</sys:Double>
     <sys:Double x:Key="SettingsMcpDialogMinWidth">460</sys:Double>
@@ -309,6 +313,14 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
+    <Style x:Key="SettingsFormSuccessTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsStatusOkTextBrush}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsFormHintMargin}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
     <Style x:Key="SettingsFormBadgeBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource SettingsBadgeBackgroundBrush}" />
         <Setter Property="CornerRadius" Value="{StaticResource SettingsBadgeCornerRadius}" />
@@ -446,6 +458,36 @@
         <Setter Property="CornerRadius" Value="{StaticResource SettingsCardCornerRadius}" />
         <Setter Property="Padding" Value="{StaticResource SettingsMcpCardPadding}" />
         <Setter Property="Margin" Value="{StaticResource SettingsMcpCardMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsMcpExpanderStyle" TargetType="Expander">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsLabelTextBrush}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsMcpExpanderMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsMcpLogBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SettingsInputBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource SettingsInputCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource SettingsMcpLogBorderPadding}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsMcpLogBorderMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsMcpLogTextBoxStyle" TargetType="TextBox">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsValueTextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="IsReadOnly" Value="True" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="MaxHeight" Value="{StaticResource SettingsMcpLogMaxHeight}" />
     </Style>
 
 </ResourceDictionary>

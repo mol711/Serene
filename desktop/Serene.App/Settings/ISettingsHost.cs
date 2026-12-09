@@ -69,6 +69,7 @@ internal interface ISettingsHost
     Task<McpServerSaveResult> SaveMcpServerAsync(McpServerSaveRequest request, CancellationToken cancellationToken = default);
     Task SetMcpServerEnabledAsync(string serverId, bool enabled, CancellationToken cancellationToken = default);
     Task RestartMcpServerAsync(string serverId, CancellationToken cancellationToken = default);
+    Task<McpServerTestResult> TestMcpServerAsync(string serverId, CancellationToken cancellationToken = default);
     Task DeleteMcpServerAsync(string serverId);
     void SetMcpToolPolicy(string qualifiedToolName, McpToolPolicy policy);
 }

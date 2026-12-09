@@ -109,9 +109,15 @@ public sealed class LlmDialogueResponder : IDialogueResponder
 
             toolCallCount++;
             RequestedToolCall call = parsed.ToolCall;
+            string? resolvedName = ResolveToolName(call.Name, toolsByName.Keys);
+            if (resolvedName is not null && !string.Equals(resolvedName, call.Name, StringComparison.Ordinal))
+            {
+                log($"Tool name '{call.Name}' resolved to '{resolvedName}'.");
+                call = call with { Name = resolvedName };
+            }
             ToolResultPayload toolResult;
 
-            if (!toolsByName.ContainsKey(call.Name))
+            if (resolvedName is null)
             {
                 log($"Tool '{call.Name}' is not in the available tool list; skipping tool.call.");
                 toolResult = new ToolResultPayload
@@ -304,6 +310,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             if (allowToolCall)
             {
                 sb.AppendLine("- ツールを使う必要があるときだけ、任意フィールド toolCall（name と argumentsJson（JSON文字列））を付けてください。不要なら toolCall は付けず、通常どおり reply・emotion・intent を返してください。");
+                sb.AppendLine("- toolCall の name には、上の一覧の名前を「/」も含めて一字一句そのまま書いてください（例: \"" + usableTools[0].Name.Trim() + "\"）。「.」などに置き換えないでください。");
                 sb.AppendLine("- toolCall を付けるときの reply は「確認するね」のような短い文で構いません（画面には表示されません）。");
             }
             else
@@ -313,6 +320,30 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    // Resolves the tool name the model wrote to a name in the available list. Models sometimes write
+    // "server.tool", "server:tool", "server__tool" or only "tool" instead of "server/tool".
+    // Returns null when nothing matches or the match is ambiguous.
+    public static string? ResolveToolName(string? requested, IEnumerable<string> availableNames)
+    {
+        string name = (requested ?? string.Empty).Trim();
+        if (name.Length == 0) return null;
+        List<string> names = availableNames.ToList();
+        if (names.Contains(name, StringComparer.Ordinal)) return name;
+
+        foreach (string separator in new[] { ".", ":", "__" })
+        {
+            int at = name.IndexOf(separator, StringComparison.Ordinal);
+            if (at <= 0) continue;
+            string candidate = name[..at] + "/" + name[(at + separator.Length)..];
+            if (names.Contains(candidate, StringComparer.Ordinal)) return candidate;
+        }
+
+        List<string> byToolPart = names
+            .Where(n => n.IndexOf('/') is int slash && slash >= 0 && string.Equals(n[(slash + 1)..], name, StringComparison.Ordinal))
+            .ToList();
+        return byToolPart.Count == 1 ? byToolPart[0] : null;
     }
 
     public static string FormatToolResultMessage(string toolName, ToolResultPayload result)

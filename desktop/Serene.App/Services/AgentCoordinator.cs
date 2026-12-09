@@ -251,6 +251,18 @@ internal sealed class AgentCoordinator : IDisposable
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
+    public bool HasPendingPersonaSwitch
+    {
+        get
+        {
+            lock (personaGate)
+            {
+                return activeSwitchTask is not null ||
+                    (!string.IsNullOrEmpty(pendingTargetPersonaId) &&
+                     !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal));
+            }
+        }
+    }
     public string CurrentPersonaId
     {
         get
