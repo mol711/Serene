@@ -267,6 +267,7 @@ static class DistributionTests
             "Serene.Agent.Core.dll",
             "Newtonsoft.Json.dll",
             "Strings/Chat.ja.json",
+            "Strings/Settings.ja.json",
             "Assets/Personas/mogana/persona.json",
             "Assets/Personas/shino/persona.json",
             "renderer/Serene.exe",

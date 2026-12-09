@@ -144,7 +144,18 @@ internal sealed class AgentRuntime : IAsyncDisposable
     public static string ResolveDefaultAgentExecutable(string? baseDirectory = null) =>
         AgentExecutableResolver.ResolveOrDefault(configuredPath: null, baseDirectory: baseDirectory);
 
-    public void Start()
+    public void Start() => StartCore(AgentSessionStatus.Starting);
+
+    // Manual restart after the 5-crashes-in-2-minutes stop or from the Settings window (message-contract 8).
+    public void Restart()
+    {
+        restartPolicy.Reset();
+        SetStatus(AgentSessionStatus.Reconnecting);
+        StopCurrentRun(TimeSpan.FromSeconds(2));
+        StartCore(AgentSessionStatus.Reconnecting);
+    }
+
+    private void StartCore(AgentSessionStatus initialStatus)
     {
         lock (lifecycleGate)
         {
@@ -153,18 +164,10 @@ internal sealed class AgentRuntime : IAsyncDisposable
             versionMismatched = false;
             runCts?.Dispose();
             runCts = new CancellationTokenSource();
-            SetStatus(AgentSessionStatus.Starting);
+            SetStatus(initialStatus);
             CancellationToken token = runCts.Token;
             supervisorTask = Task.Run(() => SuperviseAsync(token), token);
         }
-    }
-
-    // Manual restart after the 5-crashes-in-2-minutes stop (message-contract 8).
-    public void Restart()
-    {
-        restartPolicy.Reset();
-        StopCurrentRun(TimeSpan.FromSeconds(2));
-        Start();
     }
 
     public Task<DialogueReplyPayload> SendUserMessageAsync(string text, string? conversationId = null,

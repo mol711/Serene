@@ -20,6 +20,7 @@ internal sealed record ChatStrings
     public string SendButton { get; init; } = "送信";
     public string RetryButton { get; init; } = "再試行";
     public string RestartAgentButton { get; init; } = "AI を再起動";
+    public string OpenSettingsButton { get; init; } = "設定を開く";
     public string DeveloperSectionTitle { get; init; } = "開発用";
     public string InputPlaceholder { get; init; } = "メッセージを入力（Enter で送信 / Shift+Enter で改行）";
     public string EmptyHistoryMessage { get; init; } = "メッセージを入力して会話を始めましょう。";
@@ -107,6 +108,7 @@ internal sealed record ChatStrings
                 SendButton = ReadString(obj, "sendButton", Default.SendButton),
                 RetryButton = ReadString(obj, "retryButton", Default.RetryButton),
                 RestartAgentButton = ReadString(obj, "restartAgentButton", Default.RestartAgentButton),
+                OpenSettingsButton = ReadString(obj, "openSettingsButton", Default.OpenSettingsButton),
                 DeveloperSectionTitle = ReadString(obj, "developerSectionTitle", Default.DeveloperSectionTitle),
                 InputPlaceholder = ReadString(obj, "inputPlaceholder", Default.InputPlaceholder),
                 EmptyHistoryMessage = ReadString(obj, "emptyHistoryMessage", Default.EmptyHistoryMessage),

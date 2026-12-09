@@ -1,0 +1,74 @@
+<Window x:Class="Serene.Desktop.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="{StaticResource SettingsWindowWidth}"
+        Height="{StaticResource SettingsWindowHeight}"
+        MinWidth="{StaticResource SettingsWindowMinWidth}"
+        MinHeight="{StaticResource SettingsWindowMinHeight}"
+        FontFamily="{StaticResource SettingsFontFamily}"
+        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="{StaticResource SettingsSidebarWidth}" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left sidebar: frameless icon + label items with subtle background on hover/selection -->
+        <Border Grid.Column="0"
+                Background="{StaticResource SettingsSidebarBackgroundBrush}"
+                BorderBrush="{StaticResource SettingsSidebarDividerBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="{StaticResource SettingsSidebarPadding}">
+            <ListBox x:Name="NavigationList"
+                     Style="{StaticResource SettingsSidebarListBoxStyle}"
+                     ItemContainerStyle="{StaticResource SettingsSidebarItemStyle}"
+                     SelectionMode="Single"
+                     SelectionChanged="NavigationList_SelectionChanged"
+                     PreviewKeyDown="NavigationList_PreviewKeyDown">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="{StaticResource SettingsSidebarIconSize}"
+                                     Height="{StaticResource SettingsSidebarIconSize}"
+                                     Margin="{StaticResource SettingsSidebarIconMargin}"
+                                     VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="{Binding Icon}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Stroke" Value="{StaticResource SettingsSidebarItemIconBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                        <Setter Property="Stroke" Value="{StaticResource SettingsSidebarItemSelectedIconBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="{Binding Label}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <!-- Right content area -->
+        <ScrollViewer Grid.Column="1"
+                      Background="{StaticResource SettingsContentBackgroundBrush}"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <ContentControl x:Name="SectionContentHost"
+                            Margin="{StaticResource SettingsContentPadding}"
+                            Focusable="False" />
+        </ScrollViewer>
+    </Grid>
+</Window>

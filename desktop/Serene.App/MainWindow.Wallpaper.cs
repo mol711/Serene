@@ -1,15 +1,12 @@
 #nullable enable
-using System.Windows;
 
 namespace Serene.Desktop;
 
 public partial class MainWindow
 {
-    private async void ApplyWallpaper_Click(object sender, RoutedEventArgs e) =>
-        await UpdateWallpaperAsync(locked: false, requested: true);
+    Task ISettingsHost.ApplyWallpaperAsync() => UpdateWallpaperAsync(locked: false, requested: true);
 
-    private async void CloseWallpaper_Click(object sender, RoutedEventArgs e) =>
-        await UpdateWallpaperAsync(locked: sessionLocked, requested: false);
+    Task ISettingsHost.CloseWallpaperAsync() => UpdateWallpaperAsync(locked: sessionLocked, requested: false);
 
     private async Task UpdateWallpaperAsync(bool locked, bool? requested = null)
     {
@@ -34,7 +31,7 @@ public partial class MainWindow
         finally
         {
             wallpaperCommandGate.Release();
-            UpdateRendererStartButton();
+            NotifyDeveloperStateChanged();
             TryResumeRenderer();
         }
     }
@@ -43,22 +40,24 @@ public partial class MainWindow
     {
         if (apply && renderer.IsRunning)
         {
-            WallpaperStatus.Text = "先に通常ウィンドウの3Dを終了してください";
+            wallpaperStatusText = settingsStrings.DevWallpaperStopRendererFirst;
+            NotifyDeveloperStateChanged();
             return false;
         }
-        ApplyWallpaperButton.IsEnabled = false;
-        CloseWallpaperButton.IsEnabled = false;
-        WallpaperStatus.Text = "Livelyに指示を送っています…";
+        isWallpaperBusy = true;
+        wallpaperStatusText = settingsStrings.DevWallpaperSending;
+        NotifyDeveloperStateChanged();
         try
         {
             var result = await wallpaper.ExecuteAsync(apply);
-            WallpaperStatus.Text = result.Message;
+            wallpaperStatusText = result.Message;
+            NotifyDeveloperStateChanged();
             return result.Success;
         }
         finally
         {
-            ApplyWallpaperButton.IsEnabled = true;
-            CloseWallpaperButton.IsEnabled = true;
+            isWallpaperBusy = false;
+            NotifyDeveloperStateChanged();
         }
     }
 }

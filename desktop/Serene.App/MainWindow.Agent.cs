@@ -2,6 +2,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -48,6 +49,7 @@ public partial class MainWindow
         agentRuntime.StatusChanged += status => Dispatcher.InvokeAsync(() => ShowAgentStatus(status));
         agentCoordinator.ActionResultSent += result => Dispatcher.InvokeAsync(() => ShowActionResult(result));
         agentCoordinator.PersonaChanged += personaId => Dispatcher.InvokeAsync(() => HandlePersonaChanged(personaId));
+        agentCoordinator.ModelGenerateCompleted += error => Dispatcher.InvokeAsync(() => HandleModelGenerateCompleted(error));
         ShowAgentStatus(AgentSessionStatus.Starting);
         agentRuntime.Start();
     }
@@ -56,8 +58,8 @@ public partial class MainWindow
     {
         SendDialogueButton.Content = chatStrings.SendButton;
         RetryDialogueButton.Content = chatStrings.RetryButton;
-        RestartAgentButton.Content = chatStrings.RestartAgentButton;
-        DeveloperExpander.Header = chatStrings.DeveloperSectionTitle;
+        OpenSettingsButton.ToolTip = chatStrings.OpenSettingsButton;
+        AutomationProperties.SetName(OpenSettingsButton, chatStrings.OpenSettingsButton);
         DialogueInput.Tag = chatStrings.InputPlaceholder;
         EmptyHistoryText.Text = chatStrings.EmptyHistoryMessage;
         ThinkingSenderText.Text = assistantDisplayName;
@@ -109,17 +111,24 @@ public partial class MainWindow
 
         if (announceSwitch && currentAgentStatus == AgentSessionStatus.Ready)
             AgentStatus.Text = chatStrings.FormatPersonaSwitched(assistantDisplayName);
+
+        NotifyStatusChanged();
+    }
+
+    private void HandleModelGenerateCompleted(ModelError? error)
+    {
+        lastGenerationFailed = error is not null;
+        NotifyStatusChanged();
     }
 
     private void ShowAgentStatus(AgentSessionStatus status)
     {
+        AgentSessionStatus previous = currentAgentStatus;
         currentAgentStatus = status;
         AgentStatus.Text = chatStrings.FormatAgentStatus(status);
 
-        bool showRestart = status is AgentSessionStatus.Failed or AgentSessionStatus.VersionMismatch;
-        RestartAgentButton.Visibility = showRestart ? Visibility.Visible : Visibility.Collapsed;
-
-        if (showRestart)
+        bool showLogPath = status is AgentSessionStatus.Failed or AgentSessionStatus.VersionMismatch;
+        if (showLogPath)
         {
             AgentLogPathText.Text = chatStrings.FormatLogLocation(sessionLog.LogPath);
             AgentLogPathText.Visibility = Visibility.Visible;
@@ -140,20 +149,41 @@ public partial class MainWindow
         if (TryFindResource(dotBrushKey) is Brush dotBrush)
             AgentStatusDot.Fill = dotBrush;
 
+        if (status != previous)
+        {
+            if (status == AgentSessionStatus.Reconnecting && !isAgentRestarting)
+                RecordStatusError(settingsStrings.ErrorAgentDisconnected);
+            else if (status == AgentSessionStatus.Failed)
+                RecordStatusError(settingsStrings.ErrorAgentFailed);
+            else if (status == AgentSessionStatus.VersionMismatch)
+                RecordStatusError(settingsStrings.ErrorAgentVersionMismatch);
+        }
+
         UpdateInputActionStates();
+        NotifyStatusChanged();
     }
 
     private void ShowActionResult(ActionResultPayload result)
     {
-        string reason = string.IsNullOrEmpty(result.Reason) ? string.Empty : $" / {result.Reason}";
-        string seat = string.IsNullOrEmpty(result.FurnitureId) ? string.Empty : $" ({result.FurnitureId})";
-        AgentActionText.Text = $"Intent結果: {result.Status}{reason}{seat}";
+        agentActionStatusText = settingsStrings.FormatIntentResult(result.Status, result.Reason, result.FurnitureId);
+        NotifyDeveloperStateChanged();
     }
 
-    private void RestartAgent_Click(object sender, RoutedEventArgs e)
+    async Task ISettingsHost.RestartAgentAsync()
     {
+        if (isAgentRestarting) return;
+        isAgentRestarting = true;
         HideErrorBanner();
-        agentRuntime.Restart();
+        NotifyStatusChanged();
+        try
+        {
+            await Task.Run(() => agentRuntime.Restart());
+        }
+        finally
+        {
+            isAgentRestarting = false;
+            NotifyStatusChanged();
+        }
     }
 
     private void DialogueInput_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -203,7 +233,8 @@ public partial class MainWindow
         UpdateEmptyHistoryVisibility();
         ScrollChatToBottom();
 
-        AgentActionText.Text = string.Empty;
+        agentActionStatusText = string.Empty;
+        NotifyDeveloperStateChanged();
         string sentPersonaId = activePersonaId;
         string sentAssistantName = assistantDisplayName;
         bool appendedReplyForPreviousPersona = false;
@@ -311,6 +342,7 @@ public partial class MainWindow
         errorBannerAllowsRetry = presentation.CanRetry;
         RetryDialogueButton.Visibility = presentation.CanRetry ? Visibility.Visible : Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Visible;
+        RecordStatusError(presentation.Message);
         UpdateInputActionStates();
     }
 

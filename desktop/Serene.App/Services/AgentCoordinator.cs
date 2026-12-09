@@ -134,6 +134,7 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<ActionResultPayload>? ActionResultSent;
     public event Action<string>? VersionMismatchDetected;
     public event Action<string>? PersonaChanged;
+    public event Action<ModelError?>? ModelGenerateCompleted;
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public string CurrentPersonaId
@@ -527,7 +528,15 @@ internal sealed class AgentCoordinator : IDisposable
                 .ConfigureAwait(false);
 
             if (result.Error is not null)
+            {
                 log($"model.generate {message.Id} error: code={result.Error.Code} providerCode={result.Error.ProviderCode ?? "-"}");
+                if (!string.Equals(result.Error.Code, ModelErrorCodes.Cancelled, StringComparison.Ordinal))
+                    ModelGenerateCompleted?.Invoke(result.Error);
+            }
+            else
+            {
+                ModelGenerateCompleted?.Invoke(null);
+            }
 
             await channel.RespondAsync(message, MessageTypes.ModelGenerateResult, result, CancellationToken.None).ConfigureAwait(false);
         }
@@ -538,6 +547,13 @@ internal sealed class AgentCoordinator : IDisposable
         catch (Exception ex)
         {
             log($"Unexpected model.generate failure for {message.Id}: {ex.GetType().Name}");
+            var unexpectedError = new ModelError
+            {
+                Code = ModelErrorCodes.ProviderError,
+                ProviderCode = "internal_error",
+                Message = "Model provider encountered an unexpected error."
+            };
+            ModelGenerateCompleted?.Invoke(unexpectedError);
             try
             {
                 await channel.RespondAsync(
@@ -545,12 +561,7 @@ internal sealed class AgentCoordinator : IDisposable
                     MessageTypes.ModelGenerateResult,
                     new ModelGenerateResultPayload
                     {
-                        Error = new ModelError
-                        {
-                            Code = ModelErrorCodes.ProviderError,
-                            ProviderCode = "internal_error",
-                            Message = "Model provider encountered an unexpected error."
-                        }
+                        Error = unexpectedError
                     },
                     CancellationToken.None).ConfigureAwait(false);
             }

@@ -32,6 +32,8 @@
     <Compile Include="../../desktop/Serene.App/Services/AgentPipeServer.cs" Link="AgentPipeServer.cs" />
     <Compile Include="../../desktop/Serene.App/Services/GeminiModelProvider.cs" Link="GeminiModelProvider.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatStrings.cs" Link="ChatStrings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SettingsStrings.cs" Link="SettingsStrings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SettingsStatusFormatter.cs" Link="SettingsStatusFormatter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatHistoryLoader.cs" Link="ChatHistoryLoader.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatPersonaViewState.cs" Link="ChatPersonaViewState.cs" />
     <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
@@ -42,6 +44,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../desktop/Serene.App/Strings/Settings.ja.json" Link="Strings/Settings.ja.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../desktop/Serene.App/Assets/Personas/**" Link="Assets/Personas/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../tools/Publish-SereneFilter.ps1" Link="tools/Publish-SereneFilter.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
