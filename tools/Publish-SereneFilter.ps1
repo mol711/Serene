@@ -32,6 +32,8 @@ function Test-SereneExcludedFileName {
         'conversations.json',
         'conversations.json.bak',
         'secrets.json',
+        'secrets.dat',
+        'secrets.dat.bak',
         'appsettings.development.json',
         'PrivateAssets.meta',
         'IKUSIA.meta'

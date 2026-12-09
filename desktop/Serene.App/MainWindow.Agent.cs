@@ -240,8 +240,11 @@ public partial class MainWindow
         bool appendedReplyForPreviousPersona = false;
         try
         {
+            TimeSpan? dialogueTimeout = aiSettings is not null && aiSettings.TimeoutSeconds > 45
+                ? TimeSpan.FromSeconds(aiSettings.TimeoutSeconds + 15)
+                : null;
             (DialogueReplyPayload reply, string replyPersonaId) =
-                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: lifetime.Token);
+                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: lifetime.Token, timeout: dialogueTimeout);
 
             if (string.Equals(replyPersonaId, sentPersonaId, StringComparison.Ordinal))
             {

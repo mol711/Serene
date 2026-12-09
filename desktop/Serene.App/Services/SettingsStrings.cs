@@ -43,6 +43,7 @@ internal sealed record SettingsStrings
     public string StatusUnityStopped { get; init; } = "停止";
 
     public string StatusAiProviderGemini { get; init; } = "Gemini";
+    public string StatusAiProviderOpenAiCompatible { get; init; } = "OpenAI 互換";
     public string StatusAiConnectionTemplate { get; init; } = "{provider} / {model}";
     public string StatusAiConnectionErrorTemplate { get; init; } = "{provider} / {model}（最後の生成に失敗）";
 
@@ -68,6 +69,54 @@ internal sealed record SettingsStrings
     public string ErrorRendererStartFailed { get; init; } = "3D 表示を起動できませんでした。";
     public string ErrorRendererExitedTemplate { get; init; } = "3D 表示が異常終了しました（終了コード {exitCode}）。";
     public string ErrorOpenFolderFailed { get; init; } = "フォルダーを開けませんでした。";
+    public string ErrorSecretsDecryptionFailed { get; init; } = "保存したキーを読めませんでした。入れ直してください";
+
+    public string AiSectionTitle { get; init; } = "AI の接続";
+    public string AiProviderLabel { get; init; } = "接続先の種類";
+    public string AiProviderOptionGemini { get; init; } = "Gemini";
+    public string AiProviderOptionOpenAiCompatible { get; init; } = "OpenAI 互換（クラウド / Ollama など）";
+    public string AiEndpointLabel { get; init; } = "エンドポイント";
+    public string AiEndpointHintGemini { get; init; } = "空欄のままにすると既定の Gemini API を使います。https:// のほか、localhost・Tailscale（100.64.0.0/10・*.ts.net）だけ http:// を使えます。";
+    public string AiEndpointHintOpenAi { get; init; } = "例: http://<MagicDNS の名前>.ts.net:11434/v1。https:// のほか、localhost・Tailscale（100.64.0.0/10・*.ts.net）だけ http:// を使えます。";
+    public string AiModelLabel { get; init; } = "モデル名";
+    public string AiModelHintGemini { get; init; } = "空欄のままにすると既定のモデルを使います。";
+    public string AiModelHintOpenAi { get; init; } = "接続先で使うモデル名を入れてください（空欄なら既定値を使います）。";
+    public string AiApiKeyLabel { get; init; } = "API キー";
+    public string AiApiKeyStatusStored { get; init; } = "保存済み・暗号化";
+    public string AiApiKeyStatusEnvironment { get; init; } = "環境変数から";
+    public string AiApiKeyStatusNotSet { get; init; } = "未設定";
+    public string AiApiKeyStatusOptional { get; init; } = "未設定（OpenAI 互換では空でよい）";
+    public string AiApiKeyStatusPendingNew { get; init; } = "新しいキーを入力中（保存で暗号化されます）";
+    public string AiApiKeyStatusPendingClear { get; init; } = "保存すると保存済みのキーを削除します";
+    public string AiApiKeyStatusDecryptionFailed { get; init; } = "保存したキーを読めませんでした。入れ直してください";
+    public string AiApiKeyClearButton { get; init; } = "保存済みキーを削除";
+    public string AiTimeoutLabel { get; init; } = "待ち時間の上限";
+    public string AiTimeoutUnit { get; init; } = "秒";
+    public string AiTestButton { get; init; } = "接続テスト";
+    public string AiTestingButton { get; init; } = "テスト中…";
+    public string AiSaveButton { get; init; } = "保存";
+    public string AiRevertButton { get; init; } = "元に戻す";
+    public string AiSavedMessage { get; init; } = "保存しました。次の会話から新しい設定を使います。";
+    public string AiRevertedMessage { get; init; } = "保存前の値に戻しました。";
+    public string AiSaveFailedMessage { get; init; } = "設定を保存できませんでした。";
+    public string AiErrorEndpointInvalidUrl { get; init; } = "有効な URL（https:// または http://）を入力してください。";
+    public string AiErrorEndpointCredentialsNotAllowed { get; init; } = "URL にユーザー名やパスワードを含めることはできません。";
+    public string AiErrorEndpointUnsupportedScheme { get; init; } = "URL は https:// または許可された http:// だけ指定できます。";
+    public string AiErrorEndpointInsecureHttp { get; init; } = "http:// は localhost・127.0.0.0/8・::1・Tailscale（100.64.0.0/10・*.ts.net）だけ使えます。それ以外は https:// にしてください。";
+    public string AiErrorTimeoutInvalid { get; init; } = "1〜600 の整数（秒）を入力してください。";
+    public string AiTimeoutRestartRequiredNotice { get; init; } = "AI 処理を再起動すると反映されます";
+    public string AiTestSuccessFormatOkTemplate { get; init; } = "応答 {elapsedMs} ms・返事の形 OK";
+    public string AiTestSuccessFormatBrokenTemplate { get; init; } = "応答 {elapsedMs} ms・返事の形が崩れています";
+    public string AiTestFailedAuth { get; init; } = "認証に失敗しました（auth_failed）。API キーを確認してもう一度試してください。";
+    public string AiTestFailedQuota { get; init; } = "利用枠の上限に達しました（quota_exceeded）。利用状況を確認して時間をおいて試してください。";
+    public string AiTestFailedRateLimit { get; init; } = "短時間に呼びすぎました（rate_limited）。少し待ってからもう一度試してください。";
+    public string AiTestFailedSafety { get; init; } = "安全フィルターで止められました（blocked_by_safety）。設定を確認してもう一度試してください。";
+    public string AiTestFailedTimeout { get; init; } = "時間内に応答がありませんでした（timeout）。待ち時間の上限を伸ばすか接続先を確認してください。";
+    public string AiTestFailedNetwork { get; init; } = "接続先に届きませんでした（network）。エンドポイント URL や Tailscale・ネットワーク接続を確認してください。";
+    public string AiTestFailedModelNotFound { get; init; } = "指定したモデルが見つかりません（provider_error / model_not_found）。モデル名を確認してください。";
+    public string AiTestFailedInvalidEndpoint { get; init; } = "エンドポイント URL が許可されていません（provider_error）。URL を確認してください。";
+    public string AiTestFailedProvider { get; init; } = "接続先側でエラーが起きました（provider_error）。エンドポイントやモデル名を確認してもう一度試してください。";
+    public string AiTestFailedCancelled { get; init; } = "接続テストを中断しました（cancelled）。";
 
     public string DevSectionTitle { get; init; } = "開発者向け";
     public string DevRendererGroupTitle { get; init; } = "3D 表示";
@@ -185,6 +234,7 @@ internal sealed record SettingsStrings
                 StatusUnityStopped = ReadString(obj, "statusUnityStopped", Default.StatusUnityStopped),
 
                 StatusAiProviderGemini = ReadString(obj, "statusAiProviderGemini", Default.StatusAiProviderGemini),
+                StatusAiProviderOpenAiCompatible = ReadString(obj, "statusAiProviderOpenAiCompatible", Default.StatusAiProviderOpenAiCompatible),
                 StatusAiConnectionTemplate = ReadString(obj, "statusAiConnectionTemplate", Default.StatusAiConnectionTemplate),
                 StatusAiConnectionErrorTemplate = ReadString(obj, "statusAiConnectionErrorTemplate", Default.StatusAiConnectionErrorTemplate),
 
@@ -210,6 +260,54 @@ internal sealed record SettingsStrings
                 ErrorRendererStartFailed = ReadString(obj, "errorRendererStartFailed", Default.ErrorRendererStartFailed),
                 ErrorRendererExitedTemplate = ReadString(obj, "errorRendererExitedTemplate", Default.ErrorRendererExitedTemplate),
                 ErrorOpenFolderFailed = ReadString(obj, "errorOpenFolderFailed", Default.ErrorOpenFolderFailed),
+                ErrorSecretsDecryptionFailed = ReadString(obj, "errorSecretsDecryptionFailed", Default.ErrorSecretsDecryptionFailed),
+
+                AiSectionTitle = ReadString(obj, "aiSectionTitle", Default.AiSectionTitle),
+                AiProviderLabel = ReadString(obj, "aiProviderLabel", Default.AiProviderLabel),
+                AiProviderOptionGemini = ReadString(obj, "aiProviderOptionGemini", Default.AiProviderOptionGemini),
+                AiProviderOptionOpenAiCompatible = ReadString(obj, "aiProviderOptionOpenAiCompatible", Default.AiProviderOptionOpenAiCompatible),
+                AiEndpointLabel = ReadString(obj, "aiEndpointLabel", Default.AiEndpointLabel),
+                AiEndpointHintGemini = ReadString(obj, "aiEndpointHintGemini", Default.AiEndpointHintGemini),
+                AiEndpointHintOpenAi = ReadString(obj, "aiEndpointHintOpenAi", Default.AiEndpointHintOpenAi),
+                AiModelLabel = ReadString(obj, "aiModelLabel", Default.AiModelLabel),
+                AiModelHintGemini = ReadString(obj, "aiModelHintGemini", Default.AiModelHintGemini),
+                AiModelHintOpenAi = ReadString(obj, "aiModelHintOpenAi", Default.AiModelHintOpenAi),
+                AiApiKeyLabel = ReadString(obj, "aiApiKeyLabel", Default.AiApiKeyLabel),
+                AiApiKeyStatusStored = ReadString(obj, "aiApiKeyStatusStored", Default.AiApiKeyStatusStored),
+                AiApiKeyStatusEnvironment = ReadString(obj, "aiApiKeyStatusEnvironment", Default.AiApiKeyStatusEnvironment),
+                AiApiKeyStatusNotSet = ReadString(obj, "aiApiKeyStatusNotSet", Default.AiApiKeyStatusNotSet),
+                AiApiKeyStatusOptional = ReadString(obj, "aiApiKeyStatusOptional", Default.AiApiKeyStatusOptional),
+                AiApiKeyStatusPendingNew = ReadString(obj, "aiApiKeyStatusPendingNew", Default.AiApiKeyStatusPendingNew),
+                AiApiKeyStatusPendingClear = ReadString(obj, "aiApiKeyStatusPendingClear", Default.AiApiKeyStatusPendingClear),
+                AiApiKeyStatusDecryptionFailed = ReadString(obj, "aiApiKeyStatusDecryptionFailed", Default.AiApiKeyStatusDecryptionFailed),
+                AiApiKeyClearButton = ReadString(obj, "aiApiKeyClearButton", Default.AiApiKeyClearButton),
+                AiTimeoutLabel = ReadString(obj, "aiTimeoutLabel", Default.AiTimeoutLabel),
+                AiTimeoutUnit = ReadString(obj, "aiTimeoutUnit", Default.AiTimeoutUnit),
+                AiTestButton = ReadString(obj, "aiTestButton", Default.AiTestButton),
+                AiTestingButton = ReadString(obj, "aiTestingButton", Default.AiTestingButton),
+                AiSaveButton = ReadString(obj, "aiSaveButton", Default.AiSaveButton),
+                AiRevertButton = ReadString(obj, "aiRevertButton", Default.AiRevertButton),
+                AiSavedMessage = ReadString(obj, "aiSavedMessage", Default.AiSavedMessage),
+                AiRevertedMessage = ReadString(obj, "aiRevertedMessage", Default.AiRevertedMessage),
+                AiSaveFailedMessage = ReadString(obj, "aiSaveFailedMessage", Default.AiSaveFailedMessage),
+                AiErrorEndpointInvalidUrl = ReadString(obj, "aiErrorEndpointInvalidUrl", Default.AiErrorEndpointInvalidUrl),
+                AiErrorEndpointCredentialsNotAllowed = ReadString(obj, "aiErrorEndpointCredentialsNotAllowed", Default.AiErrorEndpointCredentialsNotAllowed),
+                AiErrorEndpointUnsupportedScheme = ReadString(obj, "aiErrorEndpointUnsupportedScheme", Default.AiErrorEndpointUnsupportedScheme),
+                AiErrorEndpointInsecureHttp = ReadString(obj, "aiErrorEndpointInsecureHttp", Default.AiErrorEndpointInsecureHttp),
+                AiErrorTimeoutInvalid = ReadString(obj, "aiErrorTimeoutInvalid", Default.AiErrorTimeoutInvalid),
+                AiTimeoutRestartRequiredNotice = ReadString(obj, "aiTimeoutRestartRequiredNotice", Default.AiTimeoutRestartRequiredNotice),
+                AiTestSuccessFormatOkTemplate = ReadString(obj, "aiTestSuccessFormatOkTemplate", Default.AiTestSuccessFormatOkTemplate),
+                AiTestSuccessFormatBrokenTemplate = ReadString(obj, "aiTestSuccessFormatBrokenTemplate", Default.AiTestSuccessFormatBrokenTemplate),
+                AiTestFailedAuth = ReadString(obj, "aiTestFailedAuth", Default.AiTestFailedAuth),
+                AiTestFailedQuota = ReadString(obj, "aiTestFailedQuota", Default.AiTestFailedQuota),
+                AiTestFailedRateLimit = ReadString(obj, "aiTestFailedRateLimit", Default.AiTestFailedRateLimit),
+                AiTestFailedSafety = ReadString(obj, "aiTestFailedSafety", Default.AiTestFailedSafety),
+                AiTestFailedTimeout = ReadString(obj, "aiTestFailedTimeout", Default.AiTestFailedTimeout),
+                AiTestFailedNetwork = ReadString(obj, "aiTestFailedNetwork", Default.AiTestFailedNetwork),
+                AiTestFailedModelNotFound = ReadString(obj, "aiTestFailedModelNotFound", Default.AiTestFailedModelNotFound),
+                AiTestFailedInvalidEndpoint = ReadString(obj, "aiTestFailedInvalidEndpoint", Default.AiTestFailedInvalidEndpoint),
+                AiTestFailedProvider = ReadString(obj, "aiTestFailedProvider", Default.AiTestFailedProvider),
+                AiTestFailedCancelled = ReadString(obj, "aiTestFailedCancelled", Default.AiTestFailedCancelled),
 
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
                 DevRendererGroupTitle = ReadString(obj, "devRendererGroupTitle", Default.DevRendererGroupTitle),

@@ -17,7 +17,7 @@
   "statusStopped": "AI は停止中",
   "statusPersonaSwitched": "{name} に切り替えました",
   "logLocationTemplate": "ログの場所: {path}",
-  "errorAuthFailed": "API キーが設定されていないか無効です。環境変数 SERENE_GEMINI_API_KEY を確認してください。",
+  "errorAuthFailed": "API キーが設定されていないか無効です。設定の『AI の接続』で API キーを入れてください。",
   "errorQuotaExceeded": "利用枠の上限に達しました。しばらく時間をおいてから試してください。",
   "errorRateLimited": "短時間に送信しすぎました。少し待ってから再試行してください。",
   "errorBlockedBySafety": "安全フィルターで止められました。表現を変えてもう一度送ってみてください。",

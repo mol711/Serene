@@ -25,7 +25,7 @@ public partial class SettingsWindow : Window
         Title = s.WindowTitle;
 
         statusView = new StatusSectionView(host);
-        var aiConnectionView = new AiConnectionSectionView(s);
+        var aiConnectionView = new AiConnectionSectionView(host);
         var modelsPersonasView = new ModelsPersonasSectionView(s);
         var mcpServersView = new McpServersSectionView(s);
         developerView = new DeveloperSectionView(host);
