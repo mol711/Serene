@@ -31,6 +31,9 @@ public partial class MainWindow
     private string? pendingUiPersonaId;
     private AgentSessionStatus currentAgentStatus = AgentSessionStatus.Starting;
     private bool isWaitingForReply;
+    private bool isUsingTool;
+    private string? activeApprovalRequestId;
+    private CancellationTokenSource? activeDialogueCts;
     private bool errorBannerAllowsRetry;
     private string? lastFailedInputText;
 
@@ -50,6 +53,9 @@ public partial class MainWindow
         agentCoordinator.ActionResultSent += result => Dispatcher.InvokeAsync(() => ShowActionResult(result));
         agentCoordinator.PersonaChanged += personaId => Dispatcher.InvokeAsync(() => HandlePersonaChanged(personaId));
         agentCoordinator.ModelGenerateCompleted += error => Dispatcher.InvokeAsync(() => HandleModelGenerateCompleted(error));
+        agentCoordinator.ToolUsageChanged += usingTool => Dispatcher.InvokeAsync(() => ShowToolUsageStatus(usingTool));
+        mcpServerManager.ApprovalGate.ApprovalRequested += req => Dispatcher.InvokeAsync(() => ShowToolApprovalCard(req));
+        mcpServerManager.ApprovalGate.ApprovalClosed += requestId => Dispatcher.InvokeAsync(() => HideToolApprovalCard(requestId));
         ShowAgentStatus(AgentSessionStatus.Starting);
         agentRuntime.Start();
     }
@@ -64,6 +70,11 @@ public partial class MainWindow
         EmptyHistoryText.Text = chatStrings.EmptyHistoryMessage;
         ThinkingSenderText.Text = assistantDisplayName;
         ThinkingText.Text = chatStrings.ThinkingMessage;
+        ToolApprovalToolLabelText.Text = chatStrings.ToolApprovalToolLabel;
+        ToolApprovalArgsLabelText.Text = chatStrings.ToolApprovalArgumentsLabel;
+        ToolApprovalHintText.Text = chatStrings.ToolApprovalTimeoutHint;
+        DenyToolButton.Content = chatStrings.ToolApprovalDenyButton;
+        AllowOnceToolButton.Content = chatStrings.ToolApprovalAllowOnceButton;
     }
 
     private void HandlePersonaChanged(string personaId)
@@ -125,7 +136,9 @@ public partial class MainWindow
     {
         AgentSessionStatus previous = currentAgentStatus;
         currentAgentStatus = status;
-        AgentStatus.Text = chatStrings.FormatAgentStatus(status);
+        AgentStatus.Text = isUsingTool && status == AgentSessionStatus.Ready
+            ? chatStrings.StatusUsingTool
+            : chatStrings.FormatAgentStatus(status);
 
         bool showLogPath = status is AgentSessionStatus.Failed or AgentSessionStatus.VersionMismatch;
         if (showLogPath)
@@ -161,6 +174,57 @@ public partial class MainWindow
 
         UpdateInputActionStates();
         NotifyStatusChanged();
+    }
+
+    private void ShowToolUsageStatus(bool usingTool)
+    {
+        isUsingTool = usingTool;
+        if (currentAgentStatus == AgentSessionStatus.Ready)
+        {
+            AgentStatus.Text = usingTool
+                ? chatStrings.StatusUsingTool
+                : chatStrings.FormatAgentStatus(currentAgentStatus);
+        }
+        ThinkingText.Text = usingTool
+            ? chatStrings.StatusUsingTool
+            : chatStrings.ThinkingMessage;
+    }
+
+    private void ShowToolApprovalCard(McpToolApprovalRequest request)
+    {
+        activeApprovalRequestId = request.RequestId;
+        ToolApprovalTitleText.Text = chatStrings.FormatToolApprovalTitle(request.PersonaDisplayName);
+        ToolApprovalToolNameText.Text = request.ToolName;
+        ToolApprovalArgsText.Text = string.IsNullOrWhiteSpace(request.ArgumentsDisplay)
+            ? chatStrings.ToolApprovalArgumentsEmpty
+            : request.ArgumentsDisplay;
+        ToolApprovalCard.Visibility = Visibility.Visible;
+    }
+
+    private void HideToolApprovalCard(string requestId)
+    {
+        if (!string.Equals(activeApprovalRequestId, requestId, StringComparison.Ordinal))
+            return;
+
+        activeApprovalRequestId = null;
+        ToolApprovalCard.Visibility = Visibility.Collapsed;
+        ToolApprovalArgsText.Text = string.Empty;
+    }
+
+    private void AllowOnceTool_Click(object sender, RoutedEventArgs e)
+    {
+        string? requestId = activeApprovalRequestId;
+        if (string.IsNullOrEmpty(requestId)) return;
+        HideToolApprovalCard(requestId);
+        mcpServerManager.ApprovalGate.CompleteApproval(requestId, allowed: true);
+    }
+
+    private void DenyTool_Click(object sender, RoutedEventArgs e)
+    {
+        string? requestId = activeApprovalRequestId;
+        if (string.IsNullOrEmpty(requestId)) return;
+        HideToolApprovalCard(requestId);
+        mcpServerManager.ApprovalGate.CompleteApproval(requestId, allowed: false);
     }
 
     private void ShowActionResult(ActionResultPayload result)
@@ -238,13 +302,15 @@ public partial class MainWindow
         string sentPersonaId = activePersonaId;
         string sentAssistantName = assistantDisplayName;
         bool appendedReplyForPreviousPersona = false;
+        using var turnCts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        activeDialogueCts = turnCts;
         try
         {
             TimeSpan? dialogueTimeout = aiSettings is not null && aiSettings.TimeoutSeconds > 45
                 ? TimeSpan.FromSeconds(aiSettings.TimeoutSeconds + 15)
                 : null;
             (DialogueReplyPayload reply, string replyPersonaId) =
-                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: lifetime.Token, timeout: dialogueTimeout);
+                await agentRuntime.SendUserMessageWithPersonaAsync(text, cancellationToken: turnCts.Token, timeout: dialogueTimeout);
 
             if (string.Equals(replyPersonaId, sentPersonaId, StringComparison.Ordinal))
             {
@@ -305,6 +371,8 @@ public partial class MainWindow
         }
         finally
         {
+            if (ReferenceEquals(activeDialogueCts, turnCts))
+                activeDialogueCts = null;
             ThinkingBubble.Visibility = Visibility.Collapsed;
             isWaitingForReply = false;
             DialogueInput.IsReadOnly = false;

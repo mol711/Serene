@@ -13,6 +13,7 @@ public partial class SettingsWindow : Window
 
     private readonly ISettingsHost host;
     private readonly StatusSectionView statusView;
+    private readonly McpServersSectionView mcpServersView;
     private readonly DeveloperSectionView developerView;
     private readonly List<NavigationItem> navigationItems;
 
@@ -27,7 +28,7 @@ public partial class SettingsWindow : Window
         statusView = new StatusSectionView(host);
         var aiConnectionView = new AiConnectionSectionView(host);
         var modelsPersonasView = new ModelsPersonasSectionView(s);
-        var mcpServersView = new McpServersSectionView(s);
+        mcpServersView = new McpServersSectionView(host);
         developerView = new DeveloperSectionView(host);
 
         navigationItems = new List<NavigationItem>
@@ -44,6 +45,7 @@ public partial class SettingsWindow : Window
 
         host.StatusChanged += OnHostStatusChanged;
         host.DeveloperStateChanged += OnHostDeveloperStateChanged;
+        host.McpStateChanged += OnHostMcpStateChanged;
     }
 
     private Geometry? FindGeometry(string resourceKey) =>
@@ -54,6 +56,9 @@ public partial class SettingsWindow : Window
 
     private void OnHostDeveloperStateChanged() =>
         _ = Dispatcher.InvokeAsync(() => developerView.Refresh());
+
+    private void OnHostMcpStateChanged() =>
+        _ = Dispatcher.InvokeAsync(() => mcpServersView.Refresh());
 
     private void NavigationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -83,6 +88,7 @@ public partial class SettingsWindow : Window
     {
         host.StatusChanged -= OnHostStatusChanged;
         host.DeveloperStateChanged -= OnHostDeveloperStateChanged;
+        host.McpStateChanged -= OnHostMcpStateChanged;
         base.OnClosed(e);
     }
 }

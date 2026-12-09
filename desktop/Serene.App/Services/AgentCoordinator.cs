@@ -26,6 +26,10 @@ internal sealed class AgentCoordinator : IDisposable
 
     private sealed class PendingDialogue
     {
+        private readonly object toolGate = new();
+        private int activeToolCalls;
+        private TaskCompletionSource<bool> toolIdleTcs = CreateCompletedTcs();
+
         public PendingDialogue(Envelope originalEnvelope, string conversationId, string text, long sentAt)
         {
             OriginalEnvelope = originalEnvelope;
@@ -42,6 +46,44 @@ internal sealed class AgentCoordinator : IDisposable
         public int Resent;
         public TaskCompletionSource<DialogueReplyPayload> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsToolCallActive
+        {
+            get { lock (toolGate) return activeToolCalls > 0; }
+        }
+
+        public void BeginToolCall()
+        {
+            lock (toolGate)
+            {
+                activeToolCalls++;
+                if (activeToolCalls == 1 && toolIdleTcs.Task.IsCompleted)
+                    toolIdleTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void EndToolCall()
+        {
+            TaskCompletionSource<bool>? toComplete = null;
+            lock (toolGate)
+            {
+                if (activeToolCalls > 0) activeToolCalls--;
+                if (activeToolCalls == 0) toComplete = toolIdleTcs;
+            }
+            toComplete?.TrySetResult(true);
+        }
+
+        public Task WaitForToolIdleAsync()
+        {
+            lock (toolGate) return toolIdleTcs.Task;
+        }
+
+        private static TaskCompletionSource<bool> CreateCompletedTcs()
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            tcs.TrySetResult(true);
+            return tcs;
+        }
     }
 
     private sealed class TrackedCommand
@@ -133,6 +175,8 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly PermissionManager permissionManager;
     private readonly PersonaStore personaStore;
     private readonly PersonaResolver personaResolver;
+    private readonly IMcpToolHost? mcpToolHost;
+    private readonly Func<string, string>? personaDisplayNameResolver;
     private readonly object providerGate = new();
     private ProviderLease activeProviderLease;
     private ProviderLease? pendingProviderLease;
@@ -143,8 +187,11 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string ConversationId, CancellationTokenSource Cts)> activeToolRequests = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim stateRelayGate = new(1, 1);
+    private readonly SemaphoreSlim toolsRelayGate = new(1, 1);
     private readonly object personaGate = new();
+    private int activeToolCallCount;
     private string activePersonaId;
     private string? pendingTargetPersonaId;
     private Task? activeSwitchTask;
@@ -163,13 +210,17 @@ internal sealed class AgentCoordinator : IDisposable
         Action<string>? log = null,
         IModelProvider? modelProvider = null,
         PersonaResolver? personaResolver = null,
-        bool ownsModelProvider = false)
+        bool ownsModelProvider = false,
+        IMcpToolHost? mcpToolHost = null,
+        Func<string, string>? personaDisplayNameResolver = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
         this.personaStore = personaStore ?? throw new ArgumentNullException(nameof(personaStore));
         this.defaultPersonaId = defaultPersonaId;
         this.personaResolver = personaResolver ?? new PersonaResolver(defaultPersonaId);
+        this.mcpToolHost = mcpToolHost;
+        this.personaDisplayNameResolver = personaDisplayNameResolver;
         activePersonaId = defaultPersonaId;
         this.defaultConversationId = defaultConversationId;
         this.clock = clock ?? UnixTime.NowMilliseconds;
@@ -187,6 +238,8 @@ internal sealed class AgentCoordinator : IDisposable
         runtimeBridge.StateChangedReceived += OnUnityStateChanged;
         runtimeBridge.CommandResultReceived += OnUnityCommandResult;
         runtimeBridge.ConnectionChanged += OnUnityConnectionChanged;
+        if (mcpToolHost is not null)
+            mcpToolHost.AvailableToolsChanged += OnMcpToolsChanged;
     }
 
     public event Action<bool>? ReadyChanged;
@@ -194,6 +247,7 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<string>? VersionMismatchDetected;
     public event Action<string>? PersonaChanged;
     public event Action<ModelError?>? ModelGenerateCompleted;
+    public event Action<bool>? ToolUsageChanged;
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
@@ -304,6 +358,9 @@ internal sealed class AgentCoordinator : IDisposable
                 case MessageTypes.ModelCancel:
                     HandleModelCancel(message);
                     break;
+                case MessageTypes.ToolCall:
+                    HandleToolCall(channel, message, sessionCts.Token);
+                    break;
                 case MessageTypes.ActionIntent:
                     await HandleActionIntentAsync(channel, message, cancellationToken).ConfigureAwait(false);
                     break;
@@ -377,6 +434,12 @@ internal sealed class AgentCoordinator : IDisposable
             log($"Agent session ready (persona={initialPersonaId}).");
             ReadyChanged?.Invoke(true);
 
+            // 5.7: Send current available MCP tools immediately after session.start.ack.
+            if (mcpToolHost is not null)
+            {
+                await SendToolsChangedAsync(channel, cancellationToken).ConfigureAwait(false);
+            }
+
             // 8: Send Unity's current state copy to Agent on connect/reconnect.
             if (runtimeBridge.State is StatePayload snapshot)
             {
@@ -401,9 +464,10 @@ internal sealed class AgentCoordinator : IDisposable
         }
         finally
         {
-            // 8: Cancel any in-flight model.generate requests when Agent Core disconnects.
+            // 8: Cancel any in-flight model.generate and tool.call requests when Agent Core disconnects.
             try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
             CancelAllActiveModelRequests();
+            CancelAllActiveToolRequests();
 
             bool wasActive;
             lock (personaGate)
@@ -492,13 +556,41 @@ internal sealed class AgentCoordinator : IDisposable
                 log($"Pipe A broke while sending user message {request.Id}; waiting for reconnect resend.");
             }
 
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task finished = await Task.WhenAny(pending.Completion.Task, Task.Delay(waitLimit, timer.Token)).ConfigureAwait(false);
-            timer.Cancel();
-            if (finished != pending.Completion.Task)
+            TimeSpan remaining = waitLimit;
+            while (true)
             {
+                if (pending.IsToolCallActive)
+                {
+                    Task idleTask = pending.WaitForToolIdleAsync();
+                    Task finishedDuringTool = await Task.WhenAny(
+                        pending.Completion.Task,
+                        idleTask,
+                        Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)).ConfigureAwait(false);
+                    if (finishedDuringTool == pending.Completion.Task)
+                        break;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    remaining = waitLimit;
+                    continue;
+                }
+
+                long stepStart = clock();
+                using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                Task finished = await Task.WhenAny(
+                    pending.Completion.Task,
+                    Task.Delay(remaining, timer.Token)).ConfigureAwait(false);
+                timer.Cancel();
+
+                if (finished == pending.Completion.Task)
+                    break;
+
                 cancellationToken.ThrowIfCancellationRequested();
-                throw new TimeoutException($"No dialogue.reply within {waitLimit.TotalSeconds:0.#} s.");
+                if (pending.IsToolCallActive)
+                    continue;
+
+                long elapsed = Math.Max(0, clock() - stepStart);
+                remaining -= TimeSpan.FromMilliseconds(elapsed);
+                if (remaining <= TimeSpan.Zero)
+                    throw new TimeoutException($"No dialogue.reply within {waitLimit.TotalSeconds:0.#} s.");
             }
             DialogueReplyPayload reply = await pending.Completion.Task.ConfigureAwait(false);
             return (reply, sentPersonaId);
@@ -506,7 +598,14 @@ internal sealed class AgentCoordinator : IDisposable
         finally
         {
             if (trackedDialogue && pending is not null)
+            {
                 pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(convId, pending));
+                if (!pending.Completion.Task.IsCompletedSuccessfully)
+                {
+                    CancelActiveToolCallsForConversation(convId);
+                    mcpToolHost?.CancelPendingApprovalsForConversation(convId);
+                }
+            }
 
             bool triggerSwitch = false;
             ProviderLease? retiredProviderLease = null;
@@ -548,7 +647,11 @@ internal sealed class AgentCoordinator : IDisposable
         foreach (KeyValuePair<string, PendingDialogue> entry in pendingDialogues.ToArray())
         {
             if (pendingDialogues.TryRemove(entry))
+            {
+                CancelActiveToolCallsForConversation(entry.Key);
+                mcpToolHost?.CancelPendingApprovalsForConversation(entry.Key);
                 entry.Value.Completion.TrySetException(new IOException(reason));
+            }
         }
     }
 
@@ -737,6 +840,134 @@ internal sealed class AgentCoordinator : IDisposable
         {
             try { entry.Value.Cancel(); }
             catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void HandleToolCall(IMessageChannel channel, Envelope message, CancellationToken sessionToken)
+    {
+        ToolCallPayload payload = message.ReadPayload<ToolCallPayload>();
+        string convId = string.IsNullOrWhiteSpace(payload.ConversationId) ? defaultConversationId : payload.ConversationId;
+        var requestCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+        activeToolRequests[message.Id] = (convId, requestCts);
+
+        // Run MCP approval + invocation in the background so Pipe A stays responsive.
+        _ = ExecuteToolCallAsync(channel, message, payload, convId, requestCts);
+    }
+
+    private async Task ExecuteToolCallAsync(
+        IMessageChannel channel,
+        Envelope message,
+        ToolCallPayload payload,
+        string conversationId,
+        CancellationTokenSource requestCts)
+    {
+        PendingDialogue? pending = pendingDialogues.TryGetValue(conversationId, out PendingDialogue? match) ? match : null;
+        pending?.BeginToolCall();
+        if (Interlocked.Increment(ref activeToolCallCount) == 1)
+            ToolUsageChanged?.Invoke(true);
+
+        try
+        {
+            ToolResultPayload result;
+            if (mcpToolHost is null)
+            {
+                result = new ToolResultPayload
+                {
+                    Status = ToolResultStatus.Failed,
+                    Reason = "mcp_unavailable"
+                };
+            }
+            else
+            {
+                string personaId = CurrentPersonaId;
+                string personaName = personaDisplayNameResolver is not null
+                    ? personaDisplayNameResolver(personaId)
+                    : personaStore.ResolveAssistantDisplayName(personaId);
+
+                result = await mcpToolHost
+                    .CallToolAsync(payload, personaName, requestCts.Token)
+                    .ConfigureAwait(false);
+            }
+
+            await channel.RespondAsync(message, MessageTypes.ToolResult, result, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Pipe closed before response could be delivered.
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected tool.call failure for {message.Id}: {ex.GetType().Name}");
+            try
+            {
+                await channel.RespondAsync(
+                    message,
+                    MessageTypes.ToolResult,
+                    new ToolResultPayload
+                    {
+                        Status = ToolResultStatus.Failed,
+                        Reason = "internal_error"
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception sendEx) when (sendEx is IOException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref activeToolCallCount) == 0)
+                ToolUsageChanged?.Invoke(false);
+            pending?.EndToolCall();
+            activeToolRequests.TryRemove(new KeyValuePair<string, (string, CancellationTokenSource)>(message.Id, (conversationId, requestCts)));
+            requestCts.Dispose();
+        }
+    }
+
+    private void CancelActiveToolCallsForConversation(string conversationId)
+    {
+        foreach (KeyValuePair<string, (string ConversationId, CancellationTokenSource Cts)> entry in activeToolRequests.ToArray())
+        {
+            if (!string.Equals(entry.Value.ConversationId, conversationId, StringComparison.Ordinal))
+                continue;
+            try { entry.Value.Cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void CancelAllActiveToolRequests()
+    {
+        foreach (KeyValuePair<string, (string ConversationId, CancellationTokenSource Cts)> entry in activeToolRequests.ToArray())
+        {
+            mcpToolHost?.CancelPendingApprovalsForConversation(entry.Value.ConversationId);
+            try { entry.Value.Cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void OnMcpToolsChanged()
+    {
+        IMessageChannel? channel = Volatile.Read(ref activeChannel);
+        if (channel is not null)
+            _ = SendToolsChangedAsync(channel, CancellationToken.None);
+    }
+
+    private async Task SendToolsChangedAsync(IMessageChannel channel, CancellationToken cancellationToken)
+    {
+        if (mcpToolHost is null) return;
+        await toolsRelayGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(Volatile.Read(ref activeChannel), channel)) return;
+            IReadOnlyList<ToolDescriptor> tools = mcpToolHost.GetAvailableToolDescriptors();
+            var payload = new ToolsChangedPayload { Tools = tools.ToList() };
+            await channel.SendAsync(MessageKind.Event, MessageTypes.ToolsChanged, payload, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"Could not send tools.changed to Agent: {ex.Message}");
+        }
+        finally
+        {
+            toolsRelayGate.Release();
         }
     }
 
@@ -1059,6 +1290,8 @@ internal sealed class AgentCoordinator : IDisposable
                 }
 
                 log($"Persona switched: {previousPersonaId} -> {targetPersonaId}.");
+                if (mcpToolHost is not null)
+                    await SendToolsChangedAsync(channel, sessionToken).ConfigureAwait(false);
                 PersonaChanged?.Invoke(targetPersonaId);
             }
         }
@@ -1097,7 +1330,10 @@ internal sealed class AgentCoordinator : IDisposable
         runtimeBridge.StateChangedReceived -= OnUnityStateChanged;
         runtimeBridge.CommandResultReceived -= OnUnityCommandResult;
         runtimeBridge.ConnectionChanged -= OnUnityConnectionChanged;
+        if (mcpToolHost is not null)
+            mcpToolHost.AvailableToolsChanged -= OnMcpToolsChanged;
         CancelAllActiveModelRequests();
+        CancelAllActiveToolRequests();
         FailPendingDialogues("System Core is shutting down.");
         Volatile.Read(ref activeChannel)?.DisposeAsync();
         ProviderLease? activeToRetire;

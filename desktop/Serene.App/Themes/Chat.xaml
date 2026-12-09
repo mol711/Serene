@@ -42,6 +42,16 @@
     <Color x:Key="ChatThinkingProgressColor">#2F6396</Color>
     <Color x:Key="ChatThinkingProgressTrackColor">#E4EAF2</Color>
 
+    <!-- ツール許可カード（C-4） -->
+    <Color x:Key="ChatToolApprovalBackgroundColor">#FFFDF7</Color>
+    <Color x:Key="ChatToolApprovalBorderColor">#E4C586</Color>
+    <Color x:Key="ChatToolApprovalTitleTextColor">#1F2329</Color>
+    <Color x:Key="ChatToolApprovalLabelTextColor">#4B5262</Color>
+    <Color x:Key="ChatToolApprovalValueTextColor">#1F2329</Color>
+    <Color x:Key="ChatToolApprovalArgsBackgroundColor">#F7F8FA</Color>
+    <Color x:Key="ChatToolApprovalArgsBorderColor">#DCE1EA</Color>
+    <Color x:Key="ChatToolApprovalHintTextColor">#596070</Color>
+
     <!-- エラー表示バー -->
     <Color x:Key="ChatErrorBackgroundColor">#FDF0F0</Color>
     <Color x:Key="ChatErrorBorderColor">#E3A3A3</Color>
@@ -116,6 +126,15 @@
     <SolidColorBrush x:Key="ChatThinkingProgressBrush" Color="{StaticResource ChatThinkingProgressColor}" />
     <SolidColorBrush x:Key="ChatThinkingProgressTrackBrush" Color="{StaticResource ChatThinkingProgressTrackColor}" />
 
+    <SolidColorBrush x:Key="ChatToolApprovalBackgroundBrush" Color="{StaticResource ChatToolApprovalBackgroundColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalBorderBrush" Color="{StaticResource ChatToolApprovalBorderColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalTitleTextBrush" Color="{StaticResource ChatToolApprovalTitleTextColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalLabelTextBrush" Color="{StaticResource ChatToolApprovalLabelTextColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalValueTextBrush" Color="{StaticResource ChatToolApprovalValueTextColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalArgsBackgroundBrush" Color="{StaticResource ChatToolApprovalArgsBackgroundColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalArgsBorderBrush" Color="{StaticResource ChatToolApprovalArgsBorderColor}" />
+    <SolidColorBrush x:Key="ChatToolApprovalHintTextBrush" Color="{StaticResource ChatToolApprovalHintTextColor}" />
+
     <SolidColorBrush x:Key="ChatErrorBackgroundBrush" Color="{StaticResource ChatErrorBackgroundColor}" />
     <SolidColorBrush x:Key="ChatErrorBorderBrush" Color="{StaticResource ChatErrorBorderColor}" />
     <SolidColorBrush x:Key="ChatErrorTextBrush" Color="{StaticResource ChatErrorTextColor}" />
@@ -181,6 +200,15 @@
     <Thickness x:Key="ChatThinkingMargin">0,2,0,10</Thickness>
     <Thickness x:Key="ChatErrorBannerPadding">12,9</Thickness>
     <Thickness x:Key="ChatErrorBannerMargin">14,0,14,10</Thickness>
+    <Thickness x:Key="ChatToolApprovalCardPadding">14,12</Thickness>
+    <Thickness x:Key="ChatToolApprovalCardMargin">14,0,14,10</Thickness>
+    <Thickness x:Key="ChatToolApprovalRowMargin">0,6,0,0</Thickness>
+    <Thickness x:Key="ChatToolApprovalArgsPadding">8,6</Thickness>
+    <Thickness x:Key="ChatToolApprovalButtonBarMargin">0,10,0,0</Thickness>
+    <Thickness x:Key="ChatToolApprovalButtonGapMargin">8,0,0,0</Thickness>
+    <CornerRadius x:Key="ChatToolApprovalCardCornerRadius">10</CornerRadius>
+    <CornerRadius x:Key="ChatToolApprovalArgsCornerRadius">6</CornerRadius>
+    <sys:Double x:Key="ChatToolApprovalArgsMaxHeight">100</sys:Double>
     <Thickness x:Key="ChatInputAreaPadding">14,10</Thickness>
     <Thickness x:Key="ChatInputPadding">10,8</Thickness>
     <Thickness x:Key="ChatSendButtonPadding">18,9</Thickness>

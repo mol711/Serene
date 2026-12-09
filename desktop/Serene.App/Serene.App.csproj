@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <!-- Official MCP C# SDK core client only (no hosting/ASP.NET Core, U4). -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Serene.Agent.Core\Serene.Agent.Core.csproj" />

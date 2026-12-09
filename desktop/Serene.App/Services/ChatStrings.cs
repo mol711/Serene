@@ -33,6 +33,14 @@ internal sealed record ChatStrings
     public string StatusFailed { get; init; } = "AI を起動できません";
     public string StatusStopped { get; init; } = "AI は停止中";
     public string StatusPersonaSwitched { get; init; } = "{name} に切り替えました";
+    public string StatusUsingTool { get; init; } = "道具を使っています…";
+    public string ToolApprovalTitleTemplate { get; init; } = "{name} が道具を使おうとしています";
+    public string ToolApprovalToolLabel { get; init; } = "道具";
+    public string ToolApprovalArgumentsLabel { get; init; } = "引数";
+    public string ToolApprovalArgumentsEmpty { get; init; } = "（引数なし）";
+    public string ToolApprovalDenyButton { get; init; } = "許可しない";
+    public string ToolApprovalAllowOnceButton { get; init; } = "今回だけ許可";
+    public string ToolApprovalTimeoutHint { get; init; } = "60秒以内に選ばないと自動で許可しないになります";
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
@@ -120,6 +128,14 @@ internal sealed record ChatStrings
                 StatusFailed = ReadString(obj, "statusFailed", Default.StatusFailed),
                 StatusStopped = ReadString(obj, "statusStopped", Default.StatusStopped),
                 StatusPersonaSwitched = ReadString(obj, "statusPersonaSwitched", Default.StatusPersonaSwitched),
+                StatusUsingTool = ReadString(obj, "statusUsingTool", Default.StatusUsingTool),
+                ToolApprovalTitleTemplate = ReadString(obj, "toolApprovalTitleTemplate", Default.ToolApprovalTitleTemplate),
+                ToolApprovalToolLabel = ReadString(obj, "toolApprovalToolLabel", Default.ToolApprovalToolLabel),
+                ToolApprovalArgumentsLabel = ReadString(obj, "toolApprovalArgumentsLabel", Default.ToolApprovalArgumentsLabel),
+                ToolApprovalArgumentsEmpty = ReadString(obj, "toolApprovalArgumentsEmpty", Default.ToolApprovalArgumentsEmpty),
+                ToolApprovalDenyButton = ReadString(obj, "toolApprovalDenyButton", Default.ToolApprovalDenyButton),
+                ToolApprovalAllowOnceButton = ReadString(obj, "toolApprovalAllowOnceButton", Default.ToolApprovalAllowOnceButton),
+                ToolApprovalTimeoutHint = ReadString(obj, "toolApprovalTimeoutHint", Default.ToolApprovalTimeoutHint),
                 LogLocationTemplate = ReadString(obj, "logLocationTemplate", Default.LogLocationTemplate),
                 ErrorAuthFailed = ReadString(obj, "errorAuthFailed", Default.ErrorAuthFailed),
                 ErrorQuotaExceeded = ReadString(obj, "errorQuotaExceeded", Default.ErrorQuotaExceeded),
@@ -170,6 +186,14 @@ internal sealed record ChatStrings
         return StatusPersonaSwitched.Contains("{name}", StringComparison.Ordinal)
             ? StatusPersonaSwitched.Replace("{name}", safeName, StringComparison.Ordinal)
             : StatusPersonaSwitched;
+    }
+
+    public string FormatToolApprovalTitle(string personaDisplayName)
+    {
+        string safeName = string.IsNullOrWhiteSpace(personaDisplayName) ? SenderAssistant : personaDisplayName;
+        return ToolApprovalTitleTemplate.Contains("{name}", StringComparison.Ordinal)
+            ? ToolApprovalTitleTemplate.Replace("{name}", safeName, StringComparison.Ordinal)
+            : ToolApprovalTitleTemplate;
     }
 
     public string? GetEmotionLabel(string? dominant) => dominant switch
