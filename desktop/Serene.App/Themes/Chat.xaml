@@ -26,6 +26,9 @@
     <Color x:Key="ChatUserBubbleBorderColor">#C5D9EE</Color>
     <Color x:Key="ChatUserBubbleTextColor">#1A222D</Color>
     <Color x:Key="ChatUserSenderTextColor">#2C4F75</Color>
+    <Color x:Key="ChatQueuedTagBackgroundColor">#FFFFFF</Color>
+    <Color x:Key="ChatQueuedTagBorderColor">#B5CCE6</Color>
+    <Color x:Key="ChatQueuedTagTextColor">#4B5F78</Color>
 
     <!-- AI の吹き出し（返事） -->
     <Color x:Key="ChatAssistantBubbleBackgroundColor">#FFFFFF</Color>
@@ -61,6 +64,7 @@
     <!-- 入力欄エリア -->
     <Color x:Key="ChatInputAreaBackgroundColor">#FFFFFF</Color>
     <Color x:Key="ChatInputAreaBorderColor">#E2E5EC</Color>
+    <Color x:Key="ChatQueueNoticeTextColor">#8F6210</Color>
     <Color x:Key="ChatInputBackgroundColor">#FFFFFF</Color>
     <Color x:Key="ChatInputBorderColor">#C9CFD9</Color>
     <Color x:Key="ChatInputFocusBorderColor">#2F6396</Color>
@@ -112,6 +116,9 @@
     <SolidColorBrush x:Key="ChatUserBubbleBorderBrush" Color="{StaticResource ChatUserBubbleBorderColor}" />
     <SolidColorBrush x:Key="ChatUserBubbleTextBrush" Color="{StaticResource ChatUserBubbleTextColor}" />
     <SolidColorBrush x:Key="ChatUserSenderTextBrush" Color="{StaticResource ChatUserSenderTextColor}" />
+    <SolidColorBrush x:Key="ChatQueuedTagBackgroundBrush" Color="{StaticResource ChatQueuedTagBackgroundColor}" />
+    <SolidColorBrush x:Key="ChatQueuedTagBorderBrush" Color="{StaticResource ChatQueuedTagBorderColor}" />
+    <SolidColorBrush x:Key="ChatQueuedTagTextBrush" Color="{StaticResource ChatQueuedTagTextColor}" />
 
     <SolidColorBrush x:Key="ChatAssistantBubbleBackgroundBrush" Color="{StaticResource ChatAssistantBubbleBackgroundColor}" />
     <SolidColorBrush x:Key="ChatAssistantBubbleBorderBrush" Color="{StaticResource ChatAssistantBubbleBorderColor}" />
@@ -142,6 +149,7 @@
 
     <SolidColorBrush x:Key="ChatInputAreaBackgroundBrush" Color="{StaticResource ChatInputAreaBackgroundColor}" />
     <SolidColorBrush x:Key="ChatInputAreaBorderBrush" Color="{StaticResource ChatInputAreaBorderColor}" />
+    <SolidColorBrush x:Key="ChatQueueNoticeTextBrush" Color="{StaticResource ChatQueueNoticeTextColor}" />
     <SolidColorBrush x:Key="ChatInputBackgroundBrush" Color="{StaticResource ChatInputBackgroundColor}" />
     <SolidColorBrush x:Key="ChatInputBorderBrush" Color="{StaticResource ChatInputBorderColor}" />
     <SolidColorBrush x:Key="ChatInputFocusBorderBrush" Color="{StaticResource ChatInputFocusBorderColor}" />
@@ -177,6 +185,8 @@
     <sys:Double x:Key="ChatMessageFontSize">14</sys:Double>
     <sys:Double x:Key="ChatSenderFontSize">11</sys:Double>
     <sys:Double x:Key="ChatEmotionTagFontSize">11</sys:Double>
+    <sys:Double x:Key="ChatQueuedTagFontSize">11</sys:Double>
+    <sys:Double x:Key="ChatQueueNoticeFontSize">12</sys:Double>
     <sys:Double x:Key="ChatInputFontSize">14</sys:Double>
     <sys:Double x:Key="ChatButtonFontSize">13</sys:Double>
     <sys:Double x:Key="ChatStatusFontSize">12</sys:Double>
@@ -196,6 +206,9 @@
     <Thickness x:Key="ChatBubbleSenderMargin">0,0,0,4</Thickness>
     <Thickness x:Key="ChatEmotionTagPadding">6,1</Thickness>
     <Thickness x:Key="ChatEmotionTagMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="ChatQueuedTagPadding">6,1</Thickness>
+    <Thickness x:Key="ChatQueuedTagMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="ChatQueueNoticeMargin">0,0,0,6</Thickness>
     <Thickness x:Key="ChatThinkingPadding">12,9</Thickness>
     <Thickness x:Key="ChatThinkingMargin">0,2,0,10</Thickness>
     <Thickness x:Key="ChatErrorBannerPadding">12,9</Thickness>
@@ -220,6 +233,7 @@
 
     <CornerRadius x:Key="ChatBubbleCornerRadius">12</CornerRadius>
     <CornerRadius x:Key="ChatEmotionTagCornerRadius">6</CornerRadius>
+    <CornerRadius x:Key="ChatQueuedTagCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="ChatErrorBannerCornerRadius">8</CornerRadius>
     <CornerRadius x:Key="ChatInputCornerRadius">8</CornerRadius>
     <CornerRadius x:Key="ChatButtonCornerRadius">8</CornerRadius>

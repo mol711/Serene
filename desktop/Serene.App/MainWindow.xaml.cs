@@ -70,7 +70,8 @@ public partial class MainWindow : Window, ISettingsHost
         mcpServerManager = new McpServerManager(
             settings,
             secretsStore,
-            log: message => sessionLog.Append("MCP " + message));
+            log: message => sessionLog.Append("MCP " + message),
+            settingsStrings: settingsStrings);
         PersonaResolver personaResolver = settings.LoadPersonaResolver(message => sessionLog.Append("Settings " + message));
         activePersonaId = personaResolver.FallbackPersonaId;
         IModelProvider initialModelProvider = ModelProviderFactory.CreateFromSettings(
@@ -314,6 +315,9 @@ public partial class MainWindow : Window, ISettingsHost
     Task ISettingsHost.RestartMcpServerAsync(string serverId, CancellationToken cancellationToken) =>
         mcpServerManager.RestartServerAsync(serverId, cancellationToken);
 
+    Task<McpServerTestResult> ISettingsHost.TestMcpServerAsync(string serverId, CancellationToken cancellationToken) =>
+        mcpServerManager.TestServerAsync(serverId, cancellationToken);
+
     Task ISettingsHost.DeleteMcpServerAsync(string serverId) =>
         mcpServerManager.DeleteServerAsync(serverId);
 
@@ -522,6 +526,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
+        DiscardPendingDialogueQueue();
         lifetime.Cancel();
         lifetime.Dispose();
         mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));

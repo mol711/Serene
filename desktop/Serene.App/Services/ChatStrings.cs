@@ -25,6 +25,8 @@ internal sealed record ChatStrings
     public string InputPlaceholder { get; init; } = "メッセージを入力（Enter で送信 / Shift+Enter で改行）";
     public string EmptyHistoryMessage { get; init; } = "メッセージを入力して会話を始めましょう。";
     public string ThinkingMessage { get; init; } = "考え中…";
+    public string QueuedMessageBadge { get; init; } = "送信待ち";
+    public string QueueFullNotice { get; init; } = "返事が来るまでお待ちください";
 
     public string StatusStarting { get; init; } = "AI を起動中…";
     public string StatusReady { get; init; } = "AI と接続中";
@@ -121,6 +123,8 @@ internal sealed record ChatStrings
                 InputPlaceholder = ReadString(obj, "inputPlaceholder", Default.InputPlaceholder),
                 EmptyHistoryMessage = ReadString(obj, "emptyHistoryMessage", Default.EmptyHistoryMessage),
                 ThinkingMessage = ReadString(obj, "thinkingMessage", Default.ThinkingMessage),
+                QueuedMessageBadge = ReadString(obj, "queuedMessageBadge", Default.QueuedMessageBadge),
+                QueueFullNotice = ReadString(obj, "queueFullNotice", Default.QueueFullNotice),
                 StatusStarting = ReadString(obj, "statusStarting", Default.StatusStarting),
                 StatusReady = ReadString(obj, "statusReady", Default.StatusReady),
                 StatusReconnecting = ReadString(obj, "statusReconnecting", Default.StatusReconnecting),

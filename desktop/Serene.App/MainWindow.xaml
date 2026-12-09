@@ -122,6 +122,28 @@
                                                     </TextBlock.Style>
                                                 </TextBlock>
 
+                                                <Border Background="{StaticResource ChatQueuedTagBackgroundBrush}"
+                                                        BorderBrush="{StaticResource ChatQueuedTagBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ChatQueuedTagCornerRadius}"
+                                                        Padding="{StaticResource ChatQueuedTagPadding}"
+                                                        Margin="{StaticResource ChatQueuedTagMargin}"
+                                                        VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsQueued}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding QueuedLabel}"
+                                                               FontSize="{StaticResource ChatQueuedTagFontSize}"
+                                                               Foreground="{StaticResource ChatQueuedTagTextBrush}" />
+                                                </Border>
+
                                                 <Border Background="{StaticResource ChatEmotionTagBackgroundBrush}"
                                                         CornerRadius="{StaticResource ChatEmotionTagCornerRadius}"
                                                         Padding="{StaticResource ChatEmotionTagPadding}"
@@ -305,29 +327,37 @@
                 BorderBrush="{StaticResource ChatInputAreaBorderBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="{StaticResource ChatInputAreaPadding}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock x:Name="QueueLimitNoticeText"
+                           Foreground="{StaticResource ChatQueueNoticeTextBrush}"
+                           FontSize="{StaticResource ChatQueueNoticeFontSize}"
+                           Margin="{StaticResource ChatQueueNoticeMargin}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <TextBox x:Name="DialogueInput"
-                         Grid.Column="0"
-                         Style="{StaticResource ChatInputTextBoxStyle}"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
-                         MinHeight="{StaticResource ChatInputMinHeight}"
-                         MaxHeight="{StaticResource ChatInputMaxHeight}"
-                         VerticalScrollBarVisibility="Auto"
-                         PreviewKeyDown="DialogueInput_PreviewKeyDown" />
+                    <TextBox x:Name="DialogueInput"
+                             Grid.Column="0"
+                             Style="{StaticResource ChatInputTextBoxStyle}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="{StaticResource ChatInputMinHeight}"
+                             MaxHeight="{StaticResource ChatInputMaxHeight}"
+                             VerticalScrollBarVisibility="Auto"
+                             PreviewKeyDown="DialogueInput_PreviewKeyDown" />
 
-                <Button x:Name="SendDialogueButton"
-                        Grid.Column="1"
-                        Style="{StaticResource ChatSendButtonStyle}"
-                        Margin="{StaticResource ChatSendButtonMargin}"
-                        VerticalAlignment="Bottom"
-                        Click="SendDialogue_Click" />
-            </Grid>
+                    <Button x:Name="SendDialogueButton"
+                            Grid.Column="1"
+                            Style="{StaticResource ChatSendButtonStyle}"
+                            Margin="{StaticResource ChatSendButtonMargin}"
+                            VerticalAlignment="Bottom"
+                            Click="SendDialogue_Click" />
+                </Grid>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>
