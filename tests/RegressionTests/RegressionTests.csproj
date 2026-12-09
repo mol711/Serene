@@ -8,6 +8,8 @@
   <ItemGroup>
     <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <!-- Test-only reference for Windows DPAPI SecretsStore tests on net10.0 (Serene.App uses Microsoft.WindowsDesktop.App). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../desktop/Serene.Agent.Core/Serene.Agent.Core.csproj" />
@@ -31,6 +33,12 @@
     <Compile Include="../../desktop/Serene.App/Services/PersonaStore.cs" Link="PersonaStore.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentPipeServer.cs" Link="AgentPipeServer.cs" />
     <Compile Include="../../desktop/Serene.App/Services/GeminiModelProvider.cs" Link="GeminiModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiConnectionSettings.cs" Link="AiConnectionSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiEndpointValidator.cs" Link="AiEndpointValidator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SecretsStore.cs" Link="SecretsStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/OpenAiCompatibleModelProvider.cs" Link="OpenAiCompatibleModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ModelProviderFactory.cs" Link="ModelProviderFactory.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiConnectionTester.cs" Link="AiConnectionTester.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatStrings.cs" Link="ChatStrings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SettingsStrings.cs" Link="SettingsStrings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SettingsStatusFormatter.cs" Link="SettingsStatusFormatter.cs" />
