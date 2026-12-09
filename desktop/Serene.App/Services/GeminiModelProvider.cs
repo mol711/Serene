@@ -39,7 +39,7 @@ internal sealed class GeminiModelProvider : IModelProvider
 
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
-    private readonly Uri endpointUri;
+    private readonly string rawEndpointUrl;
     private readonly Func<string?> apiKeyProvider;
     private readonly Func<string?> modelProvider;
     private readonly Func<int> defaultTimeoutMsProvider;
@@ -53,7 +53,7 @@ internal sealed class GeminiModelProvider : IModelProvider
         Func<string?>? modelProvider = null,
         Func<int>? defaultTimeoutMsProvider = null,
         Func<JObject?>? responseFormatProvider = null,
-        string endpointUrl = DefaultEndpointUrl,
+        string? endpointUrl = DefaultEndpointUrl,
         Action<string>? log = null)
     {
         httpClient = messageHandler is null
@@ -61,7 +61,7 @@ internal sealed class GeminiModelProvider : IModelProvider
             : new HttpClient(messageHandler, disposeHandler: false);
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
         ownsHttpClient = true;
-        endpointUri = new Uri(endpointUrl, UriKind.Absolute);
+        rawEndpointUrl = string.IsNullOrWhiteSpace(endpointUrl) ? DefaultEndpointUrl : endpointUrl.Trim();
         this.apiKeyProvider = apiKeyProvider ?? (() => Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable));
         this.modelProvider = modelProvider ?? ResolveModelFromEnvironment;
         this.defaultTimeoutMsProvider = defaultTimeoutMsProvider ?? LlmDialogueResponder.ResolveTimeoutMsFromEnvironment;
@@ -84,6 +84,16 @@ internal sealed class GeminiModelProvider : IModelProvider
     {
         if (request is null) throw new ArgumentNullException(nameof(request));
 
+        AiEndpointValidationResult endpointValidation = AiEndpointValidator.Validate(rawEndpointUrl);
+        if (!endpointValidation.IsValid || endpointValidation.Uri is null)
+        {
+            log($"Gemini generate blocked: invalid endpoint ({endpointValidation.ErrorKind}).");
+            return ErrorResult(
+                ModelErrorCodes.ProviderError,
+                "invalid_endpoint",
+                "Configured endpoint URL is not allowed.");
+        }
+
         string? rawKey = apiKeyProvider();
         string? apiKey = string.IsNullOrWhiteSpace(rawKey) ? null : rawKey.Trim();
         if (apiKey is null)
@@ -92,7 +102,7 @@ internal sealed class GeminiModelProvider : IModelProvider
             return ErrorResult(
                 ModelErrorCodes.AuthFailed,
                 "missing_api_key",
-                "Gemini API key is not configured (SERENE_GEMINI_API_KEY).");
+                "Gemini API key is not configured.");
         }
 
         string? configuredModel = modelProvider();
@@ -109,7 +119,7 @@ internal sealed class GeminiModelProvider : IModelProvider
         }
 
         string serializedBody = requestBody.ToString(Formatting.None);
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpointUri)
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpointValidation.Uri)
         {
             Content = new StringContent(serializedBody, Utf8NoBom, "application/json")
         };

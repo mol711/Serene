@@ -84,6 +84,11 @@ internal sealed class SettingsStore
     private const string ImagePathKey = "ImagePath";
     private const string PersonaIdKey = "personaId";
     private const string ModelPersonasKey = "modelPersonas";
+    private const string AiKey = "ai";
+    private const string AiProviderKey = "provider";
+    private const string AiEndpointKey = "endpoint";
+    private const string AiModelKey = "model";
+    private const string AiTimeoutSecondsKey = "timeoutSeconds";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -183,6 +188,118 @@ internal sealed class SettingsStore
         string fallback = ParsePersonaId(root, log);
         Dictionary<string, string> map = ParseModelPersonas(root, log);
         return new PersonaResolver(fallback, map);
+    }
+
+    // Loads AI connection settings from settings.json ("ai" object).
+    // Returns null when settings.json or the "ai" section is absent (legacy env-var Gemini compatibility).
+    public AiConnectionSettings? LoadAiSettings(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath))
+            return null;
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return null;
+
+        if (!root.TryGetValue(AiKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return null;
+        }
+
+        if (token is not JObject aiObj)
+        {
+            log?.Invoke("settings.json 'ai' is not an object; using legacy Gemini defaults.");
+            return null;
+        }
+
+        string provider = AiProviderIds.Gemini;
+        if (aiObj.TryGetValue(AiProviderKey, StringComparison.Ordinal, out JToken? providerToken) &&
+            providerToken.Type != JTokenType.Null)
+        {
+            if (providerToken.Type == JTokenType.String)
+            {
+                string candidate = ((string?)providerToken ?? string.Empty).Trim().ToLowerInvariant();
+                if (AiProviderIds.IsKnown(candidate))
+                {
+                    provider = candidate;
+                }
+                else
+                {
+                    log?.Invoke($"settings.json ai.provider '{candidate}' is unknown; falling back to '{AiProviderIds.Gemini}'.");
+                }
+            }
+            else
+            {
+                log?.Invoke("settings.json ai.provider is not a string; falling back to 'gemini'.");
+            }
+        }
+
+        string? endpoint = ReadOptionalTrimmedString(aiObj, AiEndpointKey, "ai.endpoint", log);
+        string? model = ReadOptionalTrimmedString(aiObj, AiModelKey, "ai.model", log);
+
+        int timeoutSeconds = AiConnectionSettings.DefaultTimeoutSeconds;
+        if (aiObj.TryGetValue(AiTimeoutSecondsKey, StringComparison.Ordinal, out JToken? timeoutToken) &&
+            timeoutToken.Type != JTokenType.Null)
+        {
+            if (timeoutToken.Type == JTokenType.Integer)
+            {
+                try
+                {
+                    int parsed = timeoutToken.Value<int>();
+                    if (parsed >= AiConnectionSettings.MinTimeoutSeconds && parsed <= AiConnectionSettings.MaxTimeoutSeconds)
+                    {
+                        timeoutSeconds = parsed;
+                    }
+                    else
+                    {
+                        log?.Invoke($"settings.json ai.timeoutSeconds is out of range ({parsed}); using {AiConnectionSettings.DefaultTimeoutSeconds}.");
+                    }
+                }
+                catch (OverflowException)
+                {
+                    log?.Invoke($"settings.json ai.timeoutSeconds overflowed; using {AiConnectionSettings.DefaultTimeoutSeconds}.");
+                }
+            }
+            else
+            {
+                log?.Invoke($"settings.json ai.timeoutSeconds is not an integer; using {AiConnectionSettings.DefaultTimeoutSeconds}.");
+            }
+        }
+
+        return new AiConnectionSettings
+        {
+            Provider = provider,
+            Endpoint = endpoint,
+            Model = model,
+            TimeoutSeconds = timeoutSeconds
+        };
+    }
+
+    // Saves non-secret AI connection settings under "ai" in settings.json while preserving all other keys.
+    public void SaveAiSettings(AiConnectionSettings aiSettings)
+    {
+        if (aiSettings is null) throw new ArgumentNullException(nameof(aiSettings));
+
+        string provider = AiProviderIds.Normalize(aiSettings.Provider);
+        string? endpoint = AiConnectionSettings.NormalizeOptionalText(aiSettings.Endpoint);
+        string? model = AiConnectionSettings.NormalizeOptionalText(aiSettings.Model);
+        int timeoutSeconds = AiConnectionSettings.ClampTimeoutSeconds(aiSettings.TimeoutSeconds);
+
+        JObject root = TryReadObject(log: null) ?? new JObject();
+        EnsureVersionForWrite(root);
+
+        var aiObj = new JObject
+        {
+            [AiProviderKey] = provider,
+            [AiEndpointKey] = endpoint is null ? JValue.CreateNull() : new JValue(endpoint),
+            [AiModelKey] = model is null ? JValue.CreateNull() : new JValue(model),
+            [AiTimeoutSecondsKey] = timeoutSeconds
+        };
+
+        root[AiKey] = aiObj;
+        string json = root.ToString(Formatting.Indented);
+        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
     }
 
     // Preserves personaId, modelPersonas and any unknown keys in settings.json when updating ImagePath.
@@ -288,6 +405,23 @@ internal sealed class SettingsStore
         }
 
         return result;
+    }
+
+    private static string? ReadOptionalTrimmedString(JObject obj, string key, string label, Action<string>? log)
+    {
+        if (!obj.TryGetValue(key, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return null;
+        }
+
+        if (token.Type != JTokenType.String)
+        {
+            log?.Invoke($"settings.json {label} is not a string; ignoring.");
+            return null;
+        }
+
+        return AiConnectionSettings.NormalizeOptionalText((string?)token);
     }
 
     private JObject? TryReadObject(Action<string>? log)

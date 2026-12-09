@@ -36,7 +36,7 @@ internal sealed record ChatStrings
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
-        $"API キーが設定されていないか無効です。環境変数 {GeminiModelProvider.ApiKeyEnvironmentVariable} を確認してください。";
+        "API キーが設定されていないか無効です。設定の『AI の接続』で API キーを入れてください。";
     public string ErrorQuotaExceeded { get; init; } =
         "利用枠の上限に達しました。しばらく時間をおいてから試してください。";
     public string ErrorRateLimited { get; init; } =

@@ -15,6 +15,27 @@ internal sealed record DeveloperViewState(
     ImageSource? WallpaperPreview,
     string AgentActionStatus);
 
+internal sealed record AiConnectionViewState(
+    string ProviderId,
+    string? Endpoint,
+    string? Model,
+    int TimeoutSeconds,
+    ApiKeySource ApiKeySource,
+    bool SecretsDecryptionFailed);
+
+internal sealed record AiConnectionSaveRequest(
+    string ProviderId,
+    string? Endpoint,
+    string? Model,
+    int TimeoutSeconds,
+    string? NewApiKey,
+    bool ClearStoredApiKey);
+
+internal sealed record AiConnectionSaveResult(
+    bool Succeeded,
+    string Message,
+    bool TimeoutRestartRequired = false);
+
 internal interface ISettingsHost
 {
     SettingsStrings SettingsStrings { get; }
@@ -25,6 +46,9 @@ internal interface ISettingsHost
 
     SettingsStatusInput GetStatusInput();
     DeveloperViewState GetDeveloperState();
+    AiConnectionViewState GetAiConnectionState();
+    AiConnectionSaveResult SaveAiConnection(AiConnectionSaveRequest request);
+    Task<AiConnectionTestResult> TestAiConnectionAsync(AiConnectionSaveRequest draft, CancellationToken cancellationToken = default);
 
     void OpenLogFolder(Window owner);
     Task RestartAgentAsync();

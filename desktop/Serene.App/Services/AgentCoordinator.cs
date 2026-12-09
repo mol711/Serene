@@ -70,12 +70,72 @@ internal sealed class AgentCoordinator : IDisposable
             Interlocked.Exchange(ref state, StateTerminal) != StateTerminal;
     }
 
+    private sealed class ProviderLease
+    {
+        private readonly object gate = new();
+        private readonly bool ownsProvider;
+        private int activeCount;
+        private bool retired;
+        private bool disposed;
+
+        public ProviderLease(IModelProvider provider, bool ownsProvider)
+        {
+            Provider = provider;
+            this.ownsProvider = ownsProvider;
+        }
+
+        public IModelProvider Provider { get; }
+
+        public bool TryAcquire()
+        {
+            lock (gate)
+            {
+                if (retired) return false;
+                activeCount++;
+                return true;
+            }
+        }
+
+        public void Release()
+        {
+            bool shouldDispose = false;
+            lock (gate)
+            {
+                activeCount--;
+                if (activeCount == 0 && retired && !disposed)
+                {
+                    disposed = true;
+                    shouldDispose = ownsProvider;
+                }
+            }
+            if (shouldDispose)
+                Provider.Dispose();
+        }
+
+        public void Retire()
+        {
+            bool shouldDispose = false;
+            lock (gate)
+            {
+                retired = true;
+                if (activeCount == 0 && !disposed)
+                {
+                    disposed = true;
+                    shouldDispose = ownsProvider;
+                }
+            }
+            if (shouldDispose)
+                Provider.Dispose();
+        }
+    }
+
     private readonly IRuntimeCommandBridge runtimeBridge;
     private readonly PermissionManager permissionManager;
     private readonly PersonaStore personaStore;
     private readonly PersonaResolver personaResolver;
-    private readonly IModelProvider modelProvider;
-    private readonly bool ownsModelProvider;
+    private readonly object providerGate = new();
+    private ProviderLease activeProviderLease;
+    private ProviderLease? pendingProviderLease;
     private readonly string defaultPersonaId;
     private readonly string defaultConversationId;
     private readonly Func<long> clock;
@@ -102,7 +162,8 @@ internal sealed class AgentCoordinator : IDisposable
         Func<long>? clock = null,
         Action<string>? log = null,
         IModelProvider? modelProvider = null,
-        PersonaResolver? personaResolver = null)
+        PersonaResolver? personaResolver = null,
+        bool ownsModelProvider = false)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
@@ -115,13 +176,11 @@ internal sealed class AgentCoordinator : IDisposable
         this.log = log ?? (_ => { });
         if (modelProvider is null)
         {
-            this.modelProvider = GeminiModelProvider.FromEnvironment(this.log);
-            ownsModelProvider = true;
+            activeProviderLease = new ProviderLease(GeminiModelProvider.FromEnvironment(this.log), ownsProvider: true);
         }
         else
         {
-            this.modelProvider = modelProvider;
-            ownsModelProvider = false;
+            activeProviderLease = new ProviderLease(modelProvider, ownsProvider: ownsModelProvider);
         }
 
         runtimeBridge.StateSnapshotReceived += OnUnityStateSnapshot;
@@ -137,12 +196,63 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<ModelError?>? ModelGenerateCompleted;
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
+    public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
     public string CurrentPersonaId
     {
         get
         {
             lock (personaGate) return activePersonaId;
         }
+    }
+
+    // Replaces the active IModelProvider for subsequent turns (U2 §5).
+    // Any in-flight dialogue or model.generate finishes on the previous provider, which is disposed once idle.
+    public void ReplaceModelProvider(IModelProvider nextProvider, bool ownsProvider = true)
+    {
+        if (nextProvider is null) throw new ArgumentNullException(nameof(nextProvider));
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            if (ownsProvider) nextProvider.Dispose();
+            return;
+        }
+
+        var nextLease = new ProviderLease(nextProvider, ownsProvider);
+        ProviderLease? leaseToRetire = null;
+        ProviderLease? supersededPending = null;
+        bool queued;
+
+        // Lock ordering: always personaGate -> providerGate.
+        lock (personaGate)
+        {
+            lock (providerGate)
+            {
+                if (Volatile.Read(ref disposed) != 0)
+                {
+                    leaseToRetire = nextLease;
+                    queued = false;
+                }
+                else if (activeDialogueCount > 0)
+                {
+                    supersededPending = pendingProviderLease;
+                    pendingProviderLease = nextLease;
+                    queued = true;
+                }
+                else
+                {
+                    supersededPending = pendingProviderLease;
+                    pendingProviderLease = null;
+                    leaseToRetire = activeProviderLease;
+                    activeProviderLease = nextLease;
+                    queued = false;
+                }
+            }
+        }
+
+        supersededPending?.Retire();
+        leaseToRetire?.Retire();
+        log(queued
+            ? "Queued new model provider; in-flight dialogue will finish with the previous provider."
+            : "Switched active model provider for subsequent turns.");
     }
 
     // Serves one connected Pipe A channel from hello through disconnect.
@@ -399,16 +509,34 @@ internal sealed class AgentCoordinator : IDisposable
                 pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(convId, pending));
 
             bool triggerSwitch = false;
+            ProviderLease? retiredProviderLease = null;
             lock (personaGate)
             {
                 activeDialogueCount--;
-                if (activeDialogueCount == 0 &&
-                    activeSwitchTask is null &&
-                    !string.IsNullOrEmpty(pendingTargetPersonaId) &&
-                    !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                if (activeDialogueCount == 0)
                 {
-                    triggerSwitch = true;
+                    lock (providerGate)
+                    {
+                        if (pendingProviderLease is not null)
+                        {
+                            retiredProviderLease = activeProviderLease;
+                            activeProviderLease = pendingProviderLease;
+                            pendingProviderLease = null;
+                        }
+                    }
+
+                    if (activeSwitchTask is null &&
+                        !string.IsNullOrEmpty(pendingTargetPersonaId) &&
+                        !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                    {
+                        triggerSwitch = true;
+                    }
                 }
+            }
+            if (retiredProviderLease is not null)
+            {
+                retiredProviderLease.Retire();
+                log("Applied queued model provider after in-flight dialogue finished.");
             }
             if (triggerSwitch)
                 TryStartPendingPersonaSwitch();
@@ -515,15 +643,31 @@ internal sealed class AgentCoordinator : IDisposable
         _ = ExecuteModelGenerateAsync(channel, message, payload, requestCts);
     }
 
+    private ProviderLease? TryAcquireCurrentProviderLease()
+    {
+        lock (providerGate)
+        {
+            return activeProviderLease.TryAcquire() ? activeProviderLease : null;
+        }
+    }
+
     private async Task ExecuteModelGenerateAsync(
         IMessageChannel channel,
         Envelope message,
         ModelGeneratePayload payload,
         CancellationTokenSource requestCts)
     {
+        ProviderLease? lease = TryAcquireCurrentProviderLease();
+        if (lease is null)
+        {
+            activeModelRequests.TryRemove(new KeyValuePair<string, CancellationTokenSource>(message.Id, requestCts));
+            requestCts.Dispose();
+            return;
+        }
+
         try
         {
-            ModelGenerateResultPayload result = await modelProvider
+            ModelGenerateResultPayload result = await lease.Provider
                 .GenerateAsync(payload, requestCts.Token)
                 .ConfigureAwait(false);
 
@@ -569,6 +713,7 @@ internal sealed class AgentCoordinator : IDisposable
         }
         finally
         {
+            lease.Release();
             activeModelRequests.TryRemove(new KeyValuePair<string, CancellationTokenSource>(message.Id, requestCts));
             requestCts.Dispose();
         }
@@ -955,6 +1100,15 @@ internal sealed class AgentCoordinator : IDisposable
         CancelAllActiveModelRequests();
         FailPendingDialogues("System Core is shutting down.");
         Volatile.Read(ref activeChannel)?.DisposeAsync();
-        if (ownsModelProvider) modelProvider.Dispose();
+        ProviderLease? activeToRetire;
+        ProviderLease? pendingToRetire;
+        lock (providerGate)
+        {
+            activeToRetire = activeProviderLease;
+            pendingToRetire = pendingProviderLease;
+            pendingProviderLease = null;
+        }
+        pendingToRetire?.Retire();
+        activeToRetire?.Retire();
     }
 }

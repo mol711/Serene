@@ -31,6 +31,16 @@
     <Color x:Key="SettingsStatusErrorDotColor">#C93B3B</Color>
     <Color x:Key="SettingsStatusNeutralDotColor">#7D8596</Color>
     <Color x:Key="SettingsStatusErrorTextColor">#993636</Color>
+    <Color x:Key="SettingsStatusOkTextColor">#236B43</Color>
+    <Color x:Key="SettingsStatusWarningTextColor">#8F6210</Color>
+
+    <Color x:Key="SettingsInputBackgroundColor">#FFFFFF</Color>
+    <Color x:Key="SettingsInputBorderColor">#C9CFD9</Color>
+    <Color x:Key="SettingsInputFocusBorderColor">#2F6396</Color>
+    <Color x:Key="SettingsInputTextColor">#1F2329</Color>
+    <Color x:Key="SettingsInputPlaceholderColor">#8C94A4</Color>
+    <Color x:Key="SettingsBadgeBackgroundColor">#EEF1F6</Color>
+    <Color x:Key="SettingsBadgeTextColor">#3E4656</Color>
 
     <!-- ===================================================================
          2. ブラシ (Brushes)
@@ -61,6 +71,16 @@
     <SolidColorBrush x:Key="SettingsStatusErrorDotBrush" Color="{StaticResource SettingsStatusErrorDotColor}" />
     <SolidColorBrush x:Key="SettingsStatusNeutralDotBrush" Color="{StaticResource SettingsStatusNeutralDotColor}" />
     <SolidColorBrush x:Key="SettingsStatusErrorTextBrush" Color="{StaticResource SettingsStatusErrorTextColor}" />
+    <SolidColorBrush x:Key="SettingsStatusOkTextBrush" Color="{StaticResource SettingsStatusOkTextColor}" />
+    <SolidColorBrush x:Key="SettingsStatusWarningTextBrush" Color="{StaticResource SettingsStatusWarningTextColor}" />
+
+    <SolidColorBrush x:Key="SettingsInputBackgroundBrush" Color="{StaticResource SettingsInputBackgroundColor}" />
+    <SolidColorBrush x:Key="SettingsInputBorderBrush" Color="{StaticResource SettingsInputBorderColor}" />
+    <SolidColorBrush x:Key="SettingsInputFocusBorderBrush" Color="{StaticResource SettingsInputFocusBorderColor}" />
+    <SolidColorBrush x:Key="SettingsInputTextBrush" Color="{StaticResource SettingsInputTextColor}" />
+    <SolidColorBrush x:Key="SettingsInputPlaceholderBrush" Color="{StaticResource SettingsInputPlaceholderColor}" />
+    <SolidColorBrush x:Key="SettingsBadgeBackgroundBrush" Color="{StaticResource SettingsBadgeBackgroundColor}" />
+    <SolidColorBrush x:Key="SettingsBadgeTextBrush" Color="{StaticResource SettingsBadgeTextColor}" />
 
     <!-- ===================================================================
          3. フォントと文字サイズ (Fonts & Sizes)
@@ -100,13 +120,27 @@
     <Thickness x:Key="SettingsDevGroupTitleMargin">0,0,0,8</Thickness>
     <Thickness x:Key="SettingsDevStatusMargin">0,8,0,0</Thickness>
     <Thickness x:Key="SettingsDevPreviewMargin">0,0,0,10</Thickness>
+    <Thickness x:Key="SettingsFormFieldMargin">0,0,0,14</Thickness>
+    <Thickness x:Key="SettingsFormLabelMargin">0,0,0,6</Thickness>
+    <Thickness x:Key="SettingsFormHintMargin">0,5,0,0</Thickness>
+    <Thickness x:Key="SettingsFormErrorMargin">0,5,0,0</Thickness>
+    <Thickness x:Key="SettingsFormInputPadding">10,7</Thickness>
+    <Thickness x:Key="SettingsFormPlaceholderInnerMargin">2,0,2,0</Thickness>
+    <Thickness x:Key="SettingsFormInlineGapMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="SettingsFormBadgePadding">8,3</Thickness>
+    <Thickness x:Key="SettingsFormResultPadding">12,9</Thickness>
+    <Thickness x:Key="SettingsFormResultMargin">0,10,0,0</Thickness>
+    <Thickness x:Key="SettingsFormFeedbackMargin">0,10,0,0</Thickness>
 
     <CornerRadius x:Key="SettingsSidebarItemCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="SettingsCardCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="SettingsInputCornerRadius">6</CornerRadius>
+    <CornerRadius x:Key="SettingsBadgeCornerRadius">5</CornerRadius>
 
     <sys:Double x:Key="SettingsSidebarIconSize">15</sys:Double>
     <sys:Double x:Key="SettingsStatusDotSize">9</sys:Double>
     <sys:Double x:Key="SettingsDevPreviewMaxHeight">140</sys:Double>
+    <sys:Double x:Key="SettingsFormTimeoutWidth">104</sys:Double>
 
     <!-- ===================================================================
          5. サイドバー用アイコン (Sidebar Icon Geometries)
@@ -228,6 +262,155 @@
         <Setter Property="CornerRadius" Value="{StaticResource SettingsCardCornerRadius}" />
         <Setter Property="Padding" Value="{StaticResource SettingsDevGroupPadding}" />
         <Setter Property="Margin" Value="{StaticResource SettingsDevGroupMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsFormFieldLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsBodyFontSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsSubheadingTextBrush}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsFormLabelMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsFormInlineFieldLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource SettingsFormFieldLabelStyle}">
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="SettingsFormErrorTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsStatusErrorTextBrush}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsFormErrorMargin}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="SettingsFormWarningTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsStatusWarningTextBrush}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsFormHintMargin}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="SettingsFormBadgeBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SettingsBadgeBackgroundBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource SettingsBadgeCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource SettingsFormBadgePadding}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="SettingsFormBadgeTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsCaptionFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsBadgeTextBrush}" />
+    </Style>
+
+    <Style x:Key="SettingsFormResultCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SettingsCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource SettingsInputCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource SettingsFormResultPadding}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsFormResultMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsFormTextBoxStyle" TargetType="TextBox">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsBodyFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsInputTextBrush}" />
+        <Setter Property="CaretBrush" Value="{StaticResource SettingsInputTextBrush}" />
+        <Setter Property="Background" Value="{StaticResource SettingsInputBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsInputBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="{StaticResource SettingsFormInputPadding}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="InputBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{StaticResource SettingsInputCornerRadius}">
+                        <Grid>
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="0"
+                                          Padding="0"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                            <Border Padding="{TemplateBinding Padding}"
+                                    IsHitTestVisible="False">
+                                <TextBlock x:Name="PlaceholderText"
+                                           Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                           FontFamily="{TemplateBinding FontFamily}"
+                                           FontSize="{TemplateBinding FontSize}"
+                                           Foreground="{StaticResource SettingsInputPlaceholderBrush}"
+                                           Margin="{StaticResource SettingsFormPlaceholderInnerMargin}"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False"
+                                           TextTrimming="CharacterEllipsis"
+                                           Visibility="Collapsed" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter TargetName="PlaceholderText" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SettingsFormPasswordBoxStyle" TargetType="PasswordBox">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsBodyFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsInputTextBrush}" />
+        <Setter Property="CaretBrush" Value="{StaticResource SettingsInputTextBrush}" />
+        <Setter Property="Background" Value="{StaticResource SettingsInputBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsInputBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="{StaticResource SettingsFormInputPadding}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="PasswordBox">
+                    <Border x:Name="InputBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{StaticResource SettingsInputCornerRadius}">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="0"
+                                      Padding="0"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="InputBorder" Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SettingsFormComboBoxStyle" TargetType="ComboBox">
+        <Setter Property="FontFamily" Value="{StaticResource SettingsFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource SettingsBodyFontSize}" />
+        <Setter Property="Foreground" Value="{StaticResource SettingsInputTextBrush}" />
+        <Setter Property="Background" Value="{StaticResource SettingsInputBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsInputBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="{StaticResource SettingsFormInputPadding}" />
     </Style>
 
 </ResourceDictionary>

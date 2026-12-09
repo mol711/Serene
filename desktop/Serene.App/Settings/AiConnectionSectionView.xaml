@@ -5,7 +5,123 @@
     <StackPanel>
         <TextBlock x:Name="SectionTitleText"
                    Style="{StaticResource SettingsHeadingTextStyle}" />
-        <TextBlock x:Name="PlaceholderText"
-                   Style="{StaticResource SettingsMutedTextStyle}" />
+
+        <!-- A-1: 接続先の種類 -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <TextBlock x:Name="ProviderLabelText"
+                       Style="{StaticResource SettingsFormFieldLabelStyle}" />
+            <ComboBox x:Name="ProviderComboBox"
+                      Style="{StaticResource SettingsFormComboBoxStyle}"
+                      DisplayMemberPath="Label"
+                      SelectionChanged="ProviderComboBox_SelectionChanged" />
+        </StackPanel>
+
+        <!-- A-2: エンドポイント -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <TextBlock x:Name="EndpointLabelText"
+                       Style="{StaticResource SettingsFormFieldLabelStyle}" />
+            <TextBox x:Name="EndpointTextBox"
+                     Style="{StaticResource SettingsFormTextBoxStyle}"
+                     TextChanged="EndpointTextBox_TextChanged" />
+            <TextBlock x:Name="EndpointHintText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Margin="{StaticResource SettingsFormHintMargin}" />
+            <TextBlock x:Name="EndpointErrorText"
+                       Style="{StaticResource SettingsFormErrorTextStyle}"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- A-3: モデル名 -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <TextBlock x:Name="ModelLabelText"
+                       Style="{StaticResource SettingsFormFieldLabelStyle}" />
+            <TextBox x:Name="ModelTextBox"
+                     Style="{StaticResource SettingsFormTextBoxStyle}" />
+            <TextBlock x:Name="ModelHintText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Margin="{StaticResource SettingsFormHintMargin}" />
+        </StackPanel>
+
+        <!-- A-4: API キー -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <DockPanel Margin="{StaticResource SettingsFormLabelMargin}">
+                <Border x:Name="ApiKeyStatusBadge"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource SettingsFormBadgeBorderStyle}">
+                    <TextBlock x:Name="ApiKeyStatusText"
+                               Style="{StaticResource SettingsFormBadgeTextStyle}" />
+                </Border>
+                <TextBlock x:Name="ApiKeyLabelText"
+                           Style="{StaticResource SettingsFormInlineFieldLabelStyle}" />
+            </DockPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <PasswordBox x:Name="ApiKeyPasswordBox"
+                             Grid.Column="0"
+                             Style="{StaticResource SettingsFormPasswordBoxStyle}"
+                             PasswordChanged="ApiKeyPasswordBox_PasswordChanged" />
+                <Button x:Name="ClearApiKeyButton"
+                        Grid.Column="1"
+                        Style="{StaticResource ChatSecondaryButtonStyle}"
+                        Margin="{StaticResource SettingsFormInlineGapMargin}"
+                        Click="ClearApiKey_Click"
+                        Visibility="Collapsed" />
+            </Grid>
+        </StackPanel>
+
+        <!-- A-5: 待ち時間の上限 -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <TextBlock x:Name="TimeoutLabelText"
+                       Style="{StaticResource SettingsFormFieldLabelStyle}" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBox x:Name="TimeoutTextBox"
+                         Width="{StaticResource SettingsFormTimeoutWidth}"
+                         Style="{StaticResource SettingsFormTextBoxStyle}"
+                         TextChanged="TimeoutTextBox_TextChanged" />
+                <TextBlock x:Name="TimeoutUnitText"
+                           Style="{StaticResource SettingsLabelTextStyle}"
+                           Margin="{StaticResource SettingsFormInlineGapMargin}" />
+            </StackPanel>
+            <TextBlock x:Name="TimeoutErrorText"
+                       Style="{StaticResource SettingsFormErrorTextStyle}"
+                       Visibility="Collapsed" />
+            <TextBlock x:Name="TimeoutNoticeText"
+                       Style="{StaticResource SettingsFormWarningTextStyle}"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- A-6: 接続テスト -->
+        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+            <Button x:Name="TestConnectionButton"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                    Click="TestConnection_Click" />
+            <Border x:Name="TestResultCard"
+                    Style="{StaticResource SettingsFormResultCardStyle}"
+                    Visibility="Collapsed">
+                <TextBlock x:Name="TestResultText"
+                           Style="{StaticResource SettingsValueTextStyle}" />
+            </Border>
+        </StackPanel>
+
+        <!-- 保存 / 元に戻す -->
+        <StackPanel Orientation="Horizontal"
+                    Margin="{StaticResource SettingsButtonBarMargin}">
+            <Button x:Name="SaveButton"
+                    Style="{StaticResource ChatSendButtonStyle}"
+                    Click="Save_Click" />
+            <Button x:Name="RevertButton"
+                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                    Margin="{StaticResource SettingsButtonGapMargin}"
+                    Click="Revert_Click" />
+        </StackPanel>
+
+        <TextBlock x:Name="SaveFeedbackText"
+                   Style="{StaticResource SettingsMutedTextStyle}"
+                   Margin="{StaticResource SettingsFormFeedbackMargin}"
+                   Visibility="Collapsed" />
     </StackPanel>
 </UserControl>

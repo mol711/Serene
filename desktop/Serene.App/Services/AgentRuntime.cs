@@ -1,5 +1,6 @@
 #nullable enable
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.Versioning;
 using Serene.Agent.Core;
@@ -87,6 +88,7 @@ internal sealed class AgentRuntime : IAsyncDisposable
     private readonly string agentExecutablePath;
     private readonly AgentRestartPolicy restartPolicy;
     private readonly Func<IDialogueResponder> responderFactory;
+    private readonly Func<int?>? agentTimeoutMsProvider;
     private readonly Action<string> log;
     private readonly object lifecycleGate = new();
     private CancellationTokenSource? runCts;
@@ -103,13 +105,15 @@ internal sealed class AgentRuntime : IAsyncDisposable
         string? agentExecutablePath = null,
         AgentRestartPolicy? restartPolicy = null,
         Func<IDialogueResponder>? responderFactory = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Func<int?>? agentTimeoutMsProvider = null)
     {
         this.coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         this.inProcess = inProcess;
         this.agentExecutablePath = AgentExecutableResolver.ResolveOrDefault(agentExecutablePath);
         this.restartPolicy = restartPolicy ?? new AgentRestartPolicy();
         this.log = log ?? (_ => { });
+        this.agentTimeoutMsProvider = agentTimeoutMsProvider;
         this.responderFactory = responderFactory ?? (() => DialogueResponderFactory.CreateFromEnvironment(log: m => this.log("Agent(inproc) " + m)));
 
         coordinator.ReadyChanged += ready =>
@@ -223,6 +227,7 @@ internal sealed class AgentRuntime : IAsyncDisposable
 
     private async Task RunInProcessOnceAsync(CancellationToken stop)
     {
+        // In-process mode (SERENE_AGENT_INPROCESS) runs inside the host process, so ai.timeoutSeconds is not passed via child process environment variables.
         var (systemChannel, agentChannel) = InMemoryChannel.CreatePair(
             MessageSource.System,
             MessageSource.Agent,
@@ -296,18 +301,42 @@ internal sealed class AgentRuntime : IAsyncDisposable
         }
     }
 
-    private Process StartAgentProcess(string pipeName)
+    internal static int? ResolveChildTimeoutMs(AiConnectionSettings? aiSettings) =>
+        aiSettings is null
+            ? null
+            : AiConnectionSettings.ClampTimeoutSeconds(aiSettings.TimeoutSeconds) * 1000;
+
+    internal static ProcessStartInfo BuildAgentProcessStartInfo(
+        string executablePath,
+        string pipeName,
+        int? modelTimeoutMs = null)
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = agentExecutablePath,
-            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(agentExecutablePath))!,
+            FileName = executablePath,
+            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath))!,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true
         };
         startInfo.ArgumentList.Add("--pipe");
         startInfo.ArgumentList.Add(pipeName);
+
+        if (modelTimeoutMs is > 0)
+        {
+            startInfo.Environment[LlmDialogueResponder.TimeoutEnvironmentVariable] =
+                modelTimeoutMs.Value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return startInfo;
+    }
+
+    private Process StartAgentProcess(string pipeName)
+    {
+        ProcessStartInfo startInfo = BuildAgentProcessStartInfo(
+            agentExecutablePath,
+            pipeName,
+            agentTimeoutMsProvider?.Invoke());
 
         Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Failed to start Serene.Agent process.");

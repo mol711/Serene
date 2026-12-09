@@ -19,8 +19,10 @@ public partial class MainWindow : Window, ISettingsHost
     private readonly RuntimeLinkServer runtimeLink;
     private readonly LivelyWallpaperService wallpaper;
     private readonly SettingsStore settings;
+    private readonly SecretsStore secretsStore;
     private readonly SessionLog sessionLog;
     private readonly PersonaStore personaStore;
+    private AiConnectionSettings? aiSettings;
     private string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
     private readonly AgentRuntime agentRuntime;
@@ -47,9 +49,17 @@ public partial class MainWindow : Window, ISettingsHost
     public MainWindow()
     {
         settings = new SettingsStore(options.SettingsDirectory);
+        secretsStore = new SecretsStore(options.SettingsDirectory);
         sessionLog = new SessionLog(options.SettingsDirectory);
         settingsStrings = SettingsStrings.LoadDefault(log: message => sessionLog.Append("SettingsStrings " + message));
         settings.MigrateToCurrentVersion(message => sessionLog.Append("Settings " + message));
+        aiSettings = settings.LoadAiSettings(message => sessionLog.Append("Settings " + message));
+        string initialProviderId = aiSettings is null ? AiProviderIds.Gemini : AiProviderIds.Normalize(aiSettings.Provider);
+        ResolvedApiKey initialKeyState = secretsStore.ResolveApiKey(initialProviderId, message => sessionLog.Append("Secrets " + message));
+        if (initialKeyState.DecryptionFailed)
+        {
+            RecordStatusError(settingsStrings.ErrorSecretsDecryptionFailed);
+        }
         rendererStatusText = settingsStrings.DevRendererStopped;
         expressionStatusText = settingsStrings.DevUnityWaiting;
 
@@ -58,18 +68,25 @@ public partial class MainWindow : Window, ISettingsHost
         personaStore = new PersonaStore(options.SettingsDirectory);
         PersonaResolver personaResolver = settings.LoadPersonaResolver(message => sessionLog.Append("Settings " + message));
         activePersonaId = personaResolver.FallbackPersonaId;
+        IModelProvider initialModelProvider = ModelProviderFactory.CreateFromSettings(
+            aiSettings,
+            secretsStore,
+            log: message => sessionLog.Append("AI " + message));
         agentCoordinator = new AgentCoordinator(
             new RuntimeLinkCommandBridge(runtimeLink),
             new PermissionManager(isFurnitureEditing: () => runtimeLink.State?.Room?.EditingFurniture == true),
             personaStore,
             defaultPersonaId: activePersonaId,
             log: message => sessionLog.Append("PipeA " + message),
-            personaResolver: personaResolver);
+            modelProvider: initialModelProvider,
+            personaResolver: personaResolver,
+            ownsModelProvider: true);
         agentRuntime = new AgentRuntime(
             agentCoordinator,
             options.AgentInProcess,
             options.AgentExecutable,
-            log: message => sessionLog.Append("AgentRuntime " + message));
+            log: message => sessionLog.Append("AgentRuntime " + message),
+            agentTimeoutMsProvider: () => AgentRuntime.ResolveChildTimeoutMs(aiSettings));
         InitializeComponent();
         Title = options.DisplayName;
         Loaded += OnLoaded;
@@ -96,18 +113,149 @@ public partial class MainWindow : Window, ISettingsHost
     private void NotifyStatusChanged() => StatusChanged?.Invoke();
     private void NotifyDeveloperStateChanged() => DeveloperStateChanged?.Invoke();
 
-    SettingsStatusInput ISettingsHost.GetStatusInput() => new(
-        AgentStatus: currentAgentStatus,
-        UnityConnected: runtimeLink.IsConnected,
-        UnityContractVersion: runtimeLink.PeerContractVersion,
-        AiProviderName: settingsStrings.StatusAiProviderGemini,
-        AiModelName: GeminiModelProvider.ResolveModelFromEnvironment(),
-        LastGenerationFailed: lastGenerationFailed,
-        McpTotalCount: 0,
-        McpRunningCount: 0,
-        PersonaDisplayName: assistantDisplayName,
-        ModelId: runtimeLink.State?.Character?.ModelId,
-        LastError: lastStatusError);
+    SettingsStatusInput ISettingsHost.GetStatusInput()
+    {
+        ActiveAiDisplayInfo aiDisplay = ModelProviderFactory.ResolveDisplayInfo(aiSettings, settingsStrings);
+        return new(
+            AgentStatus: currentAgentStatus,
+            UnityConnected: runtimeLink.IsConnected,
+            UnityContractVersion: runtimeLink.PeerContractVersion,
+            AiProviderName: aiDisplay.ProviderDisplayName,
+            AiModelName: aiDisplay.ModelName,
+            LastGenerationFailed: lastGenerationFailed,
+            McpTotalCount: 0,
+            McpRunningCount: 0,
+            PersonaDisplayName: assistantDisplayName,
+            ModelId: runtimeLink.State?.Character?.ModelId,
+            LastError: lastStatusError);
+    }
+
+    AiConnectionViewState ISettingsHost.GetAiConnectionState()
+    {
+        string providerId = aiSettings is null ? AiProviderIds.Gemini : AiProviderIds.Normalize(aiSettings.Provider);
+        ResolvedApiKey keyState = secretsStore.ResolveApiKey(providerId, message => sessionLog.Append("Secrets " + message));
+        if (keyState.DecryptionFailed)
+        {
+            RecordStatusError(settingsStrings.ErrorSecretsDecryptionFailed);
+        }
+
+        int timeoutSeconds = aiSettings is not null
+            ? AiConnectionSettings.ClampTimeoutSeconds(aiSettings.TimeoutSeconds)
+            : AiConnectionSettings.ClampTimeoutSeconds(
+                (int)Math.Round(Serene.Agent.Core.LlmDialogueResponder.ResolveTimeoutMsFromEnvironment() / 1000.0));
+
+        return new AiConnectionViewState(
+            ProviderId: providerId,
+            Endpoint: aiSettings?.Endpoint,
+            Model: aiSettings?.Model,
+            TimeoutSeconds: timeoutSeconds,
+            ApiKeySource: keyState.Source,
+            SecretsDecryptionFailed: keyState.DecryptionFailed);
+    }
+
+    AiConnectionSaveResult ISettingsHost.SaveAiConnection(AiConnectionSaveRequest request)
+    {
+        string providerId = AiProviderIds.Normalize(request.ProviderId);
+        string? endpoint = AiConnectionSettings.NormalizeOptionalText(request.Endpoint);
+        string effectiveEndpoint = endpoint ?? ModelProviderFactory.GetDefaultEndpoint(providerId);
+        AiEndpointValidationResult endpointValidation = AiEndpointValidator.Validate(effectiveEndpoint);
+        if (!endpointValidation.IsValid)
+        {
+            return new AiConnectionSaveResult(false, AiConnectionTester.FormatEndpointError(endpointValidation.ErrorKind, settingsStrings));
+        }
+
+        var nextSettings = new AiConnectionSettings
+        {
+            Provider = providerId,
+            Endpoint = endpoint,
+            Model = AiConnectionSettings.NormalizeOptionalText(request.Model),
+            TimeoutSeconds = AiConnectionSettings.ClampTimeoutSeconds(request.TimeoutSeconds)
+        };
+
+        try
+        {
+            if (request.NewApiKey is not null)
+            {
+                secretsStore.SaveAiApiKey(request.NewApiKey, message => sessionLog.Append("Secrets " + message));
+            }
+            else if (request.ClearStoredApiKey)
+            {
+                secretsStore.SaveAiApiKey(null, message => sessionLog.Append("Secrets " + message));
+            }
+
+            settings.SaveAiSettings(nextSettings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or PlatformNotSupportedException)
+        {
+            sessionLog.Append($"Failed to save AI connection settings ({ex.GetType().Name}).");
+            RecordStatusError(settingsStrings.AiSaveFailedMessage);
+            return new AiConnectionSaveResult(false, settingsStrings.AiSaveFailedMessage);
+        }
+
+        int previousTimeoutMs = ModelProviderFactory.ResolveEffectiveTimeoutMs(aiSettings);
+        int nextTimeoutMs = ModelProviderFactory.ResolveEffectiveTimeoutMs(nextSettings);
+        bool timeoutChanged = nextTimeoutMs != previousTimeoutMs;
+
+        aiSettings = nextSettings;
+        IModelProvider nextProvider = ModelProviderFactory.CreateFromSettings(
+            aiSettings,
+            secretsStore,
+            log: message => sessionLog.Append("AI " + message));
+        agentCoordinator.ReplaceModelProvider(nextProvider, ownsProvider: true);
+
+        lastGenerationFailed = false;
+        NotifyStatusChanged();
+
+        bool timeoutRestartRequired = false;
+        if (timeoutChanged && !options.AgentInProcess)
+        {
+            if (isWaitingForReply || agentCoordinator.HasPendingDialogue || isAgentRestarting)
+            {
+                timeoutRestartRequired = true;
+            }
+            else
+            {
+                _ = ((ISettingsHost)this).RestartAgentAsync();
+            }
+        }
+
+        return new AiConnectionSaveResult(true, settingsStrings.AiSavedMessage, TimeoutRestartRequired: timeoutRestartRequired);
+    }
+
+    Task<AiConnectionTestResult> ISettingsHost.TestAiConnectionAsync(AiConnectionSaveRequest draft, CancellationToken cancellationToken)
+    {
+        string providerId = AiProviderIds.Normalize(draft.ProviderId);
+        var draftSettings = new AiConnectionSettings
+        {
+            Provider = providerId,
+            Endpoint = AiConnectionSettings.NormalizeOptionalText(draft.Endpoint),
+            Model = AiConnectionSettings.NormalizeOptionalText(draft.Model),
+            TimeoutSeconds = AiConnectionSettings.ClampTimeoutSeconds(draft.TimeoutSeconds)
+        };
+
+        string? effectiveApiKey;
+        if (!string.IsNullOrWhiteSpace(draft.NewApiKey))
+        {
+            effectiveApiKey = draft.NewApiKey.Trim();
+        }
+        else if (draft.ClearStoredApiKey)
+        {
+            effectiveApiKey = string.Equals(providerId, AiProviderIds.Gemini, StringComparison.Ordinal)
+                ? Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable)
+                : null;
+        }
+        else
+        {
+            effectiveApiKey = secretsStore.ResolveApiKey(providerId, message => sessionLog.Append("Secrets " + message)).Value;
+        }
+
+        return AiConnectionTester.TestAsync(
+            draftSettings,
+            effectiveApiKey,
+            settingsStrings,
+            log: message => sessionLog.Append("AiTest " + message),
+            cancellationToken: cancellationToken);
+    }
 
     DeveloperViewState ISettingsHost.GetDeveloperState() => new(
         RendererStatus: rendererStatusText,
@@ -216,8 +364,9 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void RecordStatusError(string? message)
     {
-        string? apiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
-        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, apiKey);
+        string? envApiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
+        string? storedApiKey = secretsStore.LoadAiApiKey().AiApiKey;
+        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, envApiKey, storedApiKey);
         if (string.IsNullOrEmpty(sanitized)) return;
 
         lastStatusError = new RecentStatusError(DateTimeOffset.Now, sanitized);
