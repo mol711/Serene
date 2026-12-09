@@ -47,6 +47,9 @@ namespace Serene.Shared.Contract
         public const string StateChanged = "state.changed";
         public const string StateRequest = "state.request";
         public const string Error = "error";
+        public const string ToolsChanged = "tools.changed";
+        public const string ToolCall = "tool.call";
+        public const string ToolResult = "tool.result";
     }
 
     // Codes of the "error" message (message-contract 3.3, 4.1).
@@ -196,6 +199,17 @@ namespace Serene.Shared.Contract
     {
         public const string Agent = "agent";
         public const string Unity = "unity";
+    }
+
+    // tool.result status values (message-contract 5.7, contract version 1.3).
+    public static class ToolResultStatus
+    {
+        public const string Ok = "ok";
+        public const string Denied = "denied";
+        public const string Failed = "failed";
+        public const string Timeout = "timeout";
+        static readonly string[] All = { Ok, Denied, Failed, Timeout };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
     static class Vocabulary

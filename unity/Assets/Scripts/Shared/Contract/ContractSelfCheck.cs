@@ -10,7 +10,7 @@ namespace Serene.Shared.Contract
     public static class ContractSelfCheck
     {
         public const string ExpectedJson =
-            "{\"contractVersion\":\"1.2\",\"id\":\"00000000-0000-0000-0000-0000000000a1\",\"kind\":\"response\"," +
+            "{\"contractVersion\":\"1.3\",\"id\":\"00000000-0000-0000-0000-0000000000a1\",\"kind\":\"response\"," +
             "\"type\":\"dialogue.reply\",\"replyTo\":\"00000000-0000-0000-0000-0000000000a0\",\"source\":\"agent\"," +
             "\"seq\":2,\"sentAt\":1796371203500,\"payload\":{\"conversationId\":\"main\",\"text\":\"おつかれさま\\\"\\\\\"," +
             "\"emotion\":{\"components\":{\"joy\":0.7,\"surprise\":0.25},\"dominant\":\"joy\",\"mood\":{\"valence\":-0.4,\"arousal\":0.5}}}}";
@@ -68,7 +68,7 @@ namespace Serene.Shared.Contract
                 return "Decoded payload differs.";
 
             const string withUnknownAndNull =
-                "{\"contractVersion\":\"1.3\",\"id\":\"x\",\"kind\":\"command\",\"type\":\"action.intent\",\"correlationId\":null," +
+                "{\"contractVersion\":\"1.4\",\"id\":\"x\",\"kind\":\"command\",\"type\":\"action.intent\",\"correlationId\":null," +
                 "\"source\":\"agent\",\"seq\":1,\"sentAt\":1,\"added\":true," +
                 "\"payload\":{\"decisionId\":\"d\",\"expiresAt\":5,\"intent\":{\"name\":\"sit\",\"furnitureId\":null,\"added\":[1]}}}";
             Envelope intent = ContractJson.Decode(Encoding.UTF8.GetBytes(withUnknownAndNull));
@@ -76,7 +76,7 @@ namespace Serene.Shared.Contract
             if (intent.CorrelationId != null || action.Intent.Name != IntentNames.Sit || action.Intent.FurnitureId != null || action.ExpiresAt != 5)
                 return "Unknown fields or null values were not handled as 'not specified'.";
             if (ContractVersion.Check(intent.ContractVersion) != VersionCompatibility.MinorDiffers)
-                return "Version 1.3 should be a minor difference.";
+                return "Version 1.4 should be a minor difference.";
 
             try
             {
