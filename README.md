@@ -1,13 +1,15 @@
 # Serene
 
-Serene は、ハッカソンでチーム開発している 3Dルームアプリです。元は個人開発の **Monia** の試作です。
+Serene は、ハッカソンでチーム開発している 3Dルームアプリです。PC の中の 3D の部屋で、AI キャラクター（既定は もがな）と会話して過ごせます。元は個人開発の **Monia** の試作です。
 
 ## 構成
 
 | フォルダー | 内容 |
 |---|---|
-| `unity/` | Unityプロジェクト。部屋・キャラクター描画、家具編集、保存、アニメーション、表情通信 |
-| `desktop/Serene.App/` | Windowsアプリ（WPF / .NET 10）。静止画、3D起動終了、表情通信、Lively連携 |
+| `unity/` | Unityプロジェクト。部屋・キャラクター描画、家具編集、保存、アニメーション、AI からの表情・動作・ジェスチャーの実行、モデル切り替え |
+| `desktop/Serene.App/` | Windowsアプリ（WPF / .NET 10）。会話画面、人格と会話履歴、Unity・AI処理との通信、3D起動終了、Lively連携 |
+| `desktop/Serene.Agent/`・`desktop/Serene.Agent.Core/` | AI処理（Gemini との会話、返事から表情・動作の指示を作る）。本体とは別のプログラム |
+| `tools/` | 配布 ZIP の作成（`Publish-Serene.ps1`）、Unity 共有 ZIP の作成 |
 | `docs/` | 概要と開発範囲、目標の設計とメッセージ契約、構成・ファイルと関数の責務、拡張手順、制作・確認手順（入口は `docs/README.md`） |
 | `tests/RegressionTests/` | 共通処理と通信の回帰テスト |
 | `licenses/` | 第三者パッケージ・素材の出典とライセンス |
@@ -36,7 +38,7 @@ Unityのレジストリ依存パッケージはインターネットから取得
 
 共有用ZIPは、このフォルダーで `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Export-UnityShare.ps1` を実行すると `artifacts/` に作成されます。素材・`.meta`・Packages・ProjectSettings・手順書を含め、Library・Temp・UserSettings・ビルド・ローカル購入素材は除外します。ZIPはすべて展開してから開きます。
 
-Windowsアプリは .NET 10 SDK を用意し、このディレクトリで実行します。
+Windowsアプリは .NET 10 SDK を用意し、**`Start-Serene.cmd`** をダブルクリックします（PowerShell は不要。ビルドしてから起動し、`artifacts/renderer/Serene.exe` があれば「3Dを起動」で自動的に使います）。PowerShell から起動する場合は次のとおりです。
 
 ```powershell
 dotnet run --project .\desktop\Serene.App\Serene.App.csproj
@@ -58,6 +60,8 @@ Unityだけでもルーム編集や動作を確認できます。Windowsアプ�
 | Ctrl+Z / Ctrl+Y | 元に戻す・やり直す |
 | `1`〜`4` | 待機・歩行・座り・作業モーションのプレビュー |
 | `5` / `6` | FurnitureSeatを設定した家具へ移動して座る・作業する（編集モード内） |
+| `7` | ジェスチャーを順に再生（立って待機しているとき、編集モード内） |
+| `M` | 3D モデルを切り替える（本体の人格も対応するものに切り替わる） |
 | Save / Rooms | 配置保存・ルーム選択・初期配置リセット |
 
 操作の詳細と制限は [確認手順](docs/verification.md)、制作は [アニメーション](docs/animation.md)・[3Dモデル](docs/models.md) を参照してください。
@@ -66,8 +70,8 @@ Unityだけでもルーム編集や動作を確認できます。Windowsアプ�
 
 - Unityの保存先：`%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
 - Windowsアプリの設定・ログ：`%LOCALAPPDATA%\Serene\`
-- 表情用Named Pipe：`Serene.Character.Expression`（Windowsのみ）
-- 通信名の共通上書き：`SERENE_PIPE_NAME`（両プロセスへ同じ値を設定）
+- 本体と Unity の Named Pipe：`Serene.Runtime`（Windowsのみ）。通信名の共通上書き：`SERENE_PIPE_NAME`（両プロセスへ同じ値を設定）
+- Gemini の API キー：ユーザー環境変数 `SERENE_GEMINI_API_KEY`（設定方法は [配布物の受け取り・起動](docs/distribution.md)）
 - Lively対象ディスプレイ：`SERENE_LIVELY_MONITOR`（既定1）
 - Lively用環境変数：`SERENE_LIVELY_EXE` / `SERENE_LIVELY_WALLPAPER_FOLDER`
 
@@ -75,9 +79,9 @@ Unityだけでもルーム編集や動作を確認できます。Windowsアプ�
 
 ## チーム開発
 
-製品名、キャラクター・部屋のデザイン、UI/UXはチームで決めます。役割は開発計画を共有してから決定します。AI接続、会話UI、会話に応じた反応は未実装です。[概要・現状・ハッカソンの範囲](docs/overview.md)、これから作る部分の設計は[システム構成](docs/system-design.md)と[メッセージ契約](docs/message-contract.md)を参照してください。
+キャラクター・部屋のデザイン、UI/UXはチームで決めます。今の状態と日程は [概要・現状・ハッカソンの範囲](docs/overview.md)、担当ごとの最初の作業は [first-tasks.md](docs/first-tasks.md)、設計は [システム構成](docs/system-design.md) と [メッセージ契約](docs/message-contract.md) にあります。
 
-新しいリポジトリを作る際は、このフォルダーの**中身**を新しいルートへコピーしてください。Git履歴、キャッシュ、ビルド結果、個人設定、検証用の購入キャラクターは同梱していません。新しいGitリポジトリの初期化・コミット・公開は未実施です。
+開発は git flow で進めます。作業ごとに `develop` から `feature/<名前>` ブランチを作り、GitHub の Pull Request で `develop` に入れます。`develop` へ直接コミットしません。
 
 ## ライセンス
 
