@@ -28,10 +28,16 @@ static class McpTests
         ("u4 contract 1.3 MCP types round trip and 1.2 peer connects without disconnecting", Contract13And12Compatibility),
         ("u4 agent toolCall sends tool.call, stops at 3 calls, skips unknown or invalid args and keeps empty-tool prompt identical", AgentToolCallingRules),
         ("u4 tool policies default by readOnlyHint, exclude denied tools, keep session-allow in memory and enforce approval timeout and cancel", PolicyAndApprovalRules),
+        ("u5 agent resolves near-miss tool names (server.tool, server:tool, tool only) and rejects ambiguous ones", Sync(ToolNameResolution)),
         ("u4 tool result formatter extracts text only and truncates over 4000 characters with suffix", Sync(ResultTruncationAndTextOnly)),
         ("u4 forbidden characters in command and args are rejected before save and before launch", ForbiddenCommandAndArgCharacters),
         ("u4 MCP DPAPI secrets stay out of settings.json and logs while preserving aiApiKey", Sync(SecretsIsolationAndPreservation)),
         ("u4 dummy stdio MCP server lifecycle, Pipe A approve/deny/truncate/timeout/env and clean process exit", DummyMcpServerEndToEndAndCleanup),
+        ("u5 MCP server crash error prepends Japanese summary from Settings.ja.json and redacts secrets", McpServerCrashErrorJapaneseHeaderAndRedaction),
+        ("u5 MCP server exiting right after tools/list becomes Error instead of Running", McpServerExitAfterListBecomesError),
+        ("u5 MCP server not responding to ping becomes Error and TestServerAsync reports healthy vs failed", McpServerPingTimeoutAndTestResult),
+        ("u5 MCP server stderr keeps last 10 lines and redacts secret env values", McpServerStderrCapAndRedaction),
+        ("u5 MCP tool isError records last tool failure on server and subsequent success clears it", McpServerToolIsErrorRecordedAndClearedOnSuccess),
     };
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
@@ -669,7 +675,9 @@ static class McpTests
             log: logs.Enqueue,
             startupTimeout: TimeSpan.FromSeconds(15),
             toolCallTimeout: TimeSpan.FromSeconds(1),
-            shutdownTimeout: TimeSpan.FromSeconds(3));
+            shutdownTimeout: TimeSpan.FromSeconds(3),
+            startupSettleDelay: TimeSpan.FromMilliseconds(50),
+            pingTimeout: TimeSpan.FromSeconds(3));
 
         int firstPid = 0;
         int secondPid = 0;
@@ -835,5 +843,284 @@ static class McpTests
         {
             Check(!line.Contains(FakeMcpSecret, StringComparison.Ordinal), "Log leaked MCP secret: " + line);
         }
+    });
+
+    static Task McpServerCrashErrorJapaneseHeaderAndRedaction() => TemporaryAsync(async dir =>
+    {
+        SettingsStrings strings = SettingsStrings.LoadDefault();
+
+        // 1. Unit tests for FormatServerProcessError: exit code, no exit code (startup/runtime), secret redaction, custom wording.
+        string withCode = McpServerManager.FormatServerProcessError(
+            new IOException($"MCP server process exited unexpectedly (exit code: 1). Token={FakeMcpSecret}"),
+            new[] { $"fatal error with {FakeMcpSecret}" },
+            new[] { FakeMcpSecret },
+            strings,
+            duringStartup: false);
+        Check(withCode.StartsWith("サーバーが終了しました（終了コード 1）。下はサーバーが出した文です。", StringComparison.Ordinal),
+            "Exit-code error must start with Japanese header: " + withCode);
+        Check(!withCode.Contains(FakeMcpSecret, StringComparison.Ordinal), "Formatted MCP error must redact secrets");
+        Check(withCode.Contains("fatal error", StringComparison.Ordinal), "Formatted MCP error should retain stderr detail");
+
+        string startupNoCode = McpServerManager.FormatServerProcessError(
+            new IOException("Connection refused"),
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            strings,
+            duringStartup: true);
+        Check(startupNoCode.StartsWith("サーバーを起動できませんでした。下はエラーの内容です。", StringComparison.Ordinal),
+            "Startup error without exit code must start with Japanese header: " + startupNoCode);
+
+        string runtimeNoCode = McpServerManager.FormatServerProcessError(
+            new IOException("Transport closed unexpectedly"),
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            strings,
+            duringStartup: false);
+        Check(runtimeNoCode.StartsWith("サーバーが終了しました。下はサーバーが出した文です。", StringComparison.Ordinal),
+            "Runtime crash without exit code must start with Japanese header: " + runtimeNoCode);
+
+        SettingsStrings custom = strings with
+        {
+            McpErrorServerExitedWithCodeAndDetailTemplate = "カスタム終了({exitCode}): {detail}"
+        };
+        string customFormatted = McpServerManager.FormatServerProcessError(
+            new IOException("process exited with code 2"),
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            custom,
+            duringStartup: false);
+        Check(customFormatted.StartsWith("カスタム終了(2):", StringComparison.Ordinal), "Custom SettingsStrings must override MCP crash header");
+
+        // 2. Real crashing stdio server (DummyMcpServer --exit-code 1 --stderr ...) -> LastError starts with Japanese summary.
+        string dummyExe = ResolveDummyMcpServerExe();
+        var settings = new SettingsStore(dir);
+        var secrets = new SecretsStore(dir);
+        await using var manager = new McpServerManager(
+            settings,
+            secrets,
+            startupTimeout: TimeSpan.FromSeconds(10),
+            settingsStrings: strings);
+
+        McpServerSaveResult saved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "crashing",
+            Command: dummyExe,
+            Args: new[] { "--exit-code", "1", "--stderr", "crash-detail-from-dummy" },
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(saved.Succeeded);
+
+        McpServerStatusSnapshot snap = manager.GetServerSnapshots().Single();
+        Check(snap.RunState == McpServerRunState.Error, $"Expected Error state for exiting server, got {snap.RunState}");
+        Check(!string.IsNullOrWhiteSpace(snap.LastError), "LastError must be populated");
+        Check(snap.LastError.StartsWith("サーバーが", StringComparison.Ordinal),
+            "Real crashing MCP server LastError must begin with Japanese header, got: " + snap.LastError);
+        Check(snap.LastError.Contains("crash-detail-from-dummy", StringComparison.Ordinal),
+            "Real crashing MCP server LastError must include server stderr detail, got: " + snap.LastError);
+    });
+
+    static Task McpServerExitAfterListBecomesError() => TemporaryAsync(async dir =>
+    {
+        Check(McpServerManager.DefaultStartupSettleDelay == TimeSpan.FromSeconds(2),
+            "Default startup settle delay must be 2 seconds");
+
+        string dummyExe = ResolveDummyMcpServerExe();
+        var settings = new SettingsStore(dir);
+        var secrets = new SecretsStore(dir);
+        await using var manager = new McpServerManager(
+            settings,
+            secrets,
+            startupTimeout: TimeSpan.FromSeconds(10),
+            settingsStrings: SettingsStrings.LoadDefault(),
+            startupSettleDelay: TimeSpan.FromMilliseconds(300),
+            pingTimeout: TimeSpan.FromSeconds(2));
+
+        McpServerSaveResult saved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "exit-after-list",
+            Command: dummyExe,
+            Args: new[] { "--exit-after-list", "--stderr", "no allowed directories configured" },
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(saved.Succeeded);
+
+        McpServerStatusSnapshot snap = manager.GetServerSnapshots().Single();
+        Check(snap.RunState == McpServerRunState.Error,
+            $"Server exiting right after tools/list must become Error, got {snap.RunState}");
+        Check(snap.ToolCount == 0, $"Errored server must report 0 tools, got {snap.ToolCount}");
+        Check(!string.IsNullOrWhiteSpace(snap.LastError) && snap.LastError.StartsWith("サーバーが", StringComparison.Ordinal),
+            "Exit-after-list error must start with Japanese summary: " + snap.LastError);
+        Check(snap.RecentStderrLines.Any(l => l.Contains("no allowed directories configured", StringComparison.Ordinal)),
+            "RecentStderrLines must capture stderr emitted before exit");
+    });
+
+    static Task McpServerPingTimeoutAndTestResult() => TemporaryAsync(async dir =>
+    {
+        string dummyExe = ResolveDummyMcpServerExe();
+        SettingsStrings strings = SettingsStrings.LoadDefault();
+        var settings = new SettingsStore(dir);
+        var secrets = new SecretsStore(dir);
+        await using var manager = new McpServerManager(
+            settings,
+            secrets,
+            startupTimeout: TimeSpan.FromSeconds(10),
+            settingsStrings: strings,
+            startupSettleDelay: TimeSpan.FromMilliseconds(50),
+            pingTimeout: TimeSpan.FromMilliseconds(250));
+
+        // 1. Server that ignores ping -> becomes Error on start and TestServerAsync returns failed with ping timeout message.
+        McpServerSaveResult hangSaved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "hang-ping",
+            Command: dummyExe,
+            Args: new[] { "--hang-ping" },
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(hangSaved.Succeeded && !string.IsNullOrEmpty(hangSaved.ServerId));
+
+        McpServerStatusSnapshot hangSnap = manager.GetServerSnapshots().Single();
+        Check(hangSnap.RunState == McpServerRunState.Error, $"Unresponsive ping server must be Error, got {hangSnap.RunState}");
+        Check(hangSnap.LastError != null && hangSnap.LastError.Contains("ping", StringComparison.Ordinal),
+            "Ping timeout error must mention ping: " + hangSnap.LastError);
+
+        McpServerTestResult hangTest = await manager.TestServerAsync(hangSaved.ServerId!);
+        Check(!hangTest.Succeeded && !string.IsNullOrWhiteSpace(hangTest.ErrorMessage));
+        Check(hangTest.ErrorMessage!.Contains("ping", StringComparison.Ordinal));
+
+        // 2. Healthy server -> TestServerAsync succeeds with tool count and ping latency formatted by SettingsStrings.
+        McpServerSaveResult okSaved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "healthy",
+            Command: dummyExe,
+            Args: Array.Empty<string>(),
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(okSaved.Succeeded && !string.IsNullOrEmpty(okSaved.ServerId));
+
+        McpServerTestResult okTest = await manager.TestServerAsync(okSaved.ServerId!);
+        Check(okTest.Succeeded, "Healthy server test must succeed: " + okTest.ErrorMessage);
+        Check(okTest.ToolCount == 6 && okTest.PingElapsedMs is >= 0);
+        string formatted = strings.FormatMcpTestSuccess(okTest.ToolCount, okTest.PingElapsedMs!.Value);
+        Check(formatted.StartsWith("正常（ツール 6 件、応答 ", StringComparison.Ordinal) && formatted.EndsWith(" ms）", StringComparison.Ordinal),
+            "Unexpected formatted test success: " + formatted);
+
+        // 3. Server that answers ping with -32601 (does not implement ping) is still alive -> Running.
+        McpServerSaveResult noPingSaved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "no-ping",
+            Command: dummyExe,
+            Args: new[] { "--no-ping" },
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(noPingSaved.Succeeded && !string.IsNullOrEmpty(noPingSaved.ServerId));
+        McpServerStatusSnapshot noPingSnap = manager.GetServerSnapshots().Single(s => s.Name == "no-ping");
+        Check(noPingSnap.RunState == McpServerRunState.Running,
+            $"A server answering ping with Method not found must be Running, got {noPingSnap.RunState}: {noPingSnap.LastError}");
+    });
+
+    static Task McpServerStderrCapAndRedaction() => TemporaryAsync(async dir =>
+    {
+        string dummyExe = ResolveDummyMcpServerExe();
+        var settings = new SettingsStore(dir);
+        var secrets = new SecretsStore(dir);
+        await using var manager = new McpServerManager(
+            settings,
+            secrets,
+            startupTimeout: TimeSpan.FromSeconds(10),
+            settingsStrings: SettingsStrings.LoadDefault(),
+            startupSettleDelay: TimeSpan.FromMilliseconds(100),
+            pingTimeout: TimeSpan.FromSeconds(3));
+
+        McpServerSaveResult saved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "noisy",
+            Command: dummyExe,
+            Args: new[] { "--emit-stderr-lines", "15" },
+            EnvNames: new[] { "DUMMY_SECRET" },
+            SecretEnvUpdates: new Dictionary<string, string> { ["DUMMY_SECRET"] = FakeMcpSecret },
+            Enabled: true));
+        Check(saved.Succeeded);
+
+        await WaitUntil(() => manager.GetServerSnapshots().Single().RecentStderrLines.Count == McpServerManager.MaxCapturedStderrLines,
+            "10 stderr lines captured");
+
+        McpServerStatusSnapshot snap = manager.GetServerSnapshots().Single();
+        Check(snap.RunState == McpServerRunState.Running);
+        Check(snap.RecentStderrLines.Count == 10, $"Expected 10 stderr lines, got {snap.RecentStderrLines.Count}");
+        Check(snap.RecentStderrLines[0].StartsWith("stderr-line-6 ", StringComparison.Ordinal),
+            "Oldest kept stderr line should be line 6, got: " + snap.RecentStderrLines[0]);
+        Check(snap.RecentStderrLines[9].StartsWith("stderr-line-15 ", StringComparison.Ordinal),
+            "Newest kept stderr line should be line 15, got: " + snap.RecentStderrLines[9]);
+        foreach (string line in snap.RecentStderrLines)
+        {
+            Check(!line.Contains(FakeMcpSecret, StringComparison.Ordinal), "Stderr line leaked secret: " + line);
+            Check(line.Contains("[REDACTED]", StringComparison.Ordinal), "Stderr line must redact secret: " + line);
+        }
+    });
+
+    static void ToolNameResolution()
+    {
+        string[] names = { "files/list_allowed_directories", "files/read_text_file", "notes/read_text_file" };
+        Check(LlmDialogueResponder.ResolveToolName("files/read_text_file", names) == "files/read_text_file");
+        Check(LlmDialogueResponder.ResolveToolName("files.list_allowed_directories", names) == "files/list_allowed_directories");
+        Check(LlmDialogueResponder.ResolveToolName("files:list_allowed_directories", names) == "files/list_allowed_directories");
+        Check(LlmDialogueResponder.ResolveToolName("files__read_text_file", names) == "files/read_text_file");
+        Check(LlmDialogueResponder.ResolveToolName("list_allowed_directories", names) == "files/list_allowed_directories");
+        Check(LlmDialogueResponder.ResolveToolName("read_text_file", names) is null, "Ambiguous tool part must not resolve");
+        Check(LlmDialogueResponder.ResolveToolName("files.write_file", names) is null);
+        Check(LlmDialogueResponder.ResolveToolName("", names) is null);
+    }
+
+    static Task McpServerToolIsErrorRecordedAndClearedOnSuccess() => TemporaryAsync(async dir =>
+    {
+        string dummyExe = ResolveDummyMcpServerExe();
+        SettingsStrings strings = SettingsStrings.LoadDefault();
+        var settings = new SettingsStore(dir);
+        var secrets = new SecretsStore(dir);
+        await using var manager = new McpServerManager(
+            settings,
+            secrets,
+            startupTimeout: TimeSpan.FromSeconds(10),
+            settingsStrings: strings,
+            startupSettleDelay: TimeSpan.FromMilliseconds(50),
+            pingTimeout: TimeSpan.FromSeconds(3));
+
+        McpServerSaveResult saved = await manager.SaveServerAsync(new McpServerSaveRequest(
+            ExistingServerId: null,
+            Name: "dummy",
+            Command: dummyExe,
+            Args: Array.Empty<string>(),
+            EnvNames: Array.Empty<string>(),
+            SecretEnvUpdates: new Dictionary<string, string>(),
+            Enabled: true));
+        Check(saved.Succeeded);
+        manager.SetToolPolicy("dummy/echo", McpToolPolicy.AllowForSession);
+
+        // 1. Tool returns isError=true -> tool.result is still Failed/tool_error, and LastToolFailure is recorded on the server.
+        ToolResultPayload errRes = await manager.CallToolAsync(
+            new ToolCallPayload { ConversationId = "main", Name = "dummy/echo", ArgumentsJson = """{"message":"__IS_ERROR__:access denied"}""" },
+            "もがな");
+        Check(errRes.Status == ToolResultStatus.Failed && errRes.Reason == "tool_error" && errRes.Text == "access denied");
+
+        McpServerStatusSnapshot afterErr = manager.GetServerSnapshots().Single();
+        Check(afterErr.LastToolFailure != null && afterErr.LastToolFailure.ToolName == "echo",
+            "LastToolFailure must record tool name after isError=true");
+        string failureText = strings.FormatMcpLastToolFailure(afterErr.LastToolFailure!.ToolName, afterErr.LastToolFailure.Timestamp);
+        Check(failureText.StartsWith("最後のツールの呼び出しが失敗しました（echo、", StringComparison.Ordinal),
+            "Unexpected formatted last tool failure: " + failureText);
+
+        // 2. Subsequent successful tool call clears LastToolFailure.
+        ToolResultPayload okRes = await manager.CallToolAsync(
+            new ToolCallPayload { ConversationId = "main", Name = "dummy/echo", ArgumentsJson = """{"message":"ok"}""" },
+            "もがな");
+        Check(okRes.Status == ToolResultStatus.Ok && okRes.Text == "echo:ok");
+
+        McpServerStatusSnapshot afterOk = manager.GetServerSnapshots().Single();
+        Check(afterOk.LastToolFailure == null, "LastToolFailure must clear after a successful tool call");
     });
 }

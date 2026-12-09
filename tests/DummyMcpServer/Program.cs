@@ -9,12 +9,21 @@ using System.Text.Json.Nodes;
 internal static class Program
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static bool exitAfterList;
+    private static bool hangPing;
+    private static bool noPing;
+    private static string? exitAfterListStderr;
 
     private static async Task<int> Main(string[] args)
     {
         Console.InputEncoding = Utf8NoBom;
         Console.OutputEncoding = Utf8NoBom;
 
+        if (TryHandleImmediateExit(args, out int exitCode))
+            return exitCode;
+
+        ConfigureRuntimeModes(args);
+        EmitStartupStderrIfRequested(args);
         WritePidFileIfRequested(args);
 
         using var reader = new StreamReader(Console.OpenStandardInput(), Utf8NoBom, detectEncodingFromByteOrderMarks: false);
@@ -26,14 +35,92 @@ internal static class Program
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            JsonNode? response = await HandleLineAsync(line).ConfigureAwait(false);
+            (JsonNode? response, bool shouldExitAfterResponse) = await HandleLineAsync(line).ConfigureAwait(false);
             if (response is not null)
             {
                 await writer.WriteLineAsync(response.ToJsonString()).ConfigureAwait(false);
             }
+            if (shouldExitAfterResponse)
+            {
+                if (!string.IsNullOrEmpty(exitAfterListStderr))
+                    Console.Error.WriteLine(exitAfterListStderr);
+                return 1;
+            }
         }
 
         return 0;
+    }
+
+    private static bool TryHandleImmediateExit(string[] args, out int exitCode)
+    {
+        int? configuredCode = null;
+        string? stderrMessage = null;
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--exit-code", StringComparison.Ordinal) &&
+                int.TryParse(args[i + 1], out int parsed))
+            {
+                configuredCode = parsed;
+            }
+            else if (string.Equals(args[i], "--stderr", StringComparison.Ordinal))
+            {
+                stderrMessage = args[i + 1];
+            }
+        }
+
+        if (configuredCode is null)
+        {
+            exitCode = 0;
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(stderrMessage))
+            Console.Error.WriteLine(stderrMessage);
+
+        exitCode = configuredCode.Value;
+        return true;
+    }
+
+    private static void ConfigureRuntimeModes(string[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--exit-after-list", StringComparison.Ordinal))
+            {
+                exitAfterList = true;
+            }
+            else if (string.Equals(args[i], "--no-ping", StringComparison.Ordinal))
+            {
+                noPing = true;
+            }
+            else if (string.Equals(args[i], "--hang-ping", StringComparison.Ordinal))
+            {
+                hangPing = true;
+            }
+            else if (string.Equals(args[i], "--stderr", StringComparison.Ordinal) && i + 1 < args.Length)
+            {
+                exitAfterListStderr = args[i + 1];
+            }
+        }
+    }
+
+    private static void EmitStartupStderrIfRequested(string[] args)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--emit-stderr-lines", StringComparison.Ordinal) &&
+                int.TryParse(args[i + 1], out int count) &&
+                count > 0)
+            {
+                string secret = Environment.GetEnvironmentVariable("DUMMY_SECRET") ?? string.Empty;
+                for (int n = 1; n <= count; n++)
+                {
+                    string suffix = string.IsNullOrEmpty(secret) ? string.Empty : $" secret={secret}";
+                    Console.Error.WriteLine($"stderr-line-{n}{suffix}");
+                }
+                break;
+            }
+        }
     }
 
     private static void WritePidFileIfRequested(string[] args)
@@ -49,7 +136,7 @@ internal static class Program
         }
     }
 
-    private static async Task<JsonNode?> HandleLineAsync(string line)
+    private static async Task<(JsonNode? Response, bool ShouldExitAfterResponse)> HandleLineAsync(string line)
     {
         JsonNode? root;
         try
@@ -58,36 +145,40 @@ internal static class Program
         }
         catch (JsonException)
         {
-            return null;
+            return (null, false);
         }
 
         if (root is not JsonObject req)
-            return null;
+            return (null, false);
 
         string? method = req["method"]?.GetValue<string>();
         JsonNode? id = req["id"]?.DeepClone();
 
         // Notifications have no "id" -> never send a JSON-RPC response.
         if (id is null)
-            return null;
+            return (null, false);
 
         if (string.IsNullOrEmpty(method))
-            return ErrorResponse(id, -32600, "Invalid Request");
+            return (ErrorResponse(id, -32600, "Invalid Request"), false);
 
         switch (method)
         {
             case "initialize":
-                return HandleInitialize(id, req["params"] as JsonObject);
+                return (HandleInitialize(id, req["params"] as JsonObject), false);
             case "ping":
-                return ResultResponse(id, new JsonObject());
+                if (hangPing)
+                    return (null, false);
+                if (noPing)
+                    return (ErrorResponse(id, -32601, "Method not found: ping"), false);
+                return (ResultResponse(id, new JsonObject()), false);
             case "tools/list":
-                return HandleListTools(id);
+                return (HandleListTools(id), exitAfterList);
             case "tools/call":
-                return await HandleCallToolAsync(id, req["params"] as JsonObject).ConfigureAwait(false);
+                return (await HandleCallToolAsync(id, req["params"] as JsonObject).ConfigureAwait(false), false);
             default:
                 // Returning -32601 (Method not found) lets ModelContextProtocol.Core 2.4.1's
                 // server/discover probe fall back immediately to initialize.
-                return ErrorResponse(id, -32601, $"Method not found: {method}");
+                return (ErrorResponse(id, -32601, $"Method not found: {method}"), false);
         }
     }
 
@@ -235,6 +326,9 @@ internal static class Program
             case "echo":
             {
                 string message = arguments?["message"]?.GetValue<string>() ?? string.Empty;
+                const string errorPrefix = "__IS_ERROR__:";
+                if (message.StartsWith(errorPrefix, StringComparison.Ordinal))
+                    return ToolTextResult(id, message[errorPrefix.Length..], isError: true);
                 return ToolTextResult(id, "echo:" + message);
             }
             case "write_note":

@@ -47,6 +47,7 @@ static class ChatUiTests
         {
             "senderUser", "senderAssistant", "sendButton", "retryButton", "restartAgentButton", "openSettingsButton",
             "developerSectionTitle", "inputPlaceholder", "emptyHistoryMessage", "thinkingMessage",
+            "queuedMessageBadge", "queueFullNotice",
             "statusStarting", "statusReady", "statusReconnecting", "statusVersionMismatch",
             "statusFailed", "statusStopped", "statusPersonaSwitched", "statusUsingTool",
             "toolApprovalTitleTemplate", "toolApprovalToolLabel", "toolApprovalArgumentsLabel",
