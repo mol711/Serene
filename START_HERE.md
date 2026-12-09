@@ -55,4 +55,4 @@
 | 「別のUnityが同じプロジェクトを開いている」 | 既に開いているEditorを使用。二重起動しない |
 | Named Pipeの使用中エラー | EditorのPlayとビルド済みアプリは片方ずつ起動 |
 
-UniVRM・UniGLTF・lilToonとデモ素材は同梱済みです。素材の出典・ライセンスは `licenses/THIRD_PARTY.md` と各パッケージ内を参照してください。AI会話機能は今後の開発範囲です。
+UniVRM・UniGLTF・lilToonとデモ素材は同梱済みです。素材の出典・ライセンスは `licenses/THIRD_PARTY.md` と各パッケージ内を参照してください。AI との会話は、Serene 本体（Windowsアプリ）から使います。起動と API キーの設定は [docs/distribution.md](docs/distribution.md)、担当ごとの最初の作業は [docs/first-tasks.md](docs/first-tasks.md) にあります。
