@@ -131,6 +131,22 @@
     <Thickness x:Key="SettingsFormResultPadding">12,9</Thickness>
     <Thickness x:Key="SettingsFormResultMargin">0,10,0,0</Thickness>
     <Thickness x:Key="SettingsFormFeedbackMargin">0,10,0,0</Thickness>
+    <Thickness x:Key="SettingsMcpHeaderBarMargin">0,0,0,12</Thickness>
+    <Thickness x:Key="SettingsMcpCardPadding">12,10</Thickness>
+    <Thickness x:Key="SettingsMcpCardMargin">0,0,0,10</Thickness>
+    <Thickness x:Key="SettingsMcpRowGapMargin">0,6,0,0</Thickness>
+    <Thickness x:Key="SettingsMcpToolsSectionMargin">0,20,0,0</Thickness>
+    <Thickness x:Key="SettingsMcpDialogPadding">20,18</Thickness>
+    <Thickness x:Key="SettingsMcpInlineButtonMargin">6,0,0,0</Thickness>
+    <Thickness x:Key="SettingsMcpEnvRowMargin">0,0,0,8</Thickness>
+    <sys:Double x:Key="SettingsMcpDialogWidth">540</sys:Double>
+    <sys:Double x:Key="SettingsMcpDialogHeight">580</sys:Double>
+    <sys:Double x:Key="SettingsMcpDialogMinWidth">460</sys:Double>
+    <sys:Double x:Key="SettingsMcpDialogMinHeight">460</sys:Double>
+    <sys:Double x:Key="SettingsMcpArgsMinHeight">76</sys:Double>
+    <sys:Double x:Key="SettingsMcpArgsMaxHeight">140</sys:Double>
+    <sys:Double x:Key="SettingsMcpPolicyComboWidth">185</sys:Double>
+    <GridLength x:Key="SettingsMcpEnvNameWidth">170</GridLength>
 
     <CornerRadius x:Key="SettingsSidebarItemCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="SettingsCardCornerRadius">8</CornerRadius>
@@ -411,6 +427,25 @@
         <Setter Property="BorderBrush" Value="{StaticResource SettingsInputBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="{StaticResource SettingsFormInputPadding}" />
+    </Style>
+
+    <Style x:Key="SettingsFormMultilineTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource SettingsFormTextBoxStyle}">
+        <Setter Property="AcceptsReturn" Value="True" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Setter Property="VerticalContentAlignment" Value="Top" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+        <Setter Property="MinHeight" Value="{StaticResource SettingsMcpArgsMinHeight}" />
+        <Setter Property="MaxHeight" Value="{StaticResource SettingsMcpArgsMaxHeight}" />
+    </Style>
+
+    <Style x:Key="SettingsMcpCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SettingsCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource SettingsCardCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource SettingsMcpCardPadding}" />
+        <Setter Property="Margin" Value="{StaticResource SettingsMcpCardMargin}" />
     </Style>
 
 </ResourceDictionary>

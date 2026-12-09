@@ -89,6 +89,9 @@ internal sealed class SettingsStore
     private const string AiEndpointKey = "endpoint";
     private const string AiModelKey = "model";
     private const string AiTimeoutSecondsKey = "timeoutSeconds";
+    private const string McpKey = "mcp";
+    private const string McpServersKey = "servers";
+    private const string McpToolPoliciesKey = "toolPolicies";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -302,6 +305,212 @@ internal sealed class SettingsStore
         Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
     }
 
+    // Loads MCP server definitions and tool policies from settings.json ("mcp" object).
+    // Secret environment variable values are never stored here (only envNames[]).
+    public McpSettings LoadMcpSettings(Action<string>? log = null)
+    {
+        var result = new McpSettings();
+        if (!File.Exists(settingsPath))
+            return result;
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return result;
+
+        if (!root.TryGetValue(McpKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return result;
+        }
+
+        if (token is not JObject mcpObj)
+        {
+            log?.Invoke("settings.json 'mcp' is not an object; ignoring.");
+            return result;
+        }
+
+        if (mcpObj.TryGetValue(McpServersKey, StringComparison.Ordinal, out JToken? serversToken) &&
+            serversToken is JArray serversArray)
+        {
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (JToken item in serversArray)
+            {
+                if (item is not JObject srvObj)
+                {
+                    log?.Invoke("settings.json mcp.servers contains non-object entry; skipping.");
+                    continue;
+                }
+
+                string id = ReadTrimmedString(srvObj, "id");
+                if (!McpCommandValidator.IsValidServerId(id))
+                    id = McpCommandValidator.GenerateServerId();
+                if (!seenIds.Add(id))
+                {
+                    log?.Invoke($"settings.json mcp.servers has duplicate id '{id}'; skipping.");
+                    continue;
+                }
+
+                string name = ReadTrimmedString(srvObj, "name");
+                if (!McpCommandValidator.ValidateServerName(name).IsValid || !seenNames.Add(name))
+                {
+                    log?.Invoke($"settings.json mcp.servers has invalid or duplicate name '{name}'; skipping.");
+                    continue;
+                }
+
+                string command = ReadTrimmedString(srvObj, "command");
+                var args = new List<string>();
+                if (srvObj.TryGetValue("args", StringComparison.Ordinal, out JToken? argsToken) &&
+                    argsToken is JArray argsArr)
+                {
+                    foreach (JToken argTok in argsArr)
+                    {
+                        if (argTok.Type == JTokenType.String)
+                            args.Add((string?)argTok ?? string.Empty);
+                    }
+                }
+
+                var envNames = new List<string>();
+                if (srvObj.TryGetValue("envNames", StringComparison.Ordinal, out JToken? envToken) &&
+                    envToken is JArray envArr)
+                {
+                    var seenEnv = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (JToken envTok in envArr)
+                    {
+                        if (envTok.Type != JTokenType.String) continue;
+                        string envName = ((string?)envTok ?? string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(envName) &&
+                            McpCommandValidator.ValidateEnvNames(new[] { envName }).IsValid &&
+                            seenEnv.Add(envName))
+                        {
+                            envNames.Add(envName);
+                        }
+                    }
+                }
+
+                bool enabled = true;
+                if (srvObj.TryGetValue("enabled", StringComparison.Ordinal, out JToken? enabledToken) &&
+                    enabledToken.Type == JTokenType.Boolean)
+                {
+                    enabled = enabledToken.Value<bool>();
+                }
+
+                result.Servers.Add(new McpServerConfig
+                {
+                    Id = id,
+                    Name = name,
+                    Command = command,
+                    Args = args,
+                    EnvNames = envNames,
+                    Enabled = enabled
+                });
+            }
+        }
+
+        if (mcpObj.TryGetValue(McpToolPoliciesKey, StringComparison.Ordinal, out JToken? policiesToken) &&
+            policiesToken is JObject policiesObj)
+        {
+            foreach (JProperty prop in policiesObj.Properties())
+            {
+                string key = (prop.Name ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(key) || prop.Value is null || prop.Value.Type != JTokenType.String)
+                    continue;
+
+                string rawPolicy = ((string?)prop.Value ?? string.Empty).Trim().ToLowerInvariant();
+                if (McpPolicyValues.TryParseSaved(rawPolicy, out McpToolPolicy parsed))
+                {
+                    string? canonical = McpPolicyValues.ToSavedString(parsed);
+                    if (canonical is not null)
+                        result.ToolPolicies[key] = canonical;
+                }
+                else
+                {
+                    log?.Invoke($"settings.json mcp.toolPolicies['{key}'] has invalid policy; ignoring.");
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // Saves non-secret MCP settings under "mcp" in settings.json while preserving all other keys.
+    // Validates every server config (including forbidden command/arg characters) before writing (U4 §1).
+    public void SaveMcpSettings(McpSettings mcpSettings)
+    {
+        if (mcpSettings is null) throw new ArgumentNullException(nameof(mcpSettings));
+
+        var validatedServers = new List<McpServerConfig>();
+        foreach (McpServerConfig server in mcpSettings.Servers)
+        {
+            if (server is null)
+                throw new ArgumentException("MCP server entry cannot be null.", nameof(mcpSettings));
+
+            McpValidationResult validation = McpCommandValidator.ValidateServerConfig(server, validatedServers);
+            if (!validation.IsValid)
+            {
+                throw new ArgumentException(
+                    $"Invalid MCP server configuration ({validation.ErrorKind}).",
+                    nameof(mcpSettings));
+            }
+
+            string id = McpCommandValidator.IsValidServerId(server.Id)
+                ? server.Id.Trim()
+                : McpCommandValidator.GenerateServerId();
+
+            validatedServers.Add(new McpServerConfig
+            {
+                Id = id,
+                Name = server.Name.Trim(),
+                Command = server.Command.Trim(),
+                Args = server.Args?.ToList() ?? new List<string>(),
+                EnvNames = server.EnvNames?.Select(n => n.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>(),
+                Enabled = server.Enabled
+            });
+        }
+
+        var serversArray = new JArray();
+        foreach (McpServerConfig srv in validatedServers)
+        {
+            serversArray.Add(new JObject
+            {
+                ["id"] = srv.Id,
+                ["name"] = srv.Name,
+                ["command"] = srv.Command,
+                ["args"] = new JArray(srv.Args),
+                ["envNames"] = new JArray(srv.EnvNames),
+                ["enabled"] = srv.Enabled
+            });
+        }
+
+        var policiesObj = new JObject();
+        if (mcpSettings.ToolPolicies is not null)
+        {
+            foreach (KeyValuePair<string, string> kv in mcpSettings.ToolPolicies)
+            {
+                string key = (kv.Key ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(key)) continue;
+                if (McpPolicyValues.TryParseSaved(kv.Value, out McpToolPolicy parsed))
+                {
+                    string? canonical = McpPolicyValues.ToSavedString(parsed);
+                    if (canonical is not null)
+                        policiesObj[key] = canonical;
+                }
+            }
+        }
+
+        JObject root = TryReadObject(log: null) ?? new JObject();
+        EnsureVersionForWrite(root);
+        root[McpKey] = new JObject
+        {
+            [McpServersKey] = serversArray,
+            [McpToolPoliciesKey] = policiesObj
+        };
+
+        string json = root.ToString(Formatting.Indented);
+        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+    }
+
     // Preserves personaId, modelPersonas and any unknown keys in settings.json when updating ImagePath.
     public void SaveImagePath(string imagePath)
     {
@@ -405,6 +614,16 @@ internal sealed class SettingsStore
         }
 
         return result;
+    }
+
+    private static string ReadTrimmedString(JObject obj, string key)
+    {
+        if (obj.TryGetValue(key, StringComparison.Ordinal, out JToken? token) &&
+            token.Type == JTokenType.String)
+        {
+            return ((string?)token ?? string.Empty).Trim();
+        }
+        return string.Empty;
     }
 
     private static string? ReadOptionalTrimmedString(JObject obj, string key, string label, Action<string>? log)

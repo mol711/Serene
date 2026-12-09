@@ -33,6 +33,7 @@ internal sealed class SecretsStore
 {
     public const string FileName = "secrets.dat";
     private const string AiApiKeyProperty = "aiApiKey";
+    private const string McpEnvPrefix = "mcpEnv.";
 
     private static readonly UTF8Encoding Utf8NoBomStrict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private readonly string secretsPath;
@@ -132,6 +133,213 @@ internal sealed class SecretsStore
             {
                 Array.Clear(plainBytes, 0, plainBytes.Length);
             }
+        }
+    }
+
+    public static string BuildMcpEnvKey(string serverId, string envName) =>
+        $"{McpEnvPrefix}{serverId}.{envName}";
+
+    // Loads DPAPI-encrypted MCP server environment variable values (mcpEnv.<id>.<name>).
+    // Values are returned only in memory and never logged.
+    public SecretLoadStatus TryLoadMcpEnvValues(
+        string serverId,
+        IEnumerable<string>? envNames,
+        out Dictionary<string, string> values,
+        Action<string>? log = null)
+    {
+        values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(serverId))
+            return SecretLoadStatus.NotFound;
+
+        lock (fileGate)
+        {
+            if (!File.Exists(secretsPath))
+                return SecretLoadStatus.NotFound;
+
+            JObject? root = TryReadDecryptedObject(log);
+            if (root is null)
+                return SecretLoadStatus.Corrupted;
+
+            if (envNames is not null)
+            {
+                foreach (string envName in envNames)
+                {
+                    string trimmedName = (envName ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(trimmedName)) continue;
+
+                    string propKey = BuildMcpEnvKey(serverId, trimmedName);
+                    if (root.TryGetValue(propKey, StringComparison.Ordinal, out JToken? token) &&
+                        token.Type == JTokenType.String)
+                    {
+                        string? value = (string?)token;
+                        if (value is not null)
+                            values[trimmedName] = value;
+                    }
+                }
+            }
+
+            return SecretLoadStatus.Loaded;
+        }
+    }
+
+    public bool HasMcpEnvSecret(string serverId, string envName, Action<string>? log = null)
+    {
+        if (string.IsNullOrWhiteSpace(serverId) || string.IsNullOrWhiteSpace(envName))
+            return false;
+
+        lock (fileGate)
+        {
+            if (!File.Exists(secretsPath))
+                return false;
+
+            JObject? root = TryReadDecryptedObject(log);
+            if (root is null)
+                return false;
+
+            string propKey = BuildMcpEnvKey(serverId, envName.Trim());
+            return root.TryGetValue(propKey, StringComparison.Ordinal, out JToken? token) &&
+                token.Type == JTokenType.String &&
+                !string.IsNullOrEmpty((string?)token);
+        }
+    }
+
+    // Saves/updates mcpEnv.<serverId>.<envName> entries while preserving aiApiKey and other servers' secrets.
+    // If keepEnvNames is specified, removes any mcpEnv.<serverId>.* entries not present in keepEnvNames.
+    public void SaveMcpEnvValues(
+        string serverId,
+        IReadOnlyDictionary<string, string?>? updates,
+        IReadOnlyCollection<string>? keepEnvNames = null,
+        Action<string>? log = null)
+    {
+        if (string.IsNullOrWhiteSpace(serverId))
+            throw new ArgumentException("Server ID is required.", nameof(serverId));
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("DPAPI secret storage requires Windows.");
+
+        lock (fileGate)
+        {
+            JObject root = File.Exists(secretsPath)
+                ? (TryReadDecryptedObject(log) ?? new JObject())
+                : new JObject();
+
+            string serverPrefix = $"{McpEnvPrefix}{serverId}.";
+            if (keepEnvNames is not null)
+            {
+                var keepSet = new HashSet<string>(
+                    keepEnvNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()),
+                    StringComparer.Ordinal);
+                foreach (string propName in root.Properties().Select(p => p.Name).ToList())
+                {
+                    if (!propName.StartsWith(serverPrefix, StringComparison.Ordinal))
+                        continue;
+                    string envName = propName[serverPrefix.Length..];
+                    if (!keepSet.Contains(envName))
+                        root.Remove(propName);
+                }
+            }
+
+            if (updates is not null)
+            {
+                foreach (KeyValuePair<string, string?> kv in updates)
+                {
+                    string envName = (kv.Key ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(envName)) continue;
+                    string propKey = BuildMcpEnvKey(serverId, envName);
+                    if (string.IsNullOrEmpty(kv.Value))
+                    {
+                        root.Remove(propKey);
+                    }
+                    else
+                    {
+                        root[propKey] = kv.Value;
+                    }
+                }
+            }
+
+            WriteRootLocked(root);
+        }
+    }
+
+    // Removes all stored mcpEnv.<serverId>.* secrets when an MCP server is deleted.
+    public void DeleteMcpServerSecrets(string serverId, Action<string>? log = null)
+    {
+        if (string.IsNullOrWhiteSpace(serverId))
+            return;
+
+        lock (fileGate)
+        {
+            if (!File.Exists(secretsPath))
+                return;
+
+            JObject? root = TryReadDecryptedObject(log);
+            if (root is null)
+                return;
+
+            string serverPrefix = $"{McpEnvPrefix}{serverId}.";
+            bool changed = false;
+            foreach (string propName in root.Properties().Select(p => p.Name).ToList())
+            {
+                if (propName.StartsWith(serverPrefix, StringComparison.Ordinal))
+                {
+                    root.Remove(propName);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+                WriteRootLocked(root);
+        }
+    }
+
+    // Returns all stored non-empty secret values in memory strictly for log/UI redaction.
+    public IReadOnlyList<string> GetAllSecretValuesForRedaction(Action<string>? log = null)
+    {
+        lock (fileGate)
+        {
+            if (!File.Exists(secretsPath))
+                return Array.Empty<string>();
+
+            JObject? root = TryReadDecryptedObject(log);
+            if (root is null)
+                return Array.Empty<string>();
+
+            var results = new List<string>();
+            foreach (JProperty prop in root.Properties())
+            {
+                if (prop.Value.Type == JTokenType.String)
+                {
+                    string? val = (string?)prop.Value;
+                    if (!string.IsNullOrWhiteSpace(val))
+                        results.Add(val);
+                }
+            }
+            return results;
+        }
+    }
+
+    private void WriteRootLocked(JObject root)
+    {
+        if (root.Count == 0)
+        {
+            if (File.Exists(secretsPath))
+            {
+                File.Delete(secretsPath);
+            }
+            return;
+        }
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("DPAPI secret storage requires Windows.");
+
+        byte[] plainBytes = Utf8NoBomStrict.GetBytes(root.ToString(Formatting.None));
+        try
+        {
+            byte[] protectedBytes = ProtectWindows(plainBytes);
+            Serene.Shared.AtomicFile.WriteBytes(secretsPath, protectedBytes, backup: false);
+        }
+        finally
+        {
+            Array.Clear(plainBytes, 0, plainBytes.Length);
         }
     }
 

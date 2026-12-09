@@ -164,6 +164,57 @@ internal sealed record SettingsStrings
 
     public string DevIntentResultTemplate { get; init; } = "Intent結果: {status}{reason}{seat}";
 
+    public string McpSectionTitle { get; init; } = "MCP サーバー";
+    public string McpSectionDescription { get; init; } = "AI が会話の中で使える道具（stdio の MCP サーバー）を登録します。登録したプログラムはこの PC で実行されるため、信頼できるものだけ追加してください。";
+    public string McpAddServerButton { get; init; } = "サーバーを追加";
+    public string McpServersEmptyMessage { get; init; } = "MCP サーバーはまだ登録されていません。";
+    public string McpServerStatusRunning { get; init; } = "起動中";
+    public string McpServerStatusStarting { get; init; } = "起動処理中…";
+    public string McpServerStatusStopped { get; init; } = "停止";
+    public string McpServerStatusError { get; init; } = "エラー";
+    public string McpServerToolCountTemplate { get; init; } = "ツール {count} 件";
+    public string McpServerEditButton { get; init; } = "編集";
+    public string McpServerRestartButton { get; init; } = "再起動";
+    public string McpServerDeleteButton { get; init; } = "削除";
+    public string McpServerDeleteConfirmTitle { get; init; } = "MCP サーバーを削除";
+    public string McpServerDeleteConfirmTemplate { get; init; } = "サーバー「{name}」を削除しますか？\n保存した環境変数の値とツールごとの許可設定も削除されます。";
+    public string McpToolsHeading { get; init; } = "ツールごとの許可";
+    public string McpToolsDescription { get; init; } = "起動中のサーバーのツールごとに許可方針を選べます。「このセッション中は許可」は Serene を終了すると元に戻ります。";
+    public string McpToolsEmptyMessage { get; init; } = "起動中のサーバーにツールがありません。";
+    public string McpToolHintReadOnly { get; init; } = "読み取り専用申告";
+    public string McpToolHintNotReadOnly { get; init; } = "書き込み等の可能性あり（既定: 使わせない）";
+    public string McpPolicyAsk { get; init; } = "毎回たずねる";
+    public string McpPolicyAllowForSession { get; init; } = "このセッション中は許可";
+    public string McpPolicyDeny { get; init; } = "使わせない";
+    public string McpEditorAddTitle { get; init; } = "MCP サーバーを追加";
+    public string McpEditorEditTitle { get; init; } = "MCP サーバーを編集";
+    public string McpEditorNameLabel { get; init; } = "名前";
+    public string McpEditorNameHint { get; init; } = "英数字とハイフン（例: filesystem）";
+    public string McpEditorCommandLabel { get; init; } = "コマンド";
+    public string McpEditorCommandHint { get; init; } = "実行ファイル名またはパス（例: npx、python、dotnet）。\" % ! ^ & | < > と改行は使えません。";
+    public string McpEditorArgsLabel { get; init; } = "引数（1行に1つ）";
+    public string McpEditorArgsHint { get; init; } = "1行につき1つの引数として渡します。\" % ! ^ & | < > は使えません。";
+    public string McpEditorEnvLabel { get; init; } = "秘密の環境変数（任意）";
+    public string McpEditorEnvHint { get; init; } = "値は Windows DPAPI で暗号化して secrets.dat に保存され、画面や settings.json には出ません。";
+    public string McpEditorEnvNamePlaceholder { get; init; } = "変数名（例: API_TOKEN）";
+    public string McpEditorEnvStoredBadge { get; init; } = "保存済み・暗号化";
+    public string McpEditorEnvAddButton { get; init; } = "環境変数を追加";
+    public string McpEditorEnvRemoveButton { get; init; } = "削除";
+    public string McpEditorEnabledCheck { get; init; } = "保存後に起動する（有効）";
+    public string McpEditorSaveButton { get; init; } = "保存";
+    public string McpEditorCancelButton { get; init; } = "キャンセル";
+    public string McpEditorConfirmTitle { get; init; } = "起動コマンドの確認";
+    public string McpEditorConfirmTemplate { get; init; } = "以下の内容で MCP サーバーを保存します。\n登録したプログラムはこの PC で実行されます。よろしいですか？\n\n名前: {name}\nコマンド全文:\n{commandLine}\n\n環境変数（名前のみ）:\n{envNames}";
+    public string McpEditorEnvNone { get; init; } = "（なし）";
+    public string McpErrorEmptyName { get; init; } = "サーバー名を入力してください。";
+    public string McpErrorInvalidName { get; init; } = "サーバー名は英数字とハイフン（先頭は英数字）で入力してください。";
+    public string McpErrorDuplicateName { get; init; } = "同じ名前のサーバーがすでに登録されています。";
+    public string McpErrorEmptyCommand { get; init; } = "コマンドを入力してください。";
+    public string McpErrorForbiddenChars { get; init; } = "コマンドや引数に \" % ! ^ & | < > および改行は使えません。";
+    public string McpErrorInvalidEnvName { get; init; } = "環境変数の名前は英字または _ で始まり、英数字と _ だけにしてください。";
+    public string McpErrorDuplicateEnvName { get; init; } = "同じ環境変数名が重複しています。";
+    public string McpErrorSaveFailed { get; init; } = "MCP サーバーの設定を保存できませんでした。";
+
     public static SettingsStrings LoadDefault(string? baseDirectory = null, Action<string>? log = null)
     {
         string root = string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory;
@@ -353,7 +404,58 @@ internal sealed record SettingsStrings
                 DevImageLoadFailed = ReadString(obj, "devImageLoadFailed", Default.DevImageLoadFailed),
                 DevImageSaveFailed = ReadString(obj, "devImageSaveFailed", Default.DevImageSaveFailed),
 
-                DevIntentResultTemplate = ReadString(obj, "devIntentResultTemplate", Default.DevIntentResultTemplate)
+                DevIntentResultTemplate = ReadString(obj, "devIntentResultTemplate", Default.DevIntentResultTemplate),
+
+                McpSectionTitle = ReadString(obj, "mcpSectionTitle", Default.McpSectionTitle),
+                McpSectionDescription = ReadString(obj, "mcpSectionDescription", Default.McpSectionDescription),
+                McpAddServerButton = ReadString(obj, "mcpAddServerButton", Default.McpAddServerButton),
+                McpServersEmptyMessage = ReadString(obj, "mcpServersEmptyMessage", Default.McpServersEmptyMessage),
+                McpServerStatusRunning = ReadString(obj, "mcpServerStatusRunning", Default.McpServerStatusRunning),
+                McpServerStatusStarting = ReadString(obj, "mcpServerStatusStarting", Default.McpServerStatusStarting),
+                McpServerStatusStopped = ReadString(obj, "mcpServerStatusStopped", Default.McpServerStatusStopped),
+                McpServerStatusError = ReadString(obj, "mcpServerStatusError", Default.McpServerStatusError),
+                McpServerToolCountTemplate = ReadString(obj, "mcpServerToolCountTemplate", Default.McpServerToolCountTemplate),
+                McpServerEditButton = ReadString(obj, "mcpServerEditButton", Default.McpServerEditButton),
+                McpServerRestartButton = ReadString(obj, "mcpServerRestartButton", Default.McpServerRestartButton),
+                McpServerDeleteButton = ReadString(obj, "mcpServerDeleteButton", Default.McpServerDeleteButton),
+                McpServerDeleteConfirmTitle = ReadString(obj, "mcpServerDeleteConfirmTitle", Default.McpServerDeleteConfirmTitle),
+                McpServerDeleteConfirmTemplate = ReadString(obj, "mcpServerDeleteConfirmTemplate", Default.McpServerDeleteConfirmTemplate),
+                McpToolsHeading = ReadString(obj, "mcpToolsHeading", Default.McpToolsHeading),
+                McpToolsDescription = ReadString(obj, "mcpToolsDescription", Default.McpToolsDescription),
+                McpToolsEmptyMessage = ReadString(obj, "mcpToolsEmptyMessage", Default.McpToolsEmptyMessage),
+                McpToolHintReadOnly = ReadString(obj, "mcpToolHintReadOnly", Default.McpToolHintReadOnly),
+                McpToolHintNotReadOnly = ReadString(obj, "mcpToolHintNotReadOnly", Default.McpToolHintNotReadOnly),
+                McpPolicyAsk = ReadString(obj, "mcpPolicyAsk", Default.McpPolicyAsk),
+                McpPolicyAllowForSession = ReadString(obj, "mcpPolicyAllowForSession", Default.McpPolicyAllowForSession),
+                McpPolicyDeny = ReadString(obj, "mcpPolicyDeny", Default.McpPolicyDeny),
+                McpEditorAddTitle = ReadString(obj, "mcpEditorAddTitle", Default.McpEditorAddTitle),
+                McpEditorEditTitle = ReadString(obj, "mcpEditorEditTitle", Default.McpEditorEditTitle),
+                McpEditorNameLabel = ReadString(obj, "mcpEditorNameLabel", Default.McpEditorNameLabel),
+                McpEditorNameHint = ReadString(obj, "mcpEditorNameHint", Default.McpEditorNameHint),
+                McpEditorCommandLabel = ReadString(obj, "mcpEditorCommandLabel", Default.McpEditorCommandLabel),
+                McpEditorCommandHint = ReadString(obj, "mcpEditorCommandHint", Default.McpEditorCommandHint),
+                McpEditorArgsLabel = ReadString(obj, "mcpEditorArgsLabel", Default.McpEditorArgsLabel),
+                McpEditorArgsHint = ReadString(obj, "mcpEditorArgsHint", Default.McpEditorArgsHint),
+                McpEditorEnvLabel = ReadString(obj, "mcpEditorEnvLabel", Default.McpEditorEnvLabel),
+                McpEditorEnvHint = ReadString(obj, "mcpEditorEnvHint", Default.McpEditorEnvHint),
+                McpEditorEnvNamePlaceholder = ReadString(obj, "mcpEditorEnvNamePlaceholder", Default.McpEditorEnvNamePlaceholder),
+                McpEditorEnvStoredBadge = ReadString(obj, "mcpEditorEnvStoredBadge", Default.McpEditorEnvStoredBadge),
+                McpEditorEnvAddButton = ReadString(obj, "mcpEditorEnvAddButton", Default.McpEditorEnvAddButton),
+                McpEditorEnvRemoveButton = ReadString(obj, "mcpEditorEnvRemoveButton", Default.McpEditorEnvRemoveButton),
+                McpEditorEnabledCheck = ReadString(obj, "mcpEditorEnabledCheck", Default.McpEditorEnabledCheck),
+                McpEditorSaveButton = ReadString(obj, "mcpEditorSaveButton", Default.McpEditorSaveButton),
+                McpEditorCancelButton = ReadString(obj, "mcpEditorCancelButton", Default.McpEditorCancelButton),
+                McpEditorConfirmTitle = ReadString(obj, "mcpEditorConfirmTitle", Default.McpEditorConfirmTitle),
+                McpEditorConfirmTemplate = ReadString(obj, "mcpEditorConfirmTemplate", Default.McpEditorConfirmTemplate),
+                McpEditorEnvNone = ReadString(obj, "mcpEditorEnvNone", Default.McpEditorEnvNone),
+                McpErrorEmptyName = ReadString(obj, "mcpErrorEmptyName", Default.McpErrorEmptyName),
+                McpErrorInvalidName = ReadString(obj, "mcpErrorInvalidName", Default.McpErrorInvalidName),
+                McpErrorDuplicateName = ReadString(obj, "mcpErrorDuplicateName", Default.McpErrorDuplicateName),
+                McpErrorEmptyCommand = ReadString(obj, "mcpErrorEmptyCommand", Default.McpErrorEmptyCommand),
+                McpErrorForbiddenChars = ReadString(obj, "mcpErrorForbiddenChars", Default.McpErrorForbiddenChars),
+                McpErrorInvalidEnvName = ReadString(obj, "mcpErrorInvalidEnvName", Default.McpErrorInvalidEnvName),
+                McpErrorDuplicateEnvName = ReadString(obj, "mcpErrorDuplicateEnvName", Default.McpErrorDuplicateEnvName),
+                McpErrorSaveFailed = ReadString(obj, "mcpErrorSaveFailed", Default.McpErrorSaveFailed)
             };
         }
         catch (JsonException ex)
@@ -386,6 +488,34 @@ internal sealed record SettingsStrings
             .Replace("{reason}", reasonPart, StringComparison.Ordinal)
             .Replace("{seat}", seatPart, StringComparison.Ordinal);
     }
+
+    public string FormatMcpServerToolCount(int count) =>
+        McpServerToolCountTemplate.Replace("{count}", count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatMcpDeleteConfirm(string serverName) =>
+        McpServerDeleteConfirmTemplate.Replace("{name}", serverName ?? string.Empty, StringComparison.Ordinal);
+
+    public string FormatMcpSaveConfirm(string name, string commandLine, IReadOnlyList<string> envNames)
+    {
+        string envText = envNames is { Count: > 0 } ? string.Join(", ", envNames) : McpEditorEnvNone;
+        return McpEditorConfirmTemplate
+            .Replace("{name}", name ?? string.Empty, StringComparison.Ordinal)
+            .Replace("{commandLine}", commandLine ?? string.Empty, StringComparison.Ordinal)
+            .Replace("{envNames}", envText, StringComparison.Ordinal);
+    }
+
+    public string FormatMcpValidationError(McpValidationErrorKind kind) => kind switch
+    {
+        McpValidationErrorKind.EmptyName => McpErrorEmptyName,
+        McpValidationErrorKind.InvalidName => McpErrorInvalidName,
+        McpValidationErrorKind.DuplicateName => McpErrorDuplicateName,
+        McpValidationErrorKind.EmptyCommand => McpErrorEmptyCommand,
+        McpValidationErrorKind.ForbiddenCommandCharacters => McpErrorForbiddenChars,
+        McpValidationErrorKind.ForbiddenArgumentCharacters => McpErrorForbiddenChars,
+        McpValidationErrorKind.InvalidEnvName => McpErrorInvalidEnvName,
+        McpValidationErrorKind.DuplicateEnvName => McpErrorDuplicateEnvName,
+        _ => McpErrorSaveFailed
+    };
 
     public string ResolveModelDisplayName(string? modelId)
     {

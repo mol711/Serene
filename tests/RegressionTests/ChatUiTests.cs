@@ -48,7 +48,10 @@ static class ChatUiTests
             "senderUser", "senderAssistant", "sendButton", "retryButton", "restartAgentButton", "openSettingsButton",
             "developerSectionTitle", "inputPlaceholder", "emptyHistoryMessage", "thinkingMessage",
             "statusStarting", "statusReady", "statusReconnecting", "statusVersionMismatch",
-            "statusFailed", "statusStopped", "statusPersonaSwitched", "logLocationTemplate",
+            "statusFailed", "statusStopped", "statusPersonaSwitched", "statusUsingTool",
+            "toolApprovalTitleTemplate", "toolApprovalToolLabel", "toolApprovalArgumentsLabel",
+            "toolApprovalArgumentsEmpty", "toolApprovalDenyButton", "toolApprovalAllowOnceButton",
+            "toolApprovalTimeoutHint", "logLocationTemplate",
             "errorAuthFailed", "errorQuotaExceeded", "errorRateLimited", "errorBlockedBySafety",
             "errorTimeout", "errorNetwork", "errorProviderError", "errorSendFailed", "errorAgentUnavailable",
             "emotionJoy", "emotionSadness", "emotionAnger", "emotionSurprise", "emotionCuriosity", "emotionBoredom"

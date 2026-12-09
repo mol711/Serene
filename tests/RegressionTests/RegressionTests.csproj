@@ -8,12 +8,15 @@
   <ItemGroup>
     <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <!-- Official MCP C# SDK core client only (no hosting/ASP.NET Core, U4). -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
     <!-- Test-only reference for Windows DPAPI SecretsStore tests on net10.0 (Serene.App uses Microsoft.WindowsDesktop.App). -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../desktop/Serene.Agent.Core/Serene.Agent.Core.csproj" />
     <ProjectReference Include="../../desktop/Serene.Agent/Serene.Agent.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../DummyMcpServer/DummyMcpServer.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
@@ -49,6 +52,9 @@
     <Compile Include="../../desktop/Serene.App/Services/AgentExecutableResolver.cs" Link="AgentExecutableResolver.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpSettings.cs" Link="McpSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpToolPolicyManager.cs" Link="McpToolPolicyManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpServerManager.cs" Link="McpServerManager.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
@@ -68,5 +74,18 @@
           DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true"
           Condition="Exists('../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.exe')" />
+  </Target>
+
+  <Target Name="CopyDummyMcpServerForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.exe" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.dll" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.deps.json" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DummyMcpFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.exe')" />
   </Target>
 </Project>

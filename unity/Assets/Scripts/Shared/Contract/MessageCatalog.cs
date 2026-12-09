@@ -40,7 +40,10 @@ namespace Serene.Shared.Contract
             new Entry(MessageTypes.StateSnapshot, MessageKind.Event, typeof(StatePayload)),
             new Entry(MessageTypes.StateChanged, MessageKind.Event, typeof(StatePayload)),
             new Entry(MessageTypes.StateRequest, MessageKind.Request, typeof(EmptyPayload)),
-            new Entry(MessageTypes.Error, MessageKind.Event, typeof(ErrorPayload)));
+            new Entry(MessageTypes.Error, MessageKind.Event, typeof(ErrorPayload)),
+            new Entry(MessageTypes.ToolsChanged, MessageKind.Event, typeof(ToolsChangedPayload)),
+            new Entry(MessageTypes.ToolCall, MessageKind.Request, typeof(ToolCallPayload)),
+            new Entry(MessageTypes.ToolResult, MessageKind.Response, typeof(ToolResultPayload)));
 
         public static bool TryGet(string type, out Entry entry)
         {

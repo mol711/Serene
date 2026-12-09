@@ -15,6 +15,7 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | UniGLTF / UniVRM | `unity/Packages/com.vrmc.gltf` / `com.vrmc.vrm`。各パッケージのライセンス・第三者表示を維持 |
 | lilToon | `unity/Packages/jp.lilxyzw.liltoon`。同梱ライセンスを維持 |
 | Newtonsoft.Json 13.0.2 | MIT（James Newton-King）。Unity は `com.unity.nuget.newtonsoft-json` 3.2.1（中身は 13.0.2）を `Packages/manifest.json` で取得し、本体と回帰テストは NuGet の `Newtonsoft.Json` 13.0.2 を参照する。リポジトリには同梱しない。両側の版をそろえて、JSON の読み書きの振る舞いを一致させる |
+| ModelContextProtocol.Core 2.4.1 | MIT / Apache-2.0（公式 C# MCP SDK `modelcontextprotocol/csharp-sdk` v2.4.1。ライセンスは MIT から Apache-2.0 への移行中で、どちらも商用利用可）。本体（`desktop/Serene.App`）と回帰テスト（`tests/RegressionTests`）が NuGet で参照し、リポジトリには同梱しない |
 | Unityパッケージ / TextMesh Pro素材 | `Packages/manifest.json` とAssets内のライセンス表示を維持。Unity側の条件が適用される |
 | Universal Animation Library / Quaternius | `unity/Assets/Animations`。CC0。提供元の文書は `Quaternius-UAL.txt` |
 | Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。Kenney「Furniture Kit (2.0)」の `Models/FBX format` の FBX 140 点と同じ（ファイル名の一覧を、配布 ZIP を展開したものと照合）。CC0。提供元の文書は `Kenney-Furniture-Kit.txt`（配布 ZIP 同梱の `License.txt`） |

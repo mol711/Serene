@@ -1,0 +1,97 @@
+<Window x:Class="Serene.Desktop.Settings.McpServerEditorDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="{StaticResource SettingsMcpDialogWidth}"
+        Height="{StaticResource SettingsMcpDialogHeight}"
+        MinWidth="{StaticResource SettingsMcpDialogMinWidth}"
+        MinHeight="{StaticResource SettingsMcpDialogMinHeight}"
+        FontFamily="{StaticResource SettingsFontFamily}"
+        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Grid Margin="{StaticResource SettingsMcpDialogPadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- 名前 -->
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="NameLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <TextBox x:Name="NameTextBox"
+                             Style="{StaticResource SettingsFormTextBoxStyle}" />
+                    <TextBlock x:Name="NameHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <!-- コマンド -->
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="CommandLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <TextBox x:Name="CommandTextBox"
+                             Style="{StaticResource SettingsFormTextBoxStyle}" />
+                    <TextBlock x:Name="CommandHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <!-- 引数 -->
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="ArgsLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <TextBox x:Name="ArgsTextBox"
+                             Style="{StaticResource SettingsFormMultilineTextBoxStyle}" />
+                    <TextBlock x:Name="ArgsHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <!-- 秘密の環境変数 -->
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="EnvLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <TextBlock x:Name="EnvHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               Margin="{StaticResource SettingsFormLabelMargin}" />
+                    <StackPanel x:Name="EnvRowsPanel" />
+                    <Button x:Name="AddEnvButton"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource ChatSecondaryButtonStyle}"
+                            Click="AddEnvRow_Click" />
+                </StackPanel>
+
+                <!-- 有効 -->
+                <CheckBox x:Name="EnabledCheckBox"
+                          FontFamily="{StaticResource SettingsFontFamily}"
+                          FontSize="{StaticResource SettingsBodyFontSize}"
+                          Foreground="{StaticResource SettingsValueTextBrush}"
+                          Margin="{StaticResource SettingsFormFieldMargin}" />
+
+                <TextBlock x:Name="ValidationErrorText"
+                           Style="{StaticResource SettingsFormErrorTextStyle}"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="{StaticResource SettingsButtonBarMargin}">
+            <Button x:Name="CancelButton"
+                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                    IsCancel="True"
+                    Click="Cancel_Click" />
+            <Button x:Name="SaveButton"
+                    Style="{StaticResource ChatSendButtonStyle}"
+                    Margin="{StaticResource SettingsButtonGapMargin}"
+                    IsDefault="True"
+                    Click="Save_Click" />
+        </StackPanel>
+    </Grid>
+</Window>

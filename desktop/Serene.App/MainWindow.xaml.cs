@@ -22,6 +22,7 @@ public partial class MainWindow : Window, ISettingsHost
     private readonly SecretsStore secretsStore;
     private readonly SessionLog sessionLog;
     private readonly PersonaStore personaStore;
+    private readonly McpServerManager mcpServerManager;
     private AiConnectionSettings? aiSettings;
     private string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
@@ -66,6 +67,10 @@ public partial class MainWindow : Window, ISettingsHost
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
         wallpaper = new LivelyWallpaperService(options, sessionLog);
         personaStore = new PersonaStore(options.SettingsDirectory);
+        mcpServerManager = new McpServerManager(
+            settings,
+            secretsStore,
+            log: message => sessionLog.Append("MCP " + message));
         PersonaResolver personaResolver = settings.LoadPersonaResolver(message => sessionLog.Append("Settings " + message));
         activePersonaId = personaResolver.FallbackPersonaId;
         IModelProvider initialModelProvider = ModelProviderFactory.CreateFromSettings(
@@ -80,7 +85,9 @@ public partial class MainWindow : Window, ISettingsHost
             log: message => sessionLog.Append("PipeA " + message),
             modelProvider: initialModelProvider,
             personaResolver: personaResolver,
-            ownsModelProvider: true);
+            ownsModelProvider: true,
+            mcpToolHost: mcpServerManager,
+            personaDisplayNameResolver: personaId => personaStore.ResolveAssistantDisplayName(personaId, chatStrings));
         agentRuntime = new AgentRuntime(
             agentCoordinator,
             options.AgentInProcess,
@@ -109,13 +116,16 @@ public partial class MainWindow : Window, ISettingsHost
 
     public event Action? StatusChanged;
     public event Action? DeveloperStateChanged;
+    public event Action? McpStateChanged;
 
     private void NotifyStatusChanged() => StatusChanged?.Invoke();
     private void NotifyDeveloperStateChanged() => DeveloperStateChanged?.Invoke();
+    private void NotifyMcpStateChanged() => McpStateChanged?.Invoke();
 
     SettingsStatusInput ISettingsHost.GetStatusInput()
     {
         ActiveAiDisplayInfo aiDisplay = ModelProviderFactory.ResolveDisplayInfo(aiSettings, settingsStrings);
+        McpStatusSummary mcpSummary = mcpServerManager.GetStatusSummary();
         return new(
             AgentStatus: currentAgentStatus,
             UnityConnected: runtimeLink.IsConnected,
@@ -123,8 +133,8 @@ public partial class MainWindow : Window, ISettingsHost
             AiProviderName: aiDisplay.ProviderDisplayName,
             AiModelName: aiDisplay.ModelName,
             LastGenerationFailed: lastGenerationFailed,
-            McpTotalCount: 0,
-            McpRunningCount: 0,
+            McpTotalCount: mcpSummary.TotalCount,
+            McpRunningCount: mcpSummary.RunningCount,
             PersonaDisplayName: assistantDisplayName,
             ModelId: runtimeLink.State?.Character?.ModelId,
             LastError: lastStatusError);
@@ -286,6 +296,30 @@ public partial class MainWindow : Window, ISettingsHost
     void ISettingsHost.OpenLogFolder(Window owner) => OpenDirectoryInExplorer(owner, options.SettingsDirectory);
     void ISettingsHost.OpenSettingsFolder(Window owner) => OpenDirectoryInExplorer(owner, options.SettingsDirectory);
 
+    IReadOnlyList<McpServerStatusSnapshot> ISettingsHost.GetMcpServers() =>
+        mcpServerManager.GetServerSnapshots();
+
+    IReadOnlyList<McpRunningToolSnapshot> ISettingsHost.GetMcpRunningTools() =>
+        mcpServerManager.GetRunningToolSnapshots();
+
+    bool ISettingsHost.HasMcpEnvSecret(string serverId, string envName) =>
+        secretsStore.HasMcpEnvSecret(serverId, envName);
+
+    Task<McpServerSaveResult> ISettingsHost.SaveMcpServerAsync(McpServerSaveRequest request, CancellationToken cancellationToken) =>
+        mcpServerManager.SaveServerAsync(request, cancellationToken);
+
+    Task ISettingsHost.SetMcpServerEnabledAsync(string serverId, bool enabled, CancellationToken cancellationToken) =>
+        mcpServerManager.SetServerEnabledAsync(serverId, enabled, cancellationToken);
+
+    Task ISettingsHost.RestartMcpServerAsync(string serverId, CancellationToken cancellationToken) =>
+        mcpServerManager.RestartServerAsync(serverId, cancellationToken);
+
+    Task ISettingsHost.DeleteMcpServerAsync(string serverId) =>
+        mcpServerManager.DeleteServerAsync(serverId);
+
+    void ISettingsHost.SetMcpToolPolicy(string qualifiedToolName, McpToolPolicy policy) =>
+        mcpServerManager.SetToolPolicy(qualifiedToolName, policy);
+
     private void OpenDirectoryInExplorer(Window owner, string directory)
     {
         try
@@ -364,9 +398,14 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void RecordStatusError(string? message)
     {
+        var secrets = new List<string?>();
         string? envApiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
-        string? storedApiKey = secretsStore.LoadAiApiKey().AiApiKey;
-        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, envApiKey, storedApiKey);
+        if (!string.IsNullOrWhiteSpace(envApiKey))
+            secrets.Add(envApiKey);
+        foreach (string storedSecret in secretsStore.GetAllSecretValuesForRedaction())
+            secrets.Add(storedSecret);
+
+        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, secrets.ToArray());
         if (string.IsNullOrEmpty(sanitized)) return;
 
         lastStatusError = new RecentStatusError(DateTimeOffset.Now, sanitized);
@@ -388,6 +427,12 @@ public partial class MainWindow : Window, ISettingsHost
             return;
         }
         ShowRuntimeLink(false);
+        mcpServerManager.StateChanged += () => Dispatcher.InvokeAsync(() =>
+        {
+            NotifyStatusChanged();
+            NotifyMcpStateChanged();
+        });
+        _ = mcpServerManager.StartEnabledServersAsync(lifetime.Token);
         StartAgentIntegration();
     }
 
@@ -479,6 +524,7 @@ public partial class MainWindow : Window, ISettingsHost
         resumeRendererPath = null;
         lifetime.Cancel();
         lifetime.Dispose();
+        mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));
         agentRuntime.Shutdown(TimeSpan.FromSeconds(2));
         _ = runtimeLink.DisposeAsync().AsTask();
         base.OnClosed(e);

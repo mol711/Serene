@@ -13,7 +13,9 @@ public sealed record DialogueRequest(
     StatePayload? WorldState,
     IReadOnlyList<ConversationEntry> History,
     IModelClient? ModelClient = null,
-    string? CorrelationId = null);
+    string? CorrelationId = null,
+    IReadOnlyList<ToolDescriptor>? AvailableTools = null,
+    IToolClient? ToolClient = null);
 
 public sealed record DialogueDecision(
     string ReplyText,

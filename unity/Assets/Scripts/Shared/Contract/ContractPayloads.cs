@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 
 namespace Serene.Shared.Contract
 {
@@ -189,5 +190,34 @@ namespace Serene.Shared.Contract
         public string Code { get; set; }
         public string Message { get; set; }
         public string RelatedId { get; set; }
+    }
+
+    // tools.changed (5.1, 5.7, contract version 1.3)
+    public sealed class ToolsChangedPayload
+    {
+        public List<ToolDescriptor> Tools { get; set; }
+    }
+
+    public sealed class ToolDescriptor
+    {
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public JObject InputSchema { get; set; }
+    }
+
+    // tool.call (5.1, 5.7, contract version 1.3)
+    public sealed class ToolCallPayload
+    {
+        public string ConversationId { get; set; }
+        public string Name { get; set; }
+        public string ArgumentsJson { get; set; }
+    }
+
+    // tool.result (5.1, 5.7, contract version 1.3)
+    public sealed class ToolResultPayload
+    {
+        public string Status { get; set; }
+        public string Text { get; set; }
+        public string Reason { get; set; }
     }
 }

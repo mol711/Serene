@@ -3,9 +3,46 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="{StaticResource SettingsFontFamily}">
     <StackPanel>
-        <TextBlock x:Name="SectionTitleText"
-                   Style="{StaticResource SettingsHeadingTextStyle}" />
-        <TextBlock x:Name="PlaceholderText"
-                   Style="{StaticResource SettingsMutedTextStyle}" />
+        <!-- Header bar: Title + Add server (C-1 / C-2) -->
+        <DockPanel Margin="{StaticResource SettingsMcpHeaderBarMargin}">
+            <Button x:Name="AddServerButton"
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource ChatSendButtonStyle}"
+                    VerticalAlignment="Center"
+                    Click="AddServer_Click" />
+            <TextBlock x:Name="SectionTitleText"
+                       Style="{StaticResource SettingsHeadingTextStyle}"
+                       Margin="0"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+
+        <TextBlock x:Name="SectionDescriptionText"
+                   Style="{StaticResource SettingsMutedTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}" />
+
+        <TextBlock x:Name="ActionErrorText"
+                   Style="{StaticResource SettingsFormErrorTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}"
+                   Visibility="Collapsed" />
+
+        <!-- C-1: Server list -->
+        <TextBlock x:Name="ServersEmptyText"
+                   Style="{StaticResource SettingsMutedTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}"
+                   Visibility="Collapsed" />
+        <StackPanel x:Name="ServersListPanel" />
+
+        <!-- C-3: Per-tool authorization policy for running servers -->
+        <StackPanel Margin="{StaticResource SettingsMcpToolsSectionMargin}">
+            <TextBlock x:Name="ToolsHeadingText"
+                       Style="{StaticResource SettingsSubheadingTextStyle}" />
+            <TextBlock x:Name="ToolsDescriptionText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Margin="{StaticResource SettingsFormFieldMargin}" />
+            <TextBlock x:Name="ToolsEmptyText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Visibility="Collapsed" />
+            <StackPanel x:Name="ToolsListPanel" />
+        </StackPanel>
     </StackPanel>
 </UserControl>

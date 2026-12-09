@@ -43,6 +43,7 @@ internal interface ISettingsHost
 
     event Action? StatusChanged;
     event Action? DeveloperStateChanged;
+    event Action? McpStateChanged;
 
     SettingsStatusInput GetStatusInput();
     DeveloperViewState GetDeveloperState();
@@ -61,4 +62,13 @@ internal interface ISettingsHost
     Task CloseWallpaperAsync();
     void ChooseImage(Window owner);
     void OpenSettingsFolder(Window owner);
+
+    IReadOnlyList<McpServerStatusSnapshot> GetMcpServers();
+    IReadOnlyList<McpRunningToolSnapshot> GetMcpRunningTools();
+    bool HasMcpEnvSecret(string serverId, string envName);
+    Task<McpServerSaveResult> SaveMcpServerAsync(McpServerSaveRequest request, CancellationToken cancellationToken = default);
+    Task SetMcpServerEnabledAsync(string serverId, bool enabled, CancellationToken cancellationToken = default);
+    Task RestartMcpServerAsync(string serverId, CancellationToken cancellationToken = default);
+    Task DeleteMcpServerAsync(string serverId);
+    void SetMcpToolPolicy(string qualifiedToolName, McpToolPolicy policy);
 }

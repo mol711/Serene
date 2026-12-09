@@ -18,6 +18,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Row 0: Agent connection status header (message-contract §8) and settings trigger -->
@@ -192,9 +193,83 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- Row 2: Failure notification and retry action (message-contract §5.6, §7.2) -->
-        <Border x:Name="ErrorBanner"
+        <!-- Row 2: MCP tool approval card (C-4, U4 §2) -->
+        <Border x:Name="ToolApprovalCard"
                 Grid.Row="2"
+                Background="{StaticResource ChatToolApprovalBackgroundBrush}"
+                BorderBrush="{StaticResource ChatToolApprovalBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource ChatToolApprovalCardCornerRadius}"
+                Padding="{StaticResource ChatToolApprovalCardPadding}"
+                Margin="{StaticResource ChatToolApprovalCardMargin}"
+                Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="ToolApprovalTitleText"
+                           Foreground="{StaticResource ChatToolApprovalTitleTextBrush}"
+                           FontSize="{StaticResource ChatMessageFontSize}"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap" />
+
+                <StackPanel Orientation="Horizontal"
+                            Margin="{StaticResource ChatToolApprovalRowMargin}">
+                    <TextBlock x:Name="ToolApprovalToolLabelText"
+                               Foreground="{StaticResource ChatToolApprovalLabelTextBrush}"
+                               FontSize="{StaticResource ChatStatusFontSize}"
+                               FontWeight="SemiBold"
+                               Margin="0,0,8,0" />
+                    <TextBlock x:Name="ToolApprovalToolNameText"
+                               Foreground="{StaticResource ChatToolApprovalValueTextBrush}"
+                               FontSize="{StaticResource ChatStatusFontSize}"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <TextBlock x:Name="ToolApprovalArgsLabelText"
+                           Foreground="{StaticResource ChatToolApprovalLabelTextBrush}"
+                           FontSize="{StaticResource ChatStatusFontSize}"
+                           FontWeight="SemiBold"
+                           Margin="{StaticResource ChatToolApprovalRowMargin}" />
+
+                <Border Background="{StaticResource ChatToolApprovalArgsBackgroundBrush}"
+                        BorderBrush="{StaticResource ChatToolApprovalArgsBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource ChatToolApprovalArgsCornerRadius}"
+                        Padding="{StaticResource ChatToolApprovalArgsPadding}"
+                        Margin="{StaticResource ChatToolApprovalRowMargin}">
+                    <ScrollViewer MaxHeight="{StaticResource ChatToolApprovalArgsMaxHeight}"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock x:Name="ToolApprovalArgsText"
+                                   Foreground="{StaticResource ChatToolApprovalValueTextBrush}"
+                                   FontSize="{StaticResource ChatStatusFontSize}"
+                                   TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </Border>
+
+                <DockPanel LastChildFill="True"
+                           Margin="{StaticResource ChatToolApprovalButtonBarMargin}">
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal">
+                        <Button x:Name="DenyToolButton"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Click="DenyTool_Click" />
+                        <Button x:Name="AllowOnceToolButton"
+                                Style="{StaticResource ChatSendButtonStyle}"
+                                Margin="{StaticResource ChatToolApprovalButtonGapMargin}"
+                                Click="AllowOnceTool_Click" />
+                    </StackPanel>
+                    <TextBlock x:Name="ToolApprovalHintText"
+                               Foreground="{StaticResource ChatToolApprovalHintTextBrush}"
+                               FontSize="{StaticResource ChatSenderFontSize}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Row 3: Failure notification and retry action (message-contract §5.6, §7.2) -->
+        <Border x:Name="ErrorBanner"
+                Grid.Row="3"
                 Background="{StaticResource ChatErrorBackgroundBrush}"
                 BorderBrush="{StaticResource ChatErrorBorderBrush}"
                 BorderThickness="1"
@@ -224,8 +299,8 @@
             </DockPanel>
         </Border>
 
-        <!-- Row 3: Message input box and send button -->
-        <Border Grid.Row="3"
+        <!-- Row 4: Message input box and send button -->
+        <Border Grid.Row="4"
                 Background="{StaticResource ChatInputAreaBackgroundBrush}"
                 BorderBrush="{StaticResource ChatInputAreaBorderBrush}"
                 BorderThickness="0,1,0,0"
