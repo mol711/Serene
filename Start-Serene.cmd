@@ -1,13 +1,11 @@
 @echo off
-rem Serene 本体（Windows アプリ）を開発用リポジトリから起動する。PowerShell は使わない。
-rem   Start-Serene.cmd          ビルドしてから起動する
-rem   Start-Serene.cmd dummy    API キーなしのダミー返答で起動する（SERENE_AGENT_DUMMY=1）
-rem   Start-Serene.cmd nobuild  ビルドせず、前回ビルドした本体をそのまま起動する
+rem Starts the Serene Windows app from the development repository, without PowerShell.
+rem   Start-Serene.cmd          build, then start
+rem   Start-Serene.cmd dummy    start with dummy replies, no API key needed (SERENE_AGENT_DUMMY=1)
+rem   Start-Serene.cmd nobuild  start the last build without building
+rem This file is ASCII only on purpose. With chcp 65001, cmd misreads lines that contain
+rem Japanese after running a program, and chcp clears the screen in Windows Terminal.
 setlocal
-set "ORIG_CP="
-for /f "tokens=2 delims=:" %%a in ('chcp') do set "ORIG_CP=%%a"
-set "ORIG_CP=%ORIG_CP: =%"
-chcp 65001 >nul
 cd /d "%~dp0"
 set "EXIT_CODE=0"
 set "PROJECT=%~dp0desktop\Serene.App\Serene.App.csproj"
@@ -38,59 +36,59 @@ if "%BUILD%"=="0" goto :launch
 where dotnet >nul 2>&1
 if errorlevel 1 goto :no_dotnet
 
-echo Serene 本体をビルドしています（初回は 1〜2 分かかります）...
+echo Building Serene (the first build takes 1-2 minutes)...
 dotnet build "%PROJECT%" -c Debug -nologo -v q
 if errorlevel 1 goto :build_failed
 
 :launch
 if not exist "%APP_EXE%" goto :no_app
 
-rem ビルド済みの 3D（Unity の Windows ビルド）があれば「3Dを起動」で自動的に使う。
+rem Use the built 3D player (Unity Windows build) for the "3D" button when it exists.
 if not defined SERENE_RENDERER_EXE if exist "%RENDERER_EXE%" set "SERENE_RENDERER_EXE=%RENDERER_EXE%"
 if defined SERENE_RENDERER_EXE echo 3D: "%SERENE_RENDERER_EXE%"
-if not defined SERENE_RENDERER_EXE echo 3D: artifacts\renderer\Serene.exe がありません。「3Dを起動」でファイルを選ぶか、Unity Editor の Play を使ってください。
-if defined SERENE_AGENT_DUMMY echo 会話: ダミー返答モード（SERENE_AGENT_DUMMY=1）
-if not defined SERENE_AGENT_DUMMY if not defined SERENE_GEMINI_API_KEY echo 会話: SERENE_GEMINI_API_KEY が未設定です。3D と家具編集は使えますが、会話は auth_failed になります。
+if not defined SERENE_RENDERER_EXE echo 3D: artifacts\renderer\Serene.exe not found. Choose the file with the 3D button, or use Play in the Unity Editor.
+if defined SERENE_AGENT_DUMMY echo Chat: dummy reply mode (SERENE_AGENT_DUMMY=1)
 
 start "" "%APP_EXE%"
-echo Serene を起動しました。このウィンドウは閉じてかまいません。
+echo Serene started. You can close this window.
+echo If you cannot see the Serene window, click Serene on the taskbar.
 goto :finish
 
 :bad_arg
-echo [ERROR] 知らないオプションです: %~1
-echo 使えるのは dummy と nobuild です。
+echo [ERROR] Unknown option: %~1
+echo Available options: dummy, nobuild
 set "EXIT_CODE=1"
 goto :finish
 
 :no_project
-echo [ERROR] desktop\Serene.App\Serene.App.csproj が見つかりません。
-echo このファイルは Serene リポジトリの一番上のフォルダーに置いたまま実行してください。
+echo [ERROR] desktop\Serene.App\Serene.App.csproj was not found.
+echo Run this file from the top folder of the Serene repository.
 set "EXIT_CODE=1"
 goto :finish
 
 :already_running
-echo [ERROR] Serene 本体はすでに起動しています。二重起動はできません。
-echo 開いている Serene を使うか、閉じてからもう一度実行してください。
+echo [ERROR] Serene is already running. It cannot be started twice.
+echo Use the open Serene, or close it and run this file again.
 set "EXIT_CODE=1"
 goto :finish
 
 :no_dotnet
-echo [ERROR] .NET SDK（dotnet）が見つかりません。
-echo .NET 10 SDK を入れてから、もう一度実行してください:
+echo [ERROR] The .NET SDK (dotnet) was not found.
+echo Install the .NET 10 SDK, then run this file again:
 echo   https://dotnet.microsoft.com/download
-if exist "%APP_EXE%" echo 前回ビルドした本体で起動するだけなら: Start-Serene.cmd nobuild
+if exist "%APP_EXE%" echo To start the last build without building: Start-Serene.cmd nobuild
 set "EXIT_CODE=1"
 goto :finish
 
 :build_failed
-echo [ERROR] ビルドに失敗しました。上のエラーを確認してください。
-echo Serene 本体がまだ起動している場合は、閉じてからもう一度実行してください。
+echo [ERROR] The build failed. See the errors above.
+echo If Serene is still running, close it and run this file again.
 set "EXIT_CODE=1"
 goto :finish
 
 :no_app
-echo [ERROR] 本体の実行ファイルがありません: %APP_EXE%
-echo nobuild を付けずに実行して、先にビルドしてください。
+echo [ERROR] The app was not found: %APP_EXE%
+echo Run this file without nobuild to build it first.
 set "EXIT_CODE=1"
 goto :finish
 
@@ -99,5 +97,4 @@ if not "%EXIT_CODE%"=="0" (
     echo.
     pause
 )
-if defined ORIG_CP chcp %ORIG_CP% >nul
 exit /b %EXIT_CODE%
