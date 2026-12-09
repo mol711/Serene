@@ -71,7 +71,7 @@ Unityだけでもルーム編集や動作を確認できます。Windowsアプ�
 - Unityの保存先：`%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
 - Windowsアプリの設定・ログ：`%LOCALAPPDATA%\Serene\`
 - 本体と Unity の Named Pipe：`Serene.Runtime`（Windowsのみ）。通信名の共通上書き：`SERENE_PIPE_NAME`（両プロセスへ同じ値を設定）
-- Gemini の API キー：ユーザー環境変数 `SERENE_GEMINI_API_KEY`（設定方法は [配布物の受け取り・起動](docs/distribution.md)）
+- AI の接続設定・API キー：設定ウィンドウの「AI の接続」で設定（`settings.json` と暗号化された `secrets.dat` に保存）。互換のためユーザー環境変数 `SERENE_GEMINI_API_KEY` も利用可能（設定方法は [配布物の受け取り・起動](docs/distribution.md)）
 - Lively対象ディスプレイ：`SERENE_LIVELY_MONITOR`（既定1）
 - Lively用環境変数：`SERENE_LIVELY_EXE` / `SERENE_LIVELY_WALLPAPER_FOLDER`
 

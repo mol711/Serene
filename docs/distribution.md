@@ -16,11 +16,13 @@ Unity プロジェクトを Git から取得して Unity Editor で開きたい�
 
 > **注意**: ZIP を開いたまま中の `Serene.App.exe` をダブルクリックすると正しく動きません。必ずすべて展開してから起動してください。
 
-### 2. Gemini API キーを環境変数に設定する（会話を使う場合）
+### 2. AI の接続（API キー）を設定する（会話を使う場合）
 
-AI と会話するには、Gemini API キーを Windows のユーザー環境変数 **`SERENE_GEMINI_API_KEY`** に設定します。
+AI と会話するには、Serene 起動後に会話ウィンドウ右上の **歯車ボタン** → **「AI の接続」** から Gemini の API キー（または OpenAI 互換 API・Ollama の接続先）を設定して **「保存」** します。入力した API キーは暗号化して `%LOCALAPPDATA%\Serene\secrets.dat` に保存され、再起動なしで次の会話から反映されます。
 
-> **API キーがなくても動かせる範囲**: `SERENE_GEMINI_API_KEY` を設定していなくても、Serene 本体の起動・3D の部屋とキャラクターの表示・家具編集・モデル切り替え・笑顔ボタンはすべて動きます。キーがない状態でメッセージを送ったときだけ、会話画面にエラー（`auth_failed`）が表示されます。
+> **API キーがなくても動かせる範囲**: API キーを設定していなくても、Serene 本体の起動・3D の部屋とキャラクターの表示・家具編集・モデル切り替え・笑顔ボタンはすべて動きます。キーがない状態でメッセージを送ったときだけ、会話画面にエラー（`auth_failed`）が表示されます。
+
+互換のため、従来の Windows ユーザー環境変数 **`SERENE_GEMINI_API_KEY`** で設定する方法も引き続き使えます。
 
 1. キーボードの **Windows キー** を押し、`環境変数` と入力します。
 2. 検索結果の **「環境変数を編集」**（アカウントの環境変数を編集）をクリックします。
@@ -57,7 +59,8 @@ AI と会話するには、Gemini API キーを Windows のユーザー環境変
 - **二重起動しない**: Serene 本体も同時に 1 つだけ起動してください。
 - **保存先**: 配布フォルダーの外（Windows のユーザーフォルダー）に保存されます。エクスプローラーのアドレス欄にそのまま入力して開けます。
   - 本体の設定・人格・会話履歴・ログ: `%USERPROFILE%\AppData\Local\Serene\`（`%LOCALAPPDATA%\Serene\` と同じ場所）
-    - `settings.json`（壁紙・人格設定）
+    - `settings.json`（壁紙・人格・AI 接続設定。秘密の値は含まない）
+    - `secrets.dat`（DPAPI で暗号化した API キーなど）
     - `personas\<人格ID>\persona.json`・`conversations.json`（人格定義・会話履歴）
     - `session.log`（動作ログ）
   - 3D の部屋・家具配置・選んだモデル: `%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
