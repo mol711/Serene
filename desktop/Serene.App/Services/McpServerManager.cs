@@ -1,6 +1,9 @@
 #nullable enable
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -23,6 +26,14 @@ internal interface IMcpToolHost
 
 internal sealed record McpStatusSummary(int TotalCount, int RunningCount);
 
+internal sealed record McpToolCallFailure(string ToolName, DateTimeOffset Timestamp);
+
+internal sealed record McpServerTestResult(
+    bool Succeeded,
+    int ToolCount,
+    long? PingElapsedMs,
+    string? ErrorMessage);
+
 internal sealed record McpServerStatusSnapshot(
     string Id,
     string Name,
@@ -32,7 +43,9 @@ internal sealed record McpServerStatusSnapshot(
     bool Enabled,
     McpServerRunState RunState,
     int ToolCount,
-    string? LastError);
+    string? LastError,
+    IReadOnlyList<string> RecentStderrLines,
+    McpToolCallFailure? LastToolFailure = null);
 
 internal sealed record McpRunningToolSnapshot(
     string ServerId,
@@ -68,9 +81,16 @@ internal sealed record McpServerSaveResult(
 internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
 {
     public static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan DefaultStartupSettleDelay = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan DefaultPingTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan DefaultToolCallTimeout = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan DiscoverProbeTimeout = TimeSpan.FromSeconds(2);
+    public const int MaxCapturedStderrLines = 10;
+    private const int MaxServerErrorDetailLength = 400;
+    private static readonly Regex ExitCodePattern = new(
+        @"(?:exit\s*code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private sealed record DiscoveredTool(
         string ServerId,
@@ -92,6 +112,8 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         public McpServerConfig Config { get; set; }
         public McpServerRunState RunState { get; set; } = McpServerRunState.Stopped;
         public string? LastError { get; set; }
+        public McpToolCallFailure? LastToolFailure { get; set; }
+        public Queue<string> RecentStderrLines { get; } = new();
         public McpClient? Client { get; set; }
         public List<DiscoveredTool> Tools { get; set; } = new();
         public int Generation { get; set; }
@@ -104,8 +126,11 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
     private readonly McpToolPolicyManager policyManager;
     private readonly McpToolApprovalGate approvalGate;
     private readonly TimeSpan startupTimeout;
+    private readonly TimeSpan startupSettleDelay;
+    private readonly TimeSpan pingTimeout;
     private readonly TimeSpan toolCallTimeout;
     private readonly TimeSpan shutdownTimeout;
+    private readonly SettingsStrings settingsStrings;
     private readonly Action<string> log;
     private readonly object stateGate = new();
     private readonly List<ManagedServer> servers = new();
@@ -119,15 +144,21 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         Action<string>? log = null,
         TimeSpan? startupTimeout = null,
         TimeSpan? toolCallTimeout = null,
-        TimeSpan? shutdownTimeout = null)
+        TimeSpan? shutdownTimeout = null,
+        SettingsStrings? settingsStrings = null,
+        TimeSpan? startupSettleDelay = null,
+        TimeSpan? pingTimeout = null)
     {
         this.settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         this.secretsStore = secretsStore ?? throw new ArgumentNullException(nameof(secretsStore));
         this.approvalGate = approvalGate ?? new McpToolApprovalGate();
         this.log = log ?? (_ => { });
         this.startupTimeout = startupTimeout is { Ticks: > 0 } st ? st : DefaultStartupTimeout;
+        this.startupSettleDelay = startupSettleDelay is { Ticks: >= 0 } sd ? sd : DefaultStartupSettleDelay;
+        this.pingTimeout = pingTimeout is { Ticks: > 0 } pt ? pt : DefaultPingTimeout;
         this.toolCallTimeout = toolCallTimeout is { Ticks: > 0 } ct ? ct : DefaultToolCallTimeout;
         this.shutdownTimeout = shutdownTimeout is { Ticks: > 0 } sh ? sh : DefaultShutdownTimeout;
+        this.settingsStrings = settingsStrings ?? SettingsStrings.Default;
 
         McpSettings loaded = settingsStore.LoadMcpSettings(this.log);
         this.policyManager = policyManager ?? new McpToolPolicyManager(loaded.ToolPolicies);
@@ -169,7 +200,9 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                 Enabled: s.Config.Enabled,
                 RunState: s.RunState,
                 ToolCount: s.Tools.Count,
-                LastError: s.LastError)).ToList();
+                LastError: s.LastError,
+                RecentStderrLines: s.RecentStderrLines.ToList(),
+                LastToolFailure: s.LastToolFailure)).ToList();
         }
     }
 
@@ -250,7 +283,8 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         try
         {
             if (Volatile.Read(ref disposed) != 0) return false;
-            return await StartServerLockedAsync(server, cancellationToken).ConfigureAwait(false);
+            McpServerTestResult result = await StartServerLockedAsync(server, cancellationToken).ConfigureAwait(false);
+            return result.Succeeded;
         }
         finally
         {
@@ -260,6 +294,38 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
 
     public async Task<bool> RestartServerAsync(string serverId, CancellationToken cancellationToken = default) =>
         await StartServerAsync(serverId, cancellationToken).ConfigureAwait(false);
+
+    // Restarts the server and verifies startup health (tools/list + settle delay + ping) for C-1 Test button (U5).
+    public async Task<McpServerTestResult> TestServerAsync(string serverId, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+            return new McpServerTestResult(false, 0, null, settingsStrings.McpErrorStartFailed);
+
+        ManagedServer? server = FindServer(serverId);
+        if (server is null)
+            return new McpServerTestResult(false, 0, null, settingsStrings.McpErrorStartFailed);
+
+        await server.LifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref disposed) != 0)
+                return new McpServerTestResult(false, 0, null, settingsStrings.McpErrorStartFailed);
+
+            bool shouldKeepRunning;
+            lock (stateGate) shouldKeepRunning = server.Config.Enabled;
+
+            McpServerTestResult result = await StartServerLockedAsync(server, cancellationToken).ConfigureAwait(false);
+            if (result.Succeeded && !shouldKeepRunning)
+            {
+                await StopServerLockedAsync(server, McpServerRunState.Stopped, lastError: null, notify: true).ConfigureAwait(false);
+            }
+            return result;
+        }
+        finally
+        {
+            server.LifecycleGate.Release();
+        }
+    }
 
     public async Task StopServerAsync(string serverId)
     {
@@ -620,6 +686,13 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             if (callResult.IsError == true)
             {
                 log($"MCP tool '{targetTool.QualifiedName}' returned isError=true.");
+                lock (stateGate)
+                {
+                    ManagedServer? srv = servers.FirstOrDefault(s => string.Equals(s.Config.Id, serverId, StringComparison.Ordinal));
+                    if (srv is not null)
+                        srv.LastToolFailure = new McpToolCallFailure(targetTool.OriginalName, DateTimeOffset.Now);
+                }
+                StateChanged?.Invoke();
                 return new ToolResultPayload
                 {
                     Status = ToolResultStatus.Failed,
@@ -627,6 +700,19 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                     Reason = "tool_error"
                 };
             }
+
+            bool clearedToolFailure = false;
+            lock (stateGate)
+            {
+                ManagedServer? srv = servers.FirstOrDefault(s => string.Equals(s.Config.Id, serverId, StringComparison.Ordinal));
+                if (srv is not null && srv.LastToolFailure is not null)
+                {
+                    srv.LastToolFailure = null;
+                    clearedToolFailure = true;
+                }
+            }
+            if (clearedToolFailure)
+                StateChanged?.Invoke();
 
             return new ToolResultPayload
             {
@@ -688,7 +774,7 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         }
     }
 
-    private async Task<bool> StartServerLockedAsync(ManagedServer server, CancellationToken cancellationToken)
+    private async Task<McpServerTestResult> StartServerLockedAsync(ManagedServer server, CancellationToken cancellationToken)
     {
         await StopServerLockedAsync(server, McpServerRunState.Stopped, lastError: null, notify: false).ConfigureAwait(false);
 
@@ -702,6 +788,8 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             server.StoppingIntentionally = false;
             server.RunState = McpServerRunState.Starting;
             server.LastError = null;
+            server.LastToolFailure = null;
+            server.RecentStderrLines.Clear();
             server.Tools.Clear();
         }
         NotifyChanged(toolsChanged: false);
@@ -711,15 +799,9 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         McpValidationResult argsValidation = McpCommandValidator.ValidateArguments(config.Args);
         if (!cmdValidation.IsValid || !argsValidation.IsValid)
         {
-            string reason = "コマンドまたは引数に使えない文字が含まれています。";
+            string reason = settingsStrings.McpErrorForbiddenChars;
             log($"Refused to launch MCP server '{config.Name}': forbidden command/argument characters.");
-            lock (stateGate)
-            {
-                server.RunState = McpServerRunState.Error;
-                server.LastError = reason;
-            }
-            NotifyChanged(toolsChanged: true);
-            return false;
+            return RecordStartupError(server, config.Name, reason);
         }
 
         // Load secret env values from DPAPI secrets.dat (never logged).
@@ -732,13 +814,7 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         if (secretStatus == SecretLoadStatus.Corrupted && config.EnvNames.Count > 0)
         {
             log($"MCP server '{config.Name}' could not decrypt secrets.dat.");
-            lock (stateGate)
-            {
-                server.RunState = McpServerRunState.Error;
-                server.LastError = "保存した秘密の値を読めませんでした。設定し直してください。";
-            }
-            NotifyChanged(toolsChanged: true);
-            return false;
+            return RecordStartupError(server, config.Name, settingsStrings.ErrorSecretsDecryptionFailed);
         }
 
         string[] secretsToRedact = secretEnvValues.Values.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
@@ -767,7 +843,20 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             {
                 if (string.IsNullOrWhiteSpace(line)) return;
                 string safe = RedactValues(line, secretsToRedact);
+                bool recorded = false;
+                lock (stateGate)
+                {
+                    if (server.Generation == generation)
+                    {
+                        if (server.RecentStderrLines.Count >= MaxCapturedStderrLines)
+                            server.RecentStderrLines.Dequeue();
+                        server.RecentStderrLines.Enqueue(safe);
+                        recorded = true;
+                    }
+                }
                 log($"McpStdErr[{config.Name}] {safe}");
+                if (recorded)
+                    StateChanged?.Invoke();
             }
         };
 
@@ -815,10 +904,105 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                     DestructiveHint: annotations?.DestructiveHint));
             }
 
+            // U5 startup verification: wait briefly (default 2s) to ensure server does not exit right after tools/list, then verify with MCP ping.
+            if (startupSettleDelay > TimeSpan.Zero)
+            {
+                using var settleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                Task settleTask = Task.Delay(startupSettleDelay, settleCts.Token);
+                Task finished = await Task.WhenAny(client.Completion, settleTask).ConfigureAwait(false);
+                settleCts.Cancel();
+
+                if (finished == client.Completion)
+                {
+                    ClientCompletionDetails? completionDetails = null;
+                    try { completionDetails = await client.Completion.ConfigureAwait(false); } catch { }
+                    await SafeDisposeClientAsync(client).ConfigureAwait(false);
+                    client = null;
+
+                    await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                    List<string> stderrSnapshot = SnapshotStderr(server);
+                    string exitedError = FormatServerProcessError(
+                        completionDetails?.Exception,
+                        stderrSnapshot,
+                        secretsToRedact,
+                        settingsStrings,
+                        duringStartup: false);
+                    return RecordStartupError(server, config.Name, exitedError);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (client.Completion.IsCompleted)
+            {
+                ClientCompletionDetails? completionDetails = null;
+                try { completionDetails = await client.Completion.ConfigureAwait(false); } catch { }
+                await SafeDisposeClientAsync(client).ConfigureAwait(false);
+                client = null;
+
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                List<string> stderrSnapshot = SnapshotStderr(server);
+                string exitedError = FormatServerProcessError(
+                    completionDetails?.Exception,
+                    stderrSnapshot,
+                    secretsToRedact,
+                    settingsStrings,
+                    duringStartup: false);
+                return RecordStartupError(server, config.Name, exitedError);
+            }
+
+            long pingElapsedMs;
+            using (var pingCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                pingCts.CancelAfter(pingTimeout);
+                var pingWatch = Stopwatch.StartNew();
+                try
+                {
+                    await client.PingAsync(cancellationToken: pingCts.Token).ConfigureAwait(false);
+                    pingWatch.Stop();
+                    pingElapsedMs = pingWatch.ElapsedMilliseconds;
+                }
+                catch (McpProtocolException) when (!cancellationToken.IsCancellationRequested && !client.Completion.IsCompleted)
+                {
+                    // An error reply (for example -32601 Method not found from servers that do not implement ping)
+                    // still proves the process is alive and answering JSON-RPC, so treat it as healthy.
+                    pingWatch.Stop();
+                    pingElapsedMs = pingWatch.ElapsedMilliseconds;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await SafeDisposeClientAsync(client).ConfigureAwait(false);
+                    client = null;
+                    string pingTimeoutError = settingsStrings.FormatMcpPingTimeout(pingTimeout);
+                    return RecordStartupError(server, config.Name, pingTimeoutError);
+                }
+                catch (Exception pingEx) when (!cancellationToken.IsCancellationRequested)
+                {
+                    bool exited = client.Completion.IsCompleted;
+                    ClientCompletionDetails? completionDetails = null;
+                    if (exited)
+                    {
+                        try { completionDetails = await client.Completion.ConfigureAwait(false); } catch { }
+                    }
+                    await SafeDisposeClientAsync(client).ConfigureAwait(false);
+                    client = null;
+
+                    await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                    List<string> stderrSnapshot = SnapshotStderr(server);
+                    string pingError = FormatServerProcessError(
+                        completionDetails?.Exception ?? pingEx,
+                        stderrSnapshot,
+                        secretsToRedact,
+                        settingsStrings,
+                        duringStartup: !exited);
+                    return RecordStartupError(server, config.Name, pingError);
+                }
+            }
+
             if (Volatile.Read(ref disposed) != 0)
             {
                 await SafeDisposeClientAsync(client).ConfigureAwait(false);
-                return false;
+                return new McpServerTestResult(false, 0, null, settingsStrings.McpErrorStartFailed);
             }
 
             lock (stateGate)
@@ -829,37 +1013,54 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                 server.LastError = null;
             }
 
-            log($"MCP server '{config.Name}' started ({discovered.Count} tools).");
+            log($"MCP server '{config.Name}' started ({discovered.Count} tools, ping {pingElapsedMs} ms).");
             MonitorClientCompletion(server, client, generation, secretsToRedact);
             NotifyChanged(toolsChanged: true);
-            return true;
+            return new McpServerTestResult(true, discovered.Count, pingElapsedMs, null);
         }
         catch (Exception ex)
         {
             if (client is not null)
                 await SafeDisposeClientAsync(client).ConfigureAwait(false);
 
+            await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+            List<string> stderrSnapshot = SnapshotStderr(server);
+
             string safeError = ex is OperationCanceledException && !cancellationToken.IsCancellationRequested
-                ? $"起動が {startupTimeout.TotalSeconds:0.#} 秒でタイムアウトしました。"
-                : SettingsStatusFormatter.SanitizeErrorMessage(RedactValues(ex.Message, secretsToRedact));
+                ? settingsStrings.FormatMcpStartTimeout(startupTimeout)
+                : FormatServerProcessError(ex, stderrSnapshot, secretsToRedact, settingsStrings, duringStartup: true);
 
-            if (string.IsNullOrWhiteSpace(safeError))
-                safeError = $"起動に失敗しました ({ex.GetType().Name})。";
-
-            log($"MCP server '{config.Name}' failed to start: {safeError}");
-            lock (stateGate)
-            {
-                server.Client = null;
-                server.Tools.Clear();
-                server.RunState = McpServerRunState.Error;
-                server.LastError = safeError;
-            }
-            NotifyChanged(toolsChanged: true);
-            return false;
+            return RecordStartupError(server, config.Name, safeError);
         }
     }
 
-    private void MonitorClientCompletion(ManagedServer server, McpClient client, int generation, string[] secretsToRedact)
+    private McpServerTestResult RecordStartupError(ManagedServer server, string serverName, string errorMessage)
+    {
+        log($"MCP server '{serverName}' failed to start: {SettingsStatusFormatter.SanitizeErrorMessage(errorMessage)}");
+        lock (stateGate)
+        {
+            server.Client = null;
+            server.Tools.Clear();
+            server.RunState = McpServerRunState.Error;
+            server.LastError = errorMessage;
+        }
+        NotifyChanged(toolsChanged: true);
+        return new McpServerTestResult(false, 0, null, errorMessage);
+    }
+
+    private List<string> SnapshotStderr(ManagedServer server)
+    {
+        lock (stateGate)
+        {
+            return server.RecentStderrLines.ToList();
+        }
+    }
+
+    private void MonitorClientCompletion(
+        ManagedServer server,
+        McpClient client,
+        int generation,
+        string[] secretsToRedact)
     {
         _ = Task.Run(async () =>
         {
@@ -885,12 +1086,13 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                 server.Client = null;
                 server.Tools.Clear();
                 server.RunState = McpServerRunState.Error;
-                string? detailMsg = details?.Exception is not null
-                    ? SettingsStatusFormatter.SanitizeErrorMessage(RedactValues(details.Exception.Message, secretsToRedact))
-                    : null;
-                server.LastError = string.IsNullOrWhiteSpace(detailMsg)
-                    ? "サーバーが予期せず終了しました。"
-                    : detailMsg;
+                List<string> stderrSnapshot = server.RecentStderrLines.ToList();
+                server.LastError = FormatServerProcessError(
+                    details?.Exception,
+                    stderrSnapshot,
+                    secretsToRedact,
+                    settingsStrings,
+                    duringStartup: false);
             }
 
             if (crashed)
@@ -901,6 +1103,106 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                 NotifyChanged(toolsChanged: true);
             }
         });
+    }
+
+    internal static bool TryExtractExitCode(string? text, out int exitCode)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            Match match = ExitCodePattern.Match(text);
+            if (match.Success &&
+                int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out exitCode))
+            {
+                return true;
+            }
+        }
+
+        exitCode = 0;
+        return false;
+    }
+
+    internal static string FormatServerProcessError(
+        Exception? exception,
+        IReadOnlyList<string>? recentStderrLines,
+        IEnumerable<string>? secretsToRedact,
+        SettingsStrings? strings,
+        bool duringStartup)
+    {
+        SettingsStrings s = strings ?? SettingsStrings.Default;
+        IReadOnlyList<string> secrets = secretsToRedact?.ToList() ?? (IReadOnlyList<string>)Array.Empty<string>();
+
+        var detailParts = new List<string>();
+        string? primary = NormalizeErrorFragment(RedactValues(exception?.Message, secrets));
+        if (!string.IsNullOrEmpty(primary))
+            detailParts.Add(primary);
+
+        string? inner = NormalizeErrorFragment(RedactValues(exception?.InnerException?.Message, secrets));
+        if (!string.IsNullOrEmpty(inner) &&
+            (string.IsNullOrEmpty(primary) || !primary.Contains(inner, StringComparison.Ordinal)))
+        {
+            detailParts.Add(inner);
+        }
+
+        string combinedExceptionText = string.Join("\n", detailParts);
+        if (recentStderrLines is { Count: > 0 })
+        {
+            var extraStderr = new List<string>();
+            foreach (string rawLine in recentStderrLines)
+            {
+                string? safeLine = NormalizeErrorFragment(RedactValues(rawLine, secrets));
+                if (string.IsNullOrEmpty(safeLine)) continue;
+                if (!combinedExceptionText.Contains(safeLine, StringComparison.Ordinal))
+                    extraStderr.Add(safeLine);
+            }
+            if (extraStderr.Count > 0)
+                detailParts.Add(string.Join("\n", extraStderr));
+        }
+
+        string detail = TruncateDetail(string.Join("\n", detailParts), MaxServerErrorDetailLength);
+        bool hasExitCode = TryExtractExitCode(combinedExceptionText, out int exitCode) ||
+                           TryExtractExitCode(detail, out exitCode);
+
+        if (hasExitCode)
+        {
+            return string.IsNullOrWhiteSpace(detail)
+                ? s.FormatMcpServerExitedWithCode(exitCode)
+                : s.FormatMcpServerExitedWithCodeAndDetail(exitCode, detail);
+        }
+
+        if (duringStartup)
+        {
+            return string.IsNullOrWhiteSpace(detail)
+                ? s.McpErrorStartFailed
+                : s.FormatMcpStartFailedWithDetail(detail);
+        }
+
+        return string.IsNullOrWhiteSpace(detail)
+            ? s.McpErrorServerExited
+            : s.FormatMcpServerExitedWithDetail(detail);
+    }
+
+    private static string? NormalizeErrorFragment(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        string normalized = text
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\r", "\n", StringComparison.Ordinal)
+            .Trim();
+        return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
+    }
+
+    private static string TruncateDetail(string text, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        string trimmed = text.Trim();
+        if (trimmed.Length <= maxLength)
+            return trimmed;
+
+        return trimmed[..(maxLength - 1)] + "…";
     }
 
     private async Task StopServerLockedAsync(
@@ -921,6 +1223,7 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             server.Tools.Clear();
             server.RunState = nextState;
             server.LastError = lastError;
+            server.LastToolFailure = null;
         }
 
         if (existingClient is not null)

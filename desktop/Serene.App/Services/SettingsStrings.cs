@@ -174,8 +174,14 @@ internal sealed record SettingsStrings
     public string McpServerStatusError { get; init; } = "エラー";
     public string McpServerToolCountTemplate { get; init; } = "ツール {count} 件";
     public string McpServerEditButton { get; init; } = "編集";
+    public string McpServerTestButton { get; init; } = "テスト";
+    public string McpServerTestingButton { get; init; } = "テスト中…";
     public string McpServerRestartButton { get; init; } = "再起動";
     public string McpServerDeleteButton { get; init; } = "削除";
+    public string McpServerTestSuccessTemplate { get; init; } = "正常（ツール {count} 件、応答 {elapsedMs} ms）";
+    public string McpServerMessagesHeader { get; init; } = "サーバーのメッセージ";
+    public string McpServerMessagesEmpty { get; init; } = "メッセージはまだありません。";
+    public string McpServerLastToolFailureTemplate { get; init; } = "最後のツールの呼び出しが失敗しました（{toolName}、{time}）";
     public string McpServerDeleteConfirmTitle { get; init; } = "MCP サーバーを削除";
     public string McpServerDeleteConfirmTemplate { get; init; } = "サーバー「{name}」を削除しますか？\n保存した環境変数の値とツールごとの許可設定も削除されます。";
     public string McpToolsHeading { get; init; } = "ツールごとの許可";
@@ -214,6 +220,14 @@ internal sealed record SettingsStrings
     public string McpErrorInvalidEnvName { get; init; } = "環境変数の名前は英字または _ で始まり、英数字と _ だけにしてください。";
     public string McpErrorDuplicateEnvName { get; init; } = "同じ環境変数名が重複しています。";
     public string McpErrorSaveFailed { get; init; } = "MCP サーバーの設定を保存できませんでした。";
+    public string McpErrorServerExitedWithCodeAndDetailTemplate { get; init; } = "サーバーが終了しました（終了コード {exitCode}）。下はサーバーが出した文です。\n{detail}";
+    public string McpErrorServerExitedWithCodeTemplate { get; init; } = "サーバーが終了しました（終了コード {exitCode}）。";
+    public string McpErrorServerExitedWithDetailTemplate { get; init; } = "サーバーが終了しました。下はサーバーが出した文です。\n{detail}";
+    public string McpErrorServerExited { get; init; } = "サーバーが予期せず終了しました。";
+    public string McpErrorStartFailedWithDetailTemplate { get; init; } = "サーバーを起動できませんでした。下はエラーの内容です。\n{detail}";
+    public string McpErrorStartFailed { get; init; } = "サーバーを起動できませんでした。";
+    public string McpErrorStartTimeoutTemplate { get; init; } = "起動が {seconds} 秒でタイムアウトしました。";
+    public string McpErrorPingTimeoutTemplate { get; init; } = "起動後の応答確認（ping）が {seconds} 秒でタイムアウトしました。";
 
     public static SettingsStrings LoadDefault(string? baseDirectory = null, Action<string>? log = null)
     {
@@ -416,8 +430,14 @@ internal sealed record SettingsStrings
                 McpServerStatusError = ReadString(obj, "mcpServerStatusError", Default.McpServerStatusError),
                 McpServerToolCountTemplate = ReadString(obj, "mcpServerToolCountTemplate", Default.McpServerToolCountTemplate),
                 McpServerEditButton = ReadString(obj, "mcpServerEditButton", Default.McpServerEditButton),
+                McpServerTestButton = ReadString(obj, "mcpServerTestButton", Default.McpServerTestButton),
+                McpServerTestingButton = ReadString(obj, "mcpServerTestingButton", Default.McpServerTestingButton),
                 McpServerRestartButton = ReadString(obj, "mcpServerRestartButton", Default.McpServerRestartButton),
                 McpServerDeleteButton = ReadString(obj, "mcpServerDeleteButton", Default.McpServerDeleteButton),
+                McpServerTestSuccessTemplate = ReadString(obj, "mcpServerTestSuccessTemplate", Default.McpServerTestSuccessTemplate),
+                McpServerMessagesHeader = ReadString(obj, "mcpServerMessagesHeader", Default.McpServerMessagesHeader),
+                McpServerMessagesEmpty = ReadString(obj, "mcpServerMessagesEmpty", Default.McpServerMessagesEmpty),
+                McpServerLastToolFailureTemplate = ReadString(obj, "mcpServerLastToolFailureTemplate", Default.McpServerLastToolFailureTemplate),
                 McpServerDeleteConfirmTitle = ReadString(obj, "mcpServerDeleteConfirmTitle", Default.McpServerDeleteConfirmTitle),
                 McpServerDeleteConfirmTemplate = ReadString(obj, "mcpServerDeleteConfirmTemplate", Default.McpServerDeleteConfirmTemplate),
                 McpToolsHeading = ReadString(obj, "mcpToolsHeading", Default.McpToolsHeading),
@@ -455,7 +475,15 @@ internal sealed record SettingsStrings
                 McpErrorForbiddenChars = ReadString(obj, "mcpErrorForbiddenChars", Default.McpErrorForbiddenChars),
                 McpErrorInvalidEnvName = ReadString(obj, "mcpErrorInvalidEnvName", Default.McpErrorInvalidEnvName),
                 McpErrorDuplicateEnvName = ReadString(obj, "mcpErrorDuplicateEnvName", Default.McpErrorDuplicateEnvName),
-                McpErrorSaveFailed = ReadString(obj, "mcpErrorSaveFailed", Default.McpErrorSaveFailed)
+                McpErrorSaveFailed = ReadString(obj, "mcpErrorSaveFailed", Default.McpErrorSaveFailed),
+                McpErrorServerExitedWithCodeAndDetailTemplate = ReadString(obj, "mcpErrorServerExitedWithCodeAndDetailTemplate", Default.McpErrorServerExitedWithCodeAndDetailTemplate),
+                McpErrorServerExitedWithCodeTemplate = ReadString(obj, "mcpErrorServerExitedWithCodeTemplate", Default.McpErrorServerExitedWithCodeTemplate),
+                McpErrorServerExitedWithDetailTemplate = ReadString(obj, "mcpErrorServerExitedWithDetailTemplate", Default.McpErrorServerExitedWithDetailTemplate),
+                McpErrorServerExited = ReadString(obj, "mcpErrorServerExited", Default.McpErrorServerExited),
+                McpErrorStartFailedWithDetailTemplate = ReadString(obj, "mcpErrorStartFailedWithDetailTemplate", Default.McpErrorStartFailedWithDetailTemplate),
+                McpErrorStartFailed = ReadString(obj, "mcpErrorStartFailed", Default.McpErrorStartFailed),
+                McpErrorStartTimeoutTemplate = ReadString(obj, "mcpErrorStartTimeoutTemplate", Default.McpErrorStartTimeoutTemplate),
+                McpErrorPingTimeoutTemplate = ReadString(obj, "mcpErrorPingTimeoutTemplate", Default.McpErrorPingTimeoutTemplate)
             };
         }
         catch (JsonException ex)
@@ -516,6 +544,41 @@ internal sealed record SettingsStrings
         McpValidationErrorKind.DuplicateEnvName => McpErrorDuplicateEnvName,
         _ => McpErrorSaveFailed
     };
+
+    public string FormatMcpServerExitedWithCodeAndDetail(int exitCode, string detail) =>
+        McpErrorServerExitedWithCodeAndDetailTemplate
+            .Replace("{exitCode}", exitCode.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{detail}", detail ?? string.Empty, StringComparison.Ordinal);
+
+    public string FormatMcpServerExitedWithCode(int exitCode) =>
+        McpErrorServerExitedWithCodeTemplate
+            .Replace("{exitCode}", exitCode.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatMcpServerExitedWithDetail(string detail) =>
+        McpErrorServerExitedWithDetailTemplate
+            .Replace("{detail}", detail ?? string.Empty, StringComparison.Ordinal);
+
+    public string FormatMcpStartFailedWithDetail(string detail) =>
+        McpErrorStartFailedWithDetailTemplate
+            .Replace("{detail}", detail ?? string.Empty, StringComparison.Ordinal);
+
+    public string FormatMcpStartTimeout(TimeSpan timeout) =>
+        McpErrorStartTimeoutTemplate
+            .Replace("{seconds}", timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatMcpPingTimeout(TimeSpan timeout) =>
+        McpErrorPingTimeoutTemplate
+            .Replace("{seconds}", timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatMcpTestSuccess(int toolCount, long elapsedMs) =>
+        McpServerTestSuccessTemplate
+            .Replace("{count}", toolCount.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{elapsedMs}", Math.Max(0, elapsedMs).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatMcpLastToolFailure(string toolName, DateTimeOffset timestamp) =>
+        McpServerLastToolFailureTemplate
+            .Replace("{toolName}", toolName ?? string.Empty, StringComparison.Ordinal)
+            .Replace("{time}", timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     public string ResolveModelDisplayName(string? modelId)
     {
