@@ -15,6 +15,8 @@ public sealed class AgentCoreHost
     private readonly Action<string> log;
     private readonly StateMirror state = new();
     private readonly SemaphoreSlim turnGate = new(1, 1);
+    private readonly object toolsGate = new();
+    private IReadOnlyList<ToolDescriptor> availableTools = Array.Empty<ToolDescriptor>();
     private string? activePersonaId;
     private string? activeConversationId;
     private PersonaDocument? activePersona;
@@ -29,10 +31,18 @@ public sealed class AgentCoreHost
 
     public event Action<ActionResultPayload>? ActionResultReceived;
     public event Action<StatePayload?>? StateUpdated;
+    public event Action<IReadOnlyList<ToolDescriptor>>? ToolsUpdated;
 
     public StatePayload? WorldState => state.Read();
     public string? ActivePersonaId => activePersonaId;
     public string? ActiveConversationId => activeConversationId;
+    public IReadOnlyList<ToolDescriptor> AvailableTools
+    {
+        get
+        {
+            lock (toolsGate) return availableTools;
+        }
+    }
 
     // Connects with hello/hello.ack and serves messages until the channel closes or cancellation is requested.
     public async Task RunAsync(IMessageChannel channel, CancellationToken cancellationToken = default)
@@ -41,8 +51,9 @@ public sealed class AgentCoreHost
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var modelClient = new PipeModelClient(channel, log);
+        var toolClient = new PipeToolClient(channel, log: log);
         Task readLoop = channel.RunAsync(
-            envelope => HandleMessageAsync(channel, modelClient, envelope, sessionCts.Token),
+            envelope => HandleMessageAsync(channel, modelClient, toolClient, envelope, sessionCts.Token),
             sessionCts.Token);
         try
         {
@@ -77,7 +88,7 @@ public sealed class AgentCoreHost
         }
     }
 
-    private async Task HandleMessageAsync(IMessageChannel channel, IModelClient modelClient, Envelope message, CancellationToken cancellationToken)
+    private async Task HandleMessageAsync(IMessageChannel channel, IModelClient modelClient, IToolClient toolClient, Envelope message, CancellationToken cancellationToken)
     {
         switch (message.Type)
         {
@@ -85,7 +96,10 @@ public sealed class AgentCoreHost
                 await HandleSessionStartAsync(channel, message, cancellationToken).ConfigureAwait(false);
                 break;
             case MessageTypes.DialogueUserMessage:
-                await HandleUserMessageAsync(channel, modelClient, message, cancellationToken).ConfigureAwait(false);
+                await HandleUserMessageAsync(channel, modelClient, toolClient, message, cancellationToken).ConfigureAwait(false);
+                break;
+            case MessageTypes.ToolsChanged:
+                HandleToolsChanged(message.ReadPayload<ToolsChangedPayload>());
                 break;
             case MessageTypes.StateSnapshot:
                 state.ApplySnapshot(message.Seq, message.ReadPayload<StatePayload>());
@@ -140,7 +154,29 @@ public sealed class AgentCoreHost
             new SessionStartAckPayload { PersonaId = activePersonaId }, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleUserMessageAsync(IMessageChannel channel, IModelClient modelClient, Envelope message, CancellationToken cancellationToken)
+    private void HandleToolsChanged(ToolsChangedPayload payload)
+    {
+        List<ToolDescriptor> next = payload?.Tools is { Count: > 0 }
+            ? payload.Tools
+                .Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
+                .Select(t => new ToolDescriptor
+                {
+                    Name = t.Name,
+                    Description = t.Description,
+                    InputSchema = t.InputSchema is not null ? (Newtonsoft.Json.Linq.JObject)t.InputSchema.DeepClone() : null
+                })
+                .ToList()
+            : new List<ToolDescriptor>();
+
+        lock (toolsGate)
+        {
+            availableTools = next;
+        }
+        log($"tools.changed received ({next.Count} tools).");
+        ToolsUpdated?.Invoke(next);
+    }
+
+    private async Task HandleUserMessageAsync(IMessageChannel channel, IModelClient modelClient, IToolClient toolClient, Envelope message, CancellationToken cancellationToken)
     {
         if (conversationStore is null || string.IsNullOrEmpty(activePersonaId))
         {
@@ -169,13 +205,14 @@ public sealed class AgentCoreHost
         PersonaDocument? persona = activePersona;
         ConversationStore store = conversationStore;
 
-        // Offload turn execution so the channel read loop stays free to receive model.generate.result and state updates.
-        _ = ProcessUserMessageAsync(channel, modelClient, message, payload, personaId, persona, store, cancellationToken);
+        // Offload turn execution so the channel read loop stays free to receive model.generate.result, tool.result and state updates.
+        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, cancellationToken);
     }
 
     private async Task ProcessUserMessageAsync(
         IMessageChannel channel,
         IModelClient modelClient,
+        IToolClient toolClient,
         Envelope message,
         DialogueUserMessagePayload payload,
         string personaId,
@@ -196,6 +233,9 @@ public sealed class AgentCoreHost
                 return;
             }
 
+            IReadOnlyList<ToolDescriptor> toolsSnapshot;
+            lock (toolsGate) toolsSnapshot = availableTools;
+
             var request = new DialogueRequest(
                 personaId,
                 persona,
@@ -204,7 +244,9 @@ public sealed class AgentCoreHost
                 state.Read(),
                 store.GetHistory(payload.ConversationId),
                 modelClient,
-                message.CorrelationId);
+                message.CorrelationId,
+                toolsSnapshot,
+                toolClient);
 
             DialogueDecision decision;
             try

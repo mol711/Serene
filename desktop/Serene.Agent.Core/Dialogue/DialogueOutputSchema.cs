@@ -105,6 +105,17 @@ public static class DialogueOutputSchema
                     }
                 },
                 ["required"] = new JArray("name")
+            },
+            ["toolCall"] = new JObject
+            {
+                ["type"] = "object",
+                ["description"] = "Optional MCP tool invocation when an available tool is needed before answering.",
+                ["properties"] = new JObject
+                {
+                    ["name"] = new JObject { ["type"] = "string" },
+                    ["argumentsJson"] = new JObject { ["type"] = "string" }
+                },
+                ["required"] = new JArray("name", "argumentsJson")
             }
         },
         ["required"] = new JArray("reply", "emotion", "intent")
