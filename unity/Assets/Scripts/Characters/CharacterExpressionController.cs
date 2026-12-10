@@ -10,7 +10,6 @@ using UniVRM10;
 [RequireComponent(typeof(Vrm10Instance))]
 public class CharacterExpressionController : MonoBehaviour, ICharacterExpressionTarget
 {
-    [SerializeField] private bool showDebugButton = true;
     private readonly ExpressionMapResolver resolver = new ExpressionMapResolver();
     private Vrm10Instance model;
     private ExpressionMap expressionMap;
@@ -29,7 +28,6 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
     internal void CopyConfigurationFrom(CharacterExpressionController source)
     {
         if (source == null) return;
-        showDebugButton = source.showDebugButton;
         model = GetComponent<Vrm10Instance>();
         EnsureExpressionMapLoaded();
     }
@@ -37,14 +35,6 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
     private void Update()
     {
         if (revertAt >= 0f && Time.time >= revertAt) TrySetExpression(Expressions.Neutral, null);
-    }
-
-    private void OnGUI()
-    {
-        if (!showDebugButton) return;
-        bool neutral = CurrentExpression == Expressions.Neutral;
-        if (GUI.Button(new Rect(16, 16, 160, 36), neutral ? "Test expression" : "Reset expression"))
-            TrySetExpression(neutral ? Expressions.Happy : Expressions.Neutral, null);
     }
 
     public bool TrySetExpression(string expression, int? durationMs)
