@@ -17,13 +17,13 @@ public static class DialogueResponderFactory
                string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static IDialogueResponder CreateFromEnvironment(Action<string>? log = null)
+    public static IDialogueResponder CreateFromEnvironment(Action<string>? log = null, Func<DateTimeOffset>? localClock = null)
     {
         if (IsDummyModeEnabled())
         {
             log?.Invoke("SERENE_AGENT_DUMMY enabled; using DummyDialogueResponder.");
             return new DummyDialogueResponder();
         }
-        return new LlmDialogueResponder(log: log);
+        return new LlmDialogueResponder(log: log, localClock: localClock);
     }
 }
