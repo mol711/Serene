@@ -96,6 +96,9 @@ internal sealed class SettingsStore
     private const string CharactersAddedKey = "added";
     private const string CharactersOrderKey = "order";
     private const string CharactersStartupModelIdKey = "startupModelId";
+    private const string ResidentKey = "resident";
+    private const string ResidentCloseToTrayKey = "closeToTray";
+    private const string ResidentLaunchRendererKey = "launchRendererOnStart";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -522,6 +525,61 @@ internal sealed class SettingsStore
     }
 
     // Preserves personaId, modelPersonas and any unknown keys in settings.json when updating ImagePath.
+    // Loads "resident" (tray and startup behavior). Missing or non-boolean values use the defaults.
+    public ResidentSettings LoadResidentSettings(Action<string>? log = null)
+    {
+        var defaults = new ResidentSettings();
+        if (!File.Exists(settingsPath))
+            return defaults;
+
+        JObject? root = TryReadObject(log);
+        if (root is null ||
+            !root.TryGetValue(ResidentKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return defaults;
+        }
+
+        if (token is not JObject obj)
+        {
+            log?.Invoke("settings.json 'resident' is not an object; using defaults.");
+            return defaults;
+        }
+
+        return new ResidentSettings
+        {
+            CloseToTray = ReadBool(obj, ResidentCloseToTrayKey, defaults.CloseToTray, log),
+            LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log)
+        };
+
+        static bool ReadBool(JObject obj, string key, bool fallback, Action<string>? log)
+        {
+            if (!obj.TryGetValue(key, StringComparison.Ordinal, out JToken? value) || value.Type == JTokenType.Null)
+                return fallback;
+            if (value.Type == JTokenType.Boolean)
+                return (bool)value;
+            log?.Invoke($"settings.json resident.{key} is not a boolean; using {fallback}.");
+            return fallback;
+        }
+    }
+
+    // Saves "resident" while preserving all other keys in settings.json.
+    public void SaveResidentSettings(ResidentSettings residentSettings)
+    {
+        if (residentSettings is null) throw new ArgumentNullException(nameof(residentSettings));
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            root[ResidentKey] = new JObject
+            {
+                [ResidentCloseToTrayKey] = residentSettings.CloseToTray,
+                [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart
+            };
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
+    }
+
     public void SaveImagePath(string imagePath)
     {
         lock (FileGate)

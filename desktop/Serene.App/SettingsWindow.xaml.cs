@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
         modelsPersonasView = new ModelsPersonasSectionView(host);
         mcpServersView = new McpServersSectionView(host);
         developerView = new DeveloperSectionView(host);
+        var residentView = new ResidentSectionView(host);
 
         navigationItems = new List<NavigationItem>
         {
@@ -38,6 +39,7 @@ public partial class SettingsWindow : Window
             new("ai-connection", s.NavAiConnection, FindGeometry("SettingsIconAiConnectionGeometry"), aiConnectionView),
             new("models-personas", s.NavModelsPersonas, FindGeometry("SettingsIconModelsPersonasGeometry"), modelsPersonasView),
             new("mcp-servers", s.NavMcpServers, FindGeometry("SettingsIconMcpServersGeometry"), mcpServersView),
+            new("resident", s.NavResident, FindGeometry("SettingsIconResidentGeometry"), residentView),
             new("developer", s.NavDeveloper, FindGeometry("SettingsIconDeveloperGeometry"), developerView)
         };
 

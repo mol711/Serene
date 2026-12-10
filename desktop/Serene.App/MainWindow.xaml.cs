@@ -103,6 +103,7 @@ public partial class MainWindow : Window, ISettingsHost
             new RuntimeLinkRosterTransport(runtimeLink),
             onPersonaResolverUpdated: (nextResolver, currentModelId) => agentCoordinator.UpdatePersonaResolver(nextResolver, currentModelId),
             log: message => sessionLog.Append("Roster " + message));
+        InitializeResident();
         InitializeComponent();
         Title = options.DisplayName;
         Loaded += OnLoaded;
@@ -292,7 +293,9 @@ public partial class MainWindow : Window, ISettingsHost
         WallpaperPreview: wallpaperPreviewSource,
         AgentActionStatus: agentActionStatusText);
 
-    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    private void OpenSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsWindow();
+
+    private void OpenSettingsWindow()
     {
         if (settingsWindow is not null)
         {
@@ -521,6 +524,8 @@ public partial class MainWindow : Window, ISettingsHost
         {
             sessionLog.Append(ex.Message);
             MessageBox.Show(this, "すでに起動しています。先に起動したアプリを使ってください。", options.DisplayName);
+            exitRequested = true;
+            exitReady = true;
             Close();
             return;
         }
@@ -532,6 +537,7 @@ public partial class MainWindow : Window, ISettingsHost
         });
         _ = mcpServerManager.StartEnabledServersAsync(lifetime.Token);
         StartAgentIntegration();
+        StartResident();
     }
 
     private void ShowRuntimeLink(bool connected)
@@ -578,6 +584,8 @@ public partial class MainWindow : Window, ISettingsHost
             toClose.Close();
         }
 
+        trayIcon?.Dispose();
+        trayIcon = null;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         CancelPendingRendererRestart();
