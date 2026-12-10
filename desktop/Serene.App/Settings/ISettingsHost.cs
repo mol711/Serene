@@ -8,8 +8,6 @@ internal sealed record DeveloperViewState(
     string RendererStatus,
     bool CanStartRenderer,
     bool CanStopRenderer,
-    string ExpressionStatus,
-    bool CanSendExpression,
     string WallpaperStatus,
     bool CanChangeWallpaper,
     ImageSource? WallpaperPreview,
@@ -44,6 +42,7 @@ internal interface ISettingsHost
     event Action? StatusChanged;
     event Action? DeveloperStateChanged;
     event Action? McpStateChanged;
+    event Action? ModelsPersonasChanged;
 
     SettingsStatusInput GetStatusInput();
     DeveloperViewState GetDeveloperState();
@@ -56,8 +55,6 @@ internal interface ISettingsHost
 
     void StartRenderer(Window owner);
     void StopRenderer();
-    Task SendSmileAsync();
-    Task ResetSmileAsync();
     Task ApplyWallpaperAsync();
     Task CloseWallpaperAsync();
     void ChooseImage(Window owner);
@@ -72,4 +69,12 @@ internal interface ISettingsHost
     Task<McpServerTestResult> TestMcpServerAsync(string serverId, CancellationToken cancellationToken = default);
     Task DeleteMcpServerAsync(string serverId);
     void SetMcpToolPolicy(string qualifiedToolName, McpToolPolicy policy);
+
+    ModelsPersonasViewState GetModelsPersonasState();
+    (bool IsValid, string? FailureReason) ValidateVrmFile(string sourcePath);
+    Task<ModelOperationResult> AddVrmModelAsync(string sourcePath, string displayName, CancellationToken cancellationToken = default);
+    Task<ModelOperationResult> RemoveVrmModelAsync(string modelId, CancellationToken cancellationToken = default);
+    Task<ModelOperationResult> SelectModelAsync(string modelId, CancellationToken cancellationToken = default);
+    ModelOperationResult SetModelPersona(string modelId, string personaId);
+    void OpenPersonasFolder(Window owner);
 }

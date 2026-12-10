@@ -23,10 +23,6 @@ public partial class DeveloperSectionView : UserControl
         StartRendererButton.IsEnabled = state.CanStartRenderer;
         StopRendererButton.IsEnabled = state.CanStopRenderer;
 
-        ExpressionStatusText.Text = state.ExpressionStatus;
-        SmileButton.IsEnabled = state.CanSendExpression;
-        ResetSmileButton.IsEnabled = state.CanSendExpression;
-
         WallpaperStatusText.Text = state.WallpaperStatus;
         WallpaperStatusText.Visibility = string.IsNullOrWhiteSpace(state.WallpaperStatus)
             ? Visibility.Collapsed
@@ -48,15 +44,12 @@ public partial class DeveloperSectionView : UserControl
         SettingsStrings s = host.SettingsStrings;
         SectionTitleText.Text = s.DevSectionTitle;
         RendererGroupTitleText.Text = s.DevRendererGroupTitle;
-        ExpressionGroupTitleText.Text = s.DevExpressionGroupTitle;
         WallpaperGroupTitleText.Text = s.DevWallpaperGroupTitle;
         ImageGroupTitleText.Text = s.DevImageGroupTitle;
         FolderGroupTitleText.Text = s.DevFolderGroupTitle;
 
         StartRendererButton.Content = s.DevStartRendererButton;
         StopRendererButton.Content = s.DevStopRendererButton;
-        SmileButton.Content = s.DevSmileButton;
-        ResetSmileButton.Content = s.DevResetSmileButton;
         ApplyWallpaperButton.Content = s.DevApplyWallpaperButton;
         CloseWallpaperButton.Content = s.DevCloseWallpaperButton;
         ChooseImageButton.Content = s.DevChooseImageButton;
@@ -71,10 +64,6 @@ public partial class DeveloperSectionView : UserControl
     }
 
     private void StopRenderer_Click(object sender, RoutedEventArgs e) => host.StopRenderer();
-
-    private async void Smile_Click(object sender, RoutedEventArgs e) => await host.SendSmileAsync();
-
-    private async void ResetSmile_Click(object sender, RoutedEventArgs e) => await host.ResetSmileAsync();
 
     private async void ApplyWallpaper_Click(object sender, RoutedEventArgs e) => await host.ApplyWallpaperAsync();
 

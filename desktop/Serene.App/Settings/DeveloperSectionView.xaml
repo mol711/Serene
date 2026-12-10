@@ -27,26 +27,6 @@
             </StackPanel>
         </Border>
 
-        <!-- D-2: 表情のテスト（笑顔・元に戻す） -->
-        <Border Style="{StaticResource SettingsDevCardStyle}">
-            <StackPanel>
-                <TextBlock x:Name="ExpressionGroupTitleText"
-                           Style="{StaticResource SettingsSubheadingTextStyle}" />
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="SmileButton"
-                            Style="{StaticResource ChatSecondaryButtonStyle}"
-                            Click="Smile_Click" />
-                    <Button x:Name="ResetSmileButton"
-                            Style="{StaticResource ChatSecondaryButtonStyle}"
-                            Margin="{StaticResource SettingsButtonGapMargin}"
-                            Click="ResetSmile_Click" />
-                </StackPanel>
-                <TextBlock x:Name="ExpressionStatusText"
-                           Style="{StaticResource SettingsMutedTextStyle}"
-                           Margin="{StaticResource SettingsDevStatusMargin}" />
-            </StackPanel>
-        </Border>
-
         <!-- D-3: 壁紙（Lively）にする・閉じる -->
         <Border Style="{StaticResource SettingsDevCardStyle}">
             <StackPanel>

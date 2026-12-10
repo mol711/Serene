@@ -20,6 +20,10 @@
     <ProjectReference Include="..\Serene.Agent\Serene.Agent.csproj" ReferenceOutputAssembly="false" Condition="'$(SereneExcludeAgentFromPublish)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterModelId.cs" Link="Shared\CharacterModelId.cs" />
+    <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterStartupModelSelector.cs" Link="Shared\CharacterStartupModelSelector.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="Assets/DefaultWallpaper.png" />
     <Content Include="Assets\Personas\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Strings\**" CopyToOutputDirectory="PreserveNewest" />

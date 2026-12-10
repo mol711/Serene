@@ -24,7 +24,8 @@ internal sealed record SettingsStatusInput(
     int McpRunningCount,
     string PersonaDisplayName,
     string? ModelId,
-    RecentStatusError? LastError);
+    RecentStatusError? LastError,
+    string? ModelDisplayName = null);
 
 internal sealed record StatusRowPresentation(string Text, StatusTone Tone);
 
@@ -52,7 +53,7 @@ internal static class SettingsStatusFormatter
             Unity: FormatUnity(input.UnityConnected, input.UnityContractVersion, s),
             AiConnection: FormatAiConnection(input.AiProviderName, input.AiModelName, input.LastGenerationFailed, s),
             McpServers: FormatMcpServers(input.McpTotalCount, input.McpRunningCount, s),
-            PersonaAndModel: FormatPersonaAndModel(input.PersonaDisplayName, input.ModelId, s),
+            PersonaAndModel: FormatPersonaAndModel(input.PersonaDisplayName, input.ModelId, s, input.ModelDisplayName),
             LastError: FormatLastError(input.LastError, s));
     }
 
@@ -118,11 +119,17 @@ internal static class SettingsStatusFormatter
         return new StatusRowPresentation(text, tone);
     }
 
-    public static StatusRowPresentation FormatPersonaAndModel(string? personaDisplayName, string? modelId, SettingsStrings? strings = null)
+    public static StatusRowPresentation FormatPersonaAndModel(
+        string? personaDisplayName,
+        string? modelId,
+        SettingsStrings? strings = null,
+        string? modelDisplayName = null)
     {
         SettingsStrings s = strings ?? SettingsStrings.Default;
         string persona = string.IsNullOrWhiteSpace(personaDisplayName) ? ChatStrings.Default.SenderAssistant : personaDisplayName.Trim();
-        string model = s.ResolveModelDisplayName(modelId);
+        string model = !string.IsNullOrWhiteSpace(modelDisplayName)
+            ? modelDisplayName.Trim()
+            : s.ResolveModelDisplayName(modelId);
 
         string text = s.StatusPersonaModelTemplate
             .Replace("{persona}", persona, StringComparison.Ordinal)

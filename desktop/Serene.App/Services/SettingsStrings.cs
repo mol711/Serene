@@ -120,14 +120,11 @@ internal sealed record SettingsStrings
 
     public string DevSectionTitle { get; init; } = "開発者向け";
     public string DevRendererGroupTitle { get; init; } = "3D 表示";
-    public string DevExpressionGroupTitle { get; init; } = "表情のテスト";
     public string DevWallpaperGroupTitle { get; init; } = "壁紙（Lively）";
     public string DevImageGroupTitle { get; init; } = "表示画像";
     public string DevFolderGroupTitle { get; init; } = "設定フォルダー";
     public string DevStartRendererButton { get; init; } = "3Dを起動";
     public string DevStopRendererButton { get; init; } = "3Dを終了";
-    public string DevSmileButton { get; init; } = "笑顔にする";
-    public string DevResetSmileButton { get; init; } = "笑顔を解除";
     public string DevApplyWallpaperButton { get; init; } = "壁紙を適用";
     public string DevCloseWallpaperButton { get; init; } = "壁紙を解除";
     public string DevChooseImageButton { get; init; } = "画像を選ぶ";
@@ -144,15 +141,6 @@ internal sealed record SettingsStrings
     public string DevRendererFileDialogTitle { get; init; } = "Unityでビルドした描画アプリを選ぶ";
     public string DevRendererFileDialogFilter { get; init; } = "実行ファイル (*.exe)|*.exe";
     public string DevCloseBeforeExitMessage { get; init; } = "アプリを閉じる前に、3Dを終了してください。";
-
-    public string DevUnityConnected { get; init; } = "Unityと接続中";
-    public string DevUnityWaiting { get; init; } = "Unityの接続を待っています";
-    public string DevExpressionSending { get; init; } = "Unityに送信中…";
-    public string DevExpressionSmiled { get; init; } = "笑顔にしました";
-    public string DevExpressionReset { get; init; } = "笑顔を解除しました";
-    public string DevExpressionUnityUnavailable { get; init; } = "Unityが接続していません。3Dを起動してください";
-    public string DevExpressionFailedTemplate { get; init; } = "Unityが実行しませんでした（{status} / {reason}）";
-    public string DevExpressionTimeout { get; init; } = "Unityからの応答がタイムアウトしました";
 
     public string DevWallpaperStopRendererFirst { get; init; } = "先に通常ウィンドウの3Dを終了してください";
     public string DevWallpaperSending { get; init; } = "Livelyに指示を送っています…";
@@ -228,6 +216,46 @@ internal sealed record SettingsStrings
     public string McpErrorStartFailed { get; init; } = "サーバーを起動できませんでした。";
     public string McpErrorStartTimeoutTemplate { get; init; } = "起動が {seconds} 秒でタイムアウトしました。";
     public string McpErrorPingTimeoutTemplate { get; init; } = "起動後の応答確認（ping）が {seconds} 秒でタイムアウトしました。";
+
+    public string ModelsSectionTitle { get; init; } = "モデルと人格";
+    public string ModelsSectionDescription { get; init; } = "左の丸で表示するモデルを切り替えます（切り替えたモデルは次の起動時にも使われます）。モデルごとに会話する人格を選べます。";
+    public string ModelsAddVrmButton { get; init; } = "VRM を追加";
+    public string ModelsAddingVrmButton { get; init; } = "読み込み中…";
+    public string ModelsOpenPersonasFolderButton { get; init; } = "人格の文章を開く";
+    public string ModelsTypeBundled { get; init; } = "同梱";
+    public string ModelsTypeAdded { get; init; } = "追加";
+    public string ModelsActiveBadge { get; init; } = "表示中";
+    public string ModelsStartupRadioTooltip { get; init; } = "このモデルを表示する（次の起動時にも使います）";
+    public string ModelsPersonaLabel { get; init; } = "人格";
+    public string ModelsDeleteButton { get; init; } = "削除";
+    public string ModelsUnityStoppedNote { get; init; } = "3D 表示が止まっています";
+    public string ModelsOfflineStartupSavedMessage { get; init; } = "3D を開くとこのモデルで始まります";
+    public string ModelsBusyMessage { get; init; } = "前の操作が終わるまでお待ちください";
+    public string ModelsAddDialogTitle { get; init; } = "追加する VRM ファイルを選ぶ";
+    public string ModelsAddDialogFilter { get; init; } = "VRM ファイル (*.vrm)|*.vrm";
+    public string ModelsNameDialogTitle { get; init; } = "モデルの表示名";
+    public string ModelsNameDialogLabel { get; init; } = "表示名";
+    public string ModelsNameDialogHint { get; init; } = "一覧や状態画面に表示する名前を入力してください。";
+    public string ModelsNameDialogOkButton { get; init; } = "追加";
+    public string ModelsNameDialogCancelButton { get; init; } = "キャンセル";
+    public string ModelsNameDialogEmptyError { get; init; } = "表示名を入力してください。";
+    public string ModelsDeleteConfirmTitle { get; init; } = "モデルを削除";
+    public string ModelsDeleteConfirmTemplate { get; init; } = "{name} を一覧から外し、Serene が取り込んだコピーを消します。元のファイルは消しません";
+    public string ModelsErrorFileNotFound { get; init; } = "VRM ファイルが見つかりませんでした。";
+    public string ModelsErrorInvalidVrm { get; init; } = "有効な VRM ファイルとして読み込めませんでした。";
+    public string ModelsErrorNotHumanoid { get; init; } = "Humanoid 骨格（Avatar）のない VRM のため追加できません。";
+    public string ModelsErrorTooLarge { get; init; } = "ファイルサイズが上限（200 MB）を超えています。";
+    public string ModelsErrorDuplicateId { get; init; } = "同じモデル ID がすでに登録されています。";
+    public string ModelsErrorUnityTimeout { get; init; } = "3D 表示（Unity）の応答が時間内に終わりませんでした。";
+    public string ModelsErrorUnsupportedUnity { get; init; } = "接続中の 3D 表示（Unity）の版が古いためモデルの一覧を送れません。";
+    public string ModelsErrorUnityProtocol { get; init; } = "3D 表示（Unity）とのやり取りに失敗しました。";
+    public string ModelsErrorCannotRemoveBundled { get; init; } = "同梱のモデルは削除できません。";
+    public string ModelsErrorFileCopyFailed { get; init; } = "VRM ファイルのコピーに失敗しました。";
+    public string ModelsErrorSaveFailed { get; init; } = "モデルの設定を保存できませんでした。";
+    public string ModelsErrorSwitchNotPossible { get; init; } = "いまはモデルを切り替えられません。立って待機している状態（Idle）のときにお試しください。";
+    public string ModelsErrorSwitchUnityUnavailable { get; init; } = "3D 表示との接続が切れたためモデルを切り替えられませんでした。";
+    public string ModelsErrorSwitchFailed { get; init; } = "モデルを切り替えられませんでした。";
+    public string ModelsLoadFailedPrefixTemplate { get; init; } = "読み込み失敗: {reason}";
 
     public static SettingsStrings LoadDefault(string? baseDirectory = null, Action<string>? log = null)
     {
@@ -376,14 +404,11 @@ internal sealed record SettingsStrings
 
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
                 DevRendererGroupTitle = ReadString(obj, "devRendererGroupTitle", Default.DevRendererGroupTitle),
-                DevExpressionGroupTitle = ReadString(obj, "devExpressionGroupTitle", Default.DevExpressionGroupTitle),
                 DevWallpaperGroupTitle = ReadString(obj, "devWallpaperGroupTitle", Default.DevWallpaperGroupTitle),
                 DevImageGroupTitle = ReadString(obj, "devImageGroupTitle", Default.DevImageGroupTitle),
                 DevFolderGroupTitle = ReadString(obj, "devFolderGroupTitle", Default.DevFolderGroupTitle),
                 DevStartRendererButton = ReadString(obj, "devStartRendererButton", Default.DevStartRendererButton),
                 DevStopRendererButton = ReadString(obj, "devStopRendererButton", Default.DevStopRendererButton),
-                DevSmileButton = ReadString(obj, "devSmileButton", Default.DevSmileButton),
-                DevResetSmileButton = ReadString(obj, "devResetSmileButton", Default.DevResetSmileButton),
                 DevApplyWallpaperButton = ReadString(obj, "devApplyWallpaperButton", Default.DevApplyWallpaperButton),
                 DevCloseWallpaperButton = ReadString(obj, "devCloseWallpaperButton", Default.DevCloseWallpaperButton),
                 DevChooseImageButton = ReadString(obj, "devChooseImageButton", Default.DevChooseImageButton),
@@ -400,15 +425,6 @@ internal sealed record SettingsStrings
                 DevRendererFileDialogTitle = ReadString(obj, "devRendererFileDialogTitle", Default.DevRendererFileDialogTitle),
                 DevRendererFileDialogFilter = ReadString(obj, "devRendererFileDialogFilter", Default.DevRendererFileDialogFilter),
                 DevCloseBeforeExitMessage = ReadString(obj, "devCloseBeforeExitMessage", Default.DevCloseBeforeExitMessage),
-
-                DevUnityConnected = ReadString(obj, "devUnityConnected", Default.DevUnityConnected),
-                DevUnityWaiting = ReadString(obj, "devUnityWaiting", Default.DevUnityWaiting),
-                DevExpressionSending = ReadString(obj, "devExpressionSending", Default.DevExpressionSending),
-                DevExpressionSmiled = ReadString(obj, "devExpressionSmiled", Default.DevExpressionSmiled),
-                DevExpressionReset = ReadString(obj, "devExpressionReset", Default.DevExpressionReset),
-                DevExpressionUnityUnavailable = ReadString(obj, "devExpressionUnityUnavailable", Default.DevExpressionUnityUnavailable),
-                DevExpressionFailedTemplate = ReadString(obj, "devExpressionFailedTemplate", Default.DevExpressionFailedTemplate),
-                DevExpressionTimeout = ReadString(obj, "devExpressionTimeout", Default.DevExpressionTimeout),
 
                 DevWallpaperStopRendererFirst = ReadString(obj, "devWallpaperStopRendererFirst", Default.DevWallpaperStopRendererFirst),
                 DevWallpaperSending = ReadString(obj, "devWallpaperSending", Default.DevWallpaperSending),
@@ -483,7 +499,47 @@ internal sealed record SettingsStrings
                 McpErrorStartFailedWithDetailTemplate = ReadString(obj, "mcpErrorStartFailedWithDetailTemplate", Default.McpErrorStartFailedWithDetailTemplate),
                 McpErrorStartFailed = ReadString(obj, "mcpErrorStartFailed", Default.McpErrorStartFailed),
                 McpErrorStartTimeoutTemplate = ReadString(obj, "mcpErrorStartTimeoutTemplate", Default.McpErrorStartTimeoutTemplate),
-                McpErrorPingTimeoutTemplate = ReadString(obj, "mcpErrorPingTimeoutTemplate", Default.McpErrorPingTimeoutTemplate)
+                McpErrorPingTimeoutTemplate = ReadString(obj, "mcpErrorPingTimeoutTemplate", Default.McpErrorPingTimeoutTemplate),
+
+                ModelsSectionTitle = ReadString(obj, "modelsSectionTitle", Default.ModelsSectionTitle),
+                ModelsSectionDescription = ReadString(obj, "modelsSectionDescription", Default.ModelsSectionDescription),
+                ModelsAddVrmButton = ReadString(obj, "modelsAddVrmButton", Default.ModelsAddVrmButton),
+                ModelsAddingVrmButton = ReadString(obj, "modelsAddingVrmButton", Default.ModelsAddingVrmButton),
+                ModelsOpenPersonasFolderButton = ReadString(obj, "modelsOpenPersonasFolderButton", Default.ModelsOpenPersonasFolderButton),
+                ModelsTypeBundled = ReadString(obj, "modelsTypeBundled", Default.ModelsTypeBundled),
+                ModelsTypeAdded = ReadString(obj, "modelsTypeAdded", Default.ModelsTypeAdded),
+                ModelsActiveBadge = ReadString(obj, "modelsActiveBadge", Default.ModelsActiveBadge),
+                ModelsStartupRadioTooltip = ReadString(obj, "modelsStartupRadioTooltip", Default.ModelsStartupRadioTooltip),
+                ModelsPersonaLabel = ReadString(obj, "modelsPersonaLabel", Default.ModelsPersonaLabel),
+                ModelsDeleteButton = ReadString(obj, "modelsDeleteButton", Default.ModelsDeleteButton),
+                ModelsUnityStoppedNote = ReadString(obj, "modelsUnityStoppedNote", Default.ModelsUnityStoppedNote),
+                ModelsOfflineStartupSavedMessage = ReadString(obj, "modelsOfflineStartupSavedMessage", Default.ModelsOfflineStartupSavedMessage),
+                ModelsBusyMessage = ReadString(obj, "modelsBusyMessage", Default.ModelsBusyMessage),
+                ModelsAddDialogTitle = ReadString(obj, "modelsAddDialogTitle", Default.ModelsAddDialogTitle),
+                ModelsAddDialogFilter = ReadString(obj, "modelsAddDialogFilter", Default.ModelsAddDialogFilter),
+                ModelsNameDialogTitle = ReadString(obj, "modelsNameDialogTitle", Default.ModelsNameDialogTitle),
+                ModelsNameDialogLabel = ReadString(obj, "modelsNameDialogLabel", Default.ModelsNameDialogLabel),
+                ModelsNameDialogHint = ReadString(obj, "modelsNameDialogHint", Default.ModelsNameDialogHint),
+                ModelsNameDialogOkButton = ReadString(obj, "modelsNameDialogOkButton", Default.ModelsNameDialogOkButton),
+                ModelsNameDialogCancelButton = ReadString(obj, "modelsNameDialogCancelButton", Default.ModelsNameDialogCancelButton),
+                ModelsNameDialogEmptyError = ReadString(obj, "modelsNameDialogEmptyError", Default.ModelsNameDialogEmptyError),
+                ModelsDeleteConfirmTitle = ReadString(obj, "modelsDeleteConfirmTitle", Default.ModelsDeleteConfirmTitle),
+                ModelsDeleteConfirmTemplate = ReadString(obj, "modelsDeleteConfirmTemplate", Default.ModelsDeleteConfirmTemplate),
+                ModelsErrorFileNotFound = ReadString(obj, "modelsErrorFileNotFound", Default.ModelsErrorFileNotFound),
+                ModelsErrorInvalidVrm = ReadString(obj, "modelsErrorInvalidVrm", Default.ModelsErrorInvalidVrm),
+                ModelsErrorNotHumanoid = ReadString(obj, "modelsErrorNotHumanoid", Default.ModelsErrorNotHumanoid),
+                ModelsErrorTooLarge = ReadString(obj, "modelsErrorTooLarge", Default.ModelsErrorTooLarge),
+                ModelsErrorDuplicateId = ReadString(obj, "modelsErrorDuplicateId", Default.ModelsErrorDuplicateId),
+                ModelsErrorUnityTimeout = ReadString(obj, "modelsErrorUnityTimeout", Default.ModelsErrorUnityTimeout),
+                ModelsErrorUnsupportedUnity = ReadString(obj, "modelsErrorUnsupportedUnity", Default.ModelsErrorUnsupportedUnity),
+                ModelsErrorUnityProtocol = ReadString(obj, "modelsErrorUnityProtocol", Default.ModelsErrorUnityProtocol),
+                ModelsErrorCannotRemoveBundled = ReadString(obj, "modelsErrorCannotRemoveBundled", Default.ModelsErrorCannotRemoveBundled),
+                ModelsErrorFileCopyFailed = ReadString(obj, "modelsErrorFileCopyFailed", Default.ModelsErrorFileCopyFailed),
+                ModelsErrorSaveFailed = ReadString(obj, "modelsErrorSaveFailed", Default.ModelsErrorSaveFailed),
+                ModelsErrorSwitchNotPossible = ReadString(obj, "modelsErrorSwitchNotPossible", Default.ModelsErrorSwitchNotPossible),
+                ModelsErrorSwitchUnityUnavailable = ReadString(obj, "modelsErrorSwitchUnityUnavailable", Default.ModelsErrorSwitchUnityUnavailable),
+                ModelsErrorSwitchFailed = ReadString(obj, "modelsErrorSwitchFailed", Default.ModelsErrorSwitchFailed),
+                ModelsLoadFailedPrefixTemplate = ReadString(obj, "modelsLoadFailedPrefixTemplate", Default.ModelsLoadFailedPrefixTemplate)
             };
         }
         catch (JsonException ex)
@@ -501,11 +557,6 @@ internal sealed record SettingsStrings
 
     public string FormatRendererStartFailedDialog(string detail) =>
         DevRendererStartFailedDialogTemplate.Replace("{detail}", detail ?? string.Empty, StringComparison.Ordinal);
-
-    public string FormatExpressionFailed(string? status, string? reason) =>
-        DevExpressionFailedTemplate
-            .Replace("{status}", status ?? string.Empty, StringComparison.Ordinal)
-            .Replace("{reason}", reason ?? string.Empty, StringComparison.Ordinal);
 
     public string FormatIntentResult(string? status, string? reason, string? furnitureId)
     {
@@ -579,6 +630,42 @@ internal sealed record SettingsStrings
         McpServerLastToolFailureTemplate
             .Replace("{toolName}", toolName ?? string.Empty, StringComparison.Ordinal)
             .Replace("{time}", timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatModelDeleteConfirm(string displayName) =>
+        ModelsDeleteConfirmTemplate.Replace("{name}", displayName ?? string.Empty, StringComparison.Ordinal);
+
+    public string FormatModelFailureReason(string? reason) => (reason ?? string.Empty).Trim() switch
+    {
+        Serene.Shared.Contract.RosterFailureReasons.FileNotFound => ModelsErrorFileNotFound,
+        Serene.Shared.Contract.RosterFailureReasons.InvalidVrm => ModelsErrorInvalidVrm,
+        Serene.Shared.Contract.RosterFailureReasons.NotHumanoid => ModelsErrorNotHumanoid,
+        Serene.Shared.Contract.RosterFailureReasons.TooLarge => ModelsErrorTooLarge,
+        Serene.Shared.Contract.RosterFailureReasons.DuplicateId => ModelsErrorDuplicateId,
+        _ => ModelsErrorInvalidVrm
+    };
+
+    public string FormatModelLoadFailedNote(string? reason) =>
+        ModelsLoadFailedPrefixTemplate.Replace("{reason}", FormatModelFailureReason(reason), StringComparison.Ordinal);
+
+    public string FormatModelOperationError(ModelOperationResult result) => result.ErrorKind switch
+    {
+        ModelOperationErrorKind.FailureReason => FormatModelFailureReason(result.FailureReason),
+        ModelOperationErrorKind.UnityTimeout => ModelsErrorUnityTimeout,
+        ModelOperationErrorKind.UnsupportedUnityVersion => ModelsErrorUnsupportedUnity,
+        ModelOperationErrorKind.UnityProtocolError => ModelsErrorUnityProtocol,
+        ModelOperationErrorKind.CannotRemoveBundled => ModelsErrorCannotRemoveBundled,
+        ModelOperationErrorKind.InvalidDisplayName => ModelsNameDialogEmptyError,
+        ModelOperationErrorKind.FileCopyFailed => ModelsErrorFileCopyFailed,
+        ModelOperationErrorKind.ModelSwitchFailed => FormatModelSwitchFailureReason(result.FailureReason),
+        _ => ModelsErrorSaveFailed
+    };
+
+    public string FormatModelSwitchFailureReason(string? reason) => (reason ?? string.Empty).Trim() switch
+    {
+        Serene.Shared.Contract.ResultReasons.NotPossible => ModelsErrorSwitchNotPossible,
+        Serene.Shared.Contract.ResultReasons.UnityUnavailable => ModelsErrorSwitchUnityUnavailable,
+        _ => ModelsErrorSwitchFailed
+    };
 
     public string ResolveModelDisplayName(string? modelId)
     {

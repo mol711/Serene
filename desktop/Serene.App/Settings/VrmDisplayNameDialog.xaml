@@ -1,0 +1,47 @@
+<Window x:Class="Serene.Desktop.Settings.VrmDisplayNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="{StaticResource SettingsModelNameDialogWidth}"
+        Height="{StaticResource SettingsModelNameDialogHeight}"
+        MinWidth="{StaticResource SettingsModelNameDialogMinWidth}"
+        MinHeight="{StaticResource SettingsModelNameDialogMinHeight}"
+        FontFamily="{StaticResource SettingsFontFamily}"
+        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Grid Margin="{StaticResource SettingsMcpDialogPadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock x:Name="DisplayNameLabelText"
+                       Style="{StaticResource SettingsFormFieldLabelStyle}" />
+            <TextBox x:Name="DisplayNameTextBox"
+                     Style="{StaticResource SettingsFormTextBoxStyle}" />
+            <TextBlock x:Name="DisplayNameHintText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Margin="{StaticResource SettingsFormHintMargin}" />
+            <TextBlock x:Name="ValidationErrorText"
+                       Style="{StaticResource SettingsFormErrorTextStyle}"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="{StaticResource SettingsButtonBarMargin}">
+            <Button x:Name="CancelButton"
+                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                    IsCancel="True"
+                    Click="Cancel_Click" />
+            <Button x:Name="OkButton"
+                    Style="{StaticResource ChatSendButtonStyle}"
+                    Margin="{StaticResource SettingsButtonGapMargin}"
+                    IsDefault="True"
+                    Click="Ok_Click" />
+        </StackPanel>
+    </Grid>
+</Window>
