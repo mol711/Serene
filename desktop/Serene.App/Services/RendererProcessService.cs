@@ -4,6 +4,9 @@ using System.IO;
 
 namespace Serene.Desktop;
 
+// How the renderer process ended. StopRequested is true when Serene asked it to close (user stop, PC lock, app exit).
+internal readonly record struct RendererExit(int ExitCode, bool StopRequested);
+
 internal sealed class RendererProcessService
 {
     private Process? process;
@@ -11,7 +14,7 @@ internal sealed class RendererProcessService
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
 
-    public async Task<int> RunAsync(string executablePath, Action onStarted)
+    public async Task<RendererExit> RunAsync(string executablePath, Action onStarted)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
         var started = Process.Start(new ProcessStartInfo
@@ -26,7 +29,7 @@ internal sealed class RendererProcessService
         {
             onStarted();
             await started.WaitForExitAsync();
-            return started.ExitCode;
+            return new RendererExit(started.ExitCode, StopRequested);
         }
         finally
         {

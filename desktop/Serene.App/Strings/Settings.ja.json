@@ -52,6 +52,9 @@
   "errorUnityVersionMismatch": "3D 表示の版が合いません。",
   "errorRendererStartFailed": "3D 表示を起動できませんでした。",
   "errorRendererExitedTemplate": "3D 表示が異常終了しました（終了コード {exitCode}）。",
+  "errorRendererRestartLimit": "3D 表示が短い間に何度も異常終了したため、自動での再起動を止めました。「3Dを起動」で再開できます。",
+  "errorUnexpected": "予期しないエラーが起きました。内容は crash.log に記録しました。",
+  "fatalErrorDialogTemplate": "予期しないエラーが続いたため、Serene を終了します。\n記録: {path}",
   "errorOpenFolderFailed": "フォルダーを開けませんでした。",
   "errorSecretsDecryptionFailed": "保存したキーを読めませんでした。入れ直してください",
 
@@ -118,6 +121,8 @@
   "devRendererRunning": "3Dプロセスが実行中",
   "devRendererExitedTemplate": "3Dが終了しました（終了コード {exitCode}）",
   "devRendererStartFailed": "3Dを起動できませんでした",
+  "devRendererRestartingTemplate": "3Dが異常終了しました。{seconds} 秒後に再起動します",
+  "devRendererRestartStopped": "3Dの自動再起動を止めました（異常終了が続いたため）",
   "devRendererStartFailedDialogTemplate": "3Dを起動できませんでした。\n{detail}",
   "devRendererStopWaiting": "3Dの終了を待っています",
   "devRendererCheckWindow": "Unityのウィンドウを確認してください",
