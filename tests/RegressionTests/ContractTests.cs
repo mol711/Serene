@@ -128,7 +128,8 @@ static class ContractTests
         {
             Character = new CharacterState { Action = CharacterActions.Sitting, Expression = Expressions.Neutral, SeatFurnitureId = "chair-01", ControlledBy = ControlledBy.Agent, ModelId = "shino", ObservedAt = 1 },
             Room = new RoomState { Id = "room-1", EditingFurniture = true, ObservedAt = 1 },
-            Furniture = new List<FurnitureState> { new FurnitureState { FurnitureId = "chair-01", Capabilities = new List<string> { FurnitureCapabilities.Seat }, Occupied = true, ObservedAt = 1 } }
+            Furniture = new List<FurnitureState> { new FurnitureState { FurnitureId = "chair-01", Capabilities = new List<string> { FurnitureCapabilities.Seat }, Occupied = true, ObservedAt = 1 } },
+            Models = new List<ModelState> { new ModelState { ModelId = "mogana", DisplayName = "もがな", Bundled = true, Loaded = true } }
         },
         nameof(ErrorPayload) => new ErrorPayload { Code = ErrorCodes.UnknownType, Message = "?", RelatedId = "x" },
         nameof(ToolsChangedPayload) => new ToolsChangedPayload
@@ -145,6 +146,23 @@ static class ContractTests
         },
         nameof(ToolCallPayload) => new ToolCallPayload { ConversationId = "main", Name = "dummy/echo", ArgumentsJson = """{"message":"hi"}""" },
         nameof(ToolResultPayload) => new ToolResultPayload { Status = ToolResultStatus.Ok, Text = "echo:hi" },
+        nameof(RosterSetPayload) => new RosterSetPayload
+        {
+            Entries = new List<RosterEntry>
+            {
+                new RosterEntry { ModelId = "custom-a", DisplayName = "カスタムA", Path = @"C:\Users\x\AppData\Local\Serene\characters\custom-a.vrm" }
+            },
+            Order = new List<string> { "mogana", "sendagaya-shino", "custom-a" },
+            StartupModelId = "custom-a"
+        },
+        nameof(RosterSetResultPayload) => new RosterSetResultPayload
+        {
+            Entries = new List<RosterEntryResult>
+            {
+                new RosterEntryResult { ModelId = "custom-a", Status = RosterResultStatus.Ok },
+                new RosterEntryResult { ModelId = "broken-b", Status = RosterResultStatus.Failed, Reason = RosterFailureReasons.NotHumanoid }
+            }
+        },
         _ => throw new Exception("No sample for " + type.Name)
     };
 
@@ -171,7 +189,7 @@ static class ContractTests
     static void CatalogCoversAllTypes()
     {
         var types = AllTypeConstants().ToList();
-        Check(types.Count == 21 && types.Distinct().Count() == types.Count);
+        Check(types.Count == 23 && types.Distinct().Count() == types.Count);
         foreach (string type in types) Check(MessageCatalog.IsKnown(type), type);
         Check(!MessageCatalog.IsKnown(null) && !MessageCatalog.IsKnown("Hello"));
     }
