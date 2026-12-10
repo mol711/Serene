@@ -190,6 +190,7 @@ namespace Serene.Shared.Contract
     public sealed class FurnitureState
     {
         public string FurnitureId { get; set; }
+        public string DisplayName { get; set; }
         public List<string> Capabilities { get; set; }
         public bool Occupied { get; set; }
         public long ObservedAt { get; set; }
