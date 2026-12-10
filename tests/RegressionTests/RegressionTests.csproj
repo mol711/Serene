@@ -54,6 +54,10 @@
     <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentExecutableResolver.cs" Link="AgentExecutableResolver.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RestartPolicy.cs" Link="RestartPolicy.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererProcessService.cs" Link="RendererProcessService.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererRestartRules.cs" Link="RendererRestartRules.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SingleInstanceGuard.cs" Link="SingleInstanceGuard.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />
     <Compile Include="../../desktop/Serene.App/Services/McpSettings.cs" Link="McpSettings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/McpToolPolicyManager.cs" Link="McpToolPolicyManager.cs" />
