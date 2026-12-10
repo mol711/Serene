@@ -8,13 +8,22 @@
 
 [ソース](../desktop/Serene.App/App.xaml)
 
-WPFアプリケーションの起点とStartupUri。MainWindowを開く。
+WPFアプリケーションの起点。共通テーマを読み込む。MainWindow は App.xaml.cs が開く（StartupUri は使わない）。ShutdownMode は OnMainWindowClose。
 
 ## desktop/Serene.App/App.xaml.cs
 
 [ソース](../desktop/Serene.App/App.xaml.cs)
 
-Serene.Desktop.AppのWPFコードビハインド。独自関数はまだない。
+Serene.Desktop.App。二重起動の確認、MainWindow の作成、アプリ全体の例外の記録を行う。
+
+| 関数 | 役割 |
+|---|---|
+| `OnStartup` | `crash.log` と例外ハンドラーを用意し、SingleInstanceGuard で二重起動を確かめる。2つ目なら先に起動した本体を前面に出して終了する。MainWindow の作成に失敗したらダイアログを出して終了する。 |
+| `OnExit` | 二重起動の確認用のロックを解放する。 |
+| `OnDispatcherUnhandledException` | UI スレッドの例外を記録し、状態の「直近のエラー」に出して動作を続ける。1分以内に3回目が起きたら MainWindow.ShutdownAfterFatalError で終了する。 |
+| `OnDomainUnhandledException` | 他のスレッドの例外（プロセス終了直前）を記録する。 |
+| `OnUnobservedTaskException` | 待たれずに失敗した Task の例外を記録し、観測済みにする。 |
+| `LogException` | API キーを伏せて、スタックトレース付きで `crash.log` に書く。 |
 
 ## desktop/Serene.App/AssemblyInfo.cs
 
@@ -36,16 +45,19 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 
 [ソース](../desktop/Serene.App/MainWindow.Renderer.cs)
 
-3D起動終了ボタンと、セッション変更後の再起動を画面状態へ反映する。
+3D起動終了ボタン、セッション変更後の再起動、異常終了後の自動再起動を画面状態へ反映する。
 
 | 関数 | 役割 |
 |---|---|
 | `StartRenderer_Click` | 実行ファイル選択後に描画起動へ進む。 |
-| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。 |
+| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。異常終了なら ScheduleRendererRestart へ進む。 |
+| `ScheduleRendererRestart` | RestartPolicy で待ち時間（1→2→4→8 秒）を決めて再起動を予約する。2分間に5回落ちたら自動再起動を止めて表示する。 |
+| `RestartRendererAfterDelayAsync` | 待ち時間の後に再起動する。ロック中ならロック解除後の再開に回す。 |
+| `CancelPendingRendererRestart` | 予約中の再起動を取り消す（手動の起動・終了、アプリ終了）。 |
 | `StopRenderer_Click` | 自動再開予定を解除して終了要求を送る。 |
 | `RequestRendererStop` | サービスへの終了要求を行い、結果を画面へ表示する。 |
 | `TryResumeRenderer` | ロック解除後などに保留中の描画アプリを再起動する。 |
-| `OnClosing` | 描画プロセスが残っている場合は画面を閉じず、終了を促す。 |
+| `OnClosing` | 描画プロセスが残っている場合は画面を閉じず、終了を促す。例外が続いて終了するときは閉じる。 |
 
 ## desktop/Serene.App/MainWindow.Wallpaper.cs
 
@@ -112,23 +124,55 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 
 [ソース](../desktop/Serene.App/Services/RendererProcessService.cs)
 
-描画プロセスの寿命・実行パス・終了要求状態を管理する。
+描画プロセスの寿命・実行パス・終了要求状態を管理する。終了結果は `RendererExit`（終了コードと、Serene が終了を求めたか）で返す。
 
 | 関数 | 役割 |
 |---|---|
-| `RunAsync` | プロセスを開始し、開始通知後に終了を待って終了コードを返す。finallyでハンドルと状態を解放する。 |
+| `RunAsync` | プロセスを開始し、開始通知後に終了を待って RendererExit を返す。finallyでハンドルと状態を解放する。 |
 | `RequestStop` | 実行中プロセスへCloseMainWindowを送り、終了要求が送れたかを返す。 |
 
 ## desktop/Serene.App/Services/SessionLog.cs
 
 [ソース](../desktop/Serene.App/Services/SessionLog.cs)
 
-セッションとLively操作をログへ追記する。書き込み失敗でアプリを停止させない。
+セッションとLively操作をログへ追記する。書き込み失敗でアプリを停止させない。`crash.log` も同じクラスで書く。
 
 | 関数 | 役割 |
 |---|---|
-| `SessionLog` | ログ用ディレクトリを受け取る。 |
-| `Append` | 時刻付きの1行をsession.logへ追加する。IO失敗は診断出力へ渡す。 |
+| `SessionLog` | ログ用ディレクトリ、ファイル名（既定 `session.log`）、上限サイズ（既定 5MB）、残す世代数（既定 3）を受け取る。 |
+| `Append` | 時刻付きの1行を追加する。上限に達していたら先にローテーションする（`session.log` → `session.1.log` → … → `session.3.log`、最も古いものは削除）。IO失敗は診断出力へ渡す。 |
+| `GetRotatedPath` | n 世代目（1 が最新）のパスを返す。 |
+
+## desktop/Serene.App/Services/RestartPolicy.cs
+
+[ソース](../desktop/Serene.App/Services/RestartPolicy.cs)
+
+再起動の待ち時間と「短い間に落ちすぎたら止める」判断。AI 処理、3D、アプリ全体の例外の上限で共用する。
+
+| 関数 | 役割 |
+|---|---|
+| `TryRecordCrash` | 失敗を記録し、続けてよければ待ち時間を返す。期間内の回数が上限に達したら false。 |
+| `Reset` | 記録を消す（手動の起動・再起動時）。 |
+
+## desktop/Serene.App/Services/RendererRestartRules.cs
+
+[ソース](../desktop/Serene.App/Services/RendererRestartRules.cs)
+
+| 関数 | 役割 |
+|---|---|
+| `ShouldRestart` | 3D を自動で起動し直すかを決める。終了コード 0（利用者が Unity の画面を閉じた）、Serene が終了を求めた、アプリ終了中、のときは再起動しない。 |
+
+## desktop/Serene.App/Services/SingleInstanceGuard.cs
+
+[ソース](../desktop/Serene.App/Services/SingleInstanceGuard.cs)
+
+本体を1つだけ起動させる。名前付き Mutex と、前面化を頼むための名前付きイベントを使う。名前に通信名（`SERENE_PIPE_NAME`）を含めるので、通信名を変えた開発用の本体は別に起動できる。
+
+| 関数 | 役割 |
+|---|---|
+| `TryAcquire` | 最初の本体ならロックを取り、前面化の依頼を待ち受ける。2つ目なら null。 |
+| `SignalExistingInstance` | 先に起動した本体へ前面化を頼む。前面化の権利も渡す。 |
+| `Dispose` | 待ち受けとロックを解放する。 |
 
 ## desktop/Serene.App/SettingsStore.cs
 
