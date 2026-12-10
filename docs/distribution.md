@@ -56,13 +56,14 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
 ### 使うときの注意点
 
 - **Unity Editor の Play と同時に起動しない**: ビルド済みの 3D アプリ（`renderer\Serene.exe`）と Unity Editor の Play は、どちらも同じ通信路（Named Pipe: `Serene.Runtime`）を使います。必ずどちらか片方だけを起動してください。
-- **二重起動しない**: Serene 本体も同時に 1 つだけ起動してください。
+- **二重起動しない**: Serene 本体は同時に 1 つだけ動きます。2 回目に起動すると、先に起動した画面が前面に出ます。
 - **保存先**: 配布フォルダーの外（Windows のユーザーフォルダー）に保存されます。エクスプローラーのアドレス欄にそのまま入力して開けます。
   - 本体の設定・人格・会話履歴・ログ: `%USERPROFILE%\AppData\Local\Serene\`（`%LOCALAPPDATA%\Serene\` と同じ場所）
     - `settings.json`（壁紙・人格・AI 接続設定。秘密の値は含まない）
     - `secrets.dat`（DPAPI で暗号化した API キーなど）
     - `personas\<人格ID>\persona.json`・`conversations.json`（人格定義・会話履歴）
-    - `session.log`（動作ログ）
+    - `session.log`（動作ログ。5MB を超えると `session.1.log`〜`session.3.log` に回し、古いものから消える）
+    - `crash.log`（予期しないエラーの記録。不具合を報告するときに添えてください）
   - 3D の部屋・家具配置・選んだモデル: `%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
 - **削除（アンインストール）**: 展開したフォルダーを削除するだけです。保存データも消したい場合は上の 2 つのフォルダーも削除してください。
 - **人格や文言の調整**: キャラクターの名前・性格や画面の文言を変えたい場合は [人格（キャラクター）の差し替えガイド](persona-customization.md) と [会話画面の見た目と文言の差し替えガイド](chat-ui-customization.md) を参照してください。

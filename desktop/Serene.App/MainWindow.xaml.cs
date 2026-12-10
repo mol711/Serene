@@ -42,7 +42,10 @@ public partial class MainWindow : Window, ISettingsHost
     private bool wasUnityConnected;
     private RecentStatusError? lastStatusError;
     private string? resumeRendererPath;
+    private readonly RestartPolicy rendererRestartPolicy = new();
+    private CancellationTokenSource? pendingRendererRestart;
     private bool sessionLocked;
+    private bool fatalShutdownRequested;
     private bool wallpaperRequested;
     private bool wallpaperApplied;
 
@@ -283,7 +286,7 @@ public partial class MainWindow : Window, ISettingsHost
     DeveloperViewState ISettingsHost.GetDeveloperState() => new(
         RendererStatus: rendererStatusText,
         CanStartRenderer: CanStartRenderer,
-        CanStopRenderer: renderer.IsRunning,
+        CanStopRenderer: renderer.IsRunning || pendingRendererRestart is not null,
         WallpaperStatus: wallpaperStatusText,
         CanChangeWallpaper: !isWallpaperBusy,
         WallpaperPreview: wallpaperPreviewSource,
@@ -434,7 +437,7 @@ public partial class MainWindow : Window, ISettingsHost
         return image;
     }
 
-    private void RecordStatusError(string? message)
+    private string?[] CollectSecretsForRedaction()
     {
         var secrets = new List<string?>();
         string? envApiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
@@ -442,8 +445,54 @@ public partial class MainWindow : Window, ISettingsHost
             secrets.Add(envApiKey);
         foreach (string storedSecret in secretsStore.GetAllSecretValuesForRedaction())
             secrets.Add(storedSecret);
+        return secrets.ToArray();
+    }
 
-        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, secrets.ToArray());
+    // Multi-line redaction for crash.log (stack traces are kept).
+    internal string RedactSecrets(string text)
+    {
+        foreach (string? secret in CollectSecretsForRedaction())
+            if (!string.IsNullOrWhiteSpace(secret)) text = GeminiModelProvider.RedactSecret(text, secret);
+        return text;
+    }
+
+    internal static string RedactEnvironmentSecrets(string text)
+    {
+        string? envApiKey = Environment.GetEnvironmentVariable(GeminiModelProvider.ApiKeyEnvironmentVariable);
+        return string.IsNullOrWhiteSpace(envApiKey) ? text : GeminiModelProvider.RedactSecret(text, envApiKey);
+    }
+
+    // Called by App after an unexpected UI-thread exception that the app survived.
+    internal void ReportUnexpectedError() => RecordStatusError(settingsStrings.ErrorUnexpected);
+
+    // Called by App when unexpected exceptions keep happening: ask the renderer to close, tell the user, exit.
+    internal void ShutdownAfterFatalError(string crashLogPath)
+    {
+        fatalShutdownRequested = true;
+        resumeRendererPath = null;
+        CancelPendingRendererRestart();
+        try { RequestRendererStop(); }
+        catch (Exception ex) { sessionLog.Append($"Renderer stop during fatal shutdown failed ({ex.GetType().Name})."); }
+        sessionLog.Append("Shutting down after repeated unexpected errors.");
+        MessageBox.Show(this, settingsStrings.FormatFatalErrorDialog(crashLogPath), options.DisplayName);
+        Application.Current.Shutdown(1);
+    }
+
+    // A second launch asked this instance to come to the front.
+    internal void ActivateFromOtherInstance()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        // Topmost toggle brings the window over the foreground app when Windows refuses plain activation.
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void RecordStatusError(string? message)
+    {
+        string sanitized = SettingsStatusFormatter.SanitizeErrorMessage(message, CollectSecretsForRedaction());
         if (string.IsNullOrEmpty(sanitized)) return;
 
         lastStatusError = new RecentStatusError(DateTimeOffset.Now, sanitized);
@@ -531,6 +580,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
+        CancelPendingRendererRestart();
         DiscardPendingDialogueQueue();
         lifetime.Cancel();
         lifetime.Dispose();

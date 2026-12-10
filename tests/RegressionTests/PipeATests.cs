@@ -566,7 +566,7 @@ static class PipeATests
     static void RestartPolicyBackoffAndCircuitBreaker()
     {
         long now = 1_000_000;
-        var policy = new AgentRestartPolicy(clock: () => now);
+        var policy = new RestartPolicy(clock: () => now);
 
         Check(policy.TryRecordCrash(out TimeSpan d1) && d1 == TimeSpan.FromSeconds(1));
         now += 5_000;
@@ -708,7 +708,7 @@ static class PipeATests
 
         var bridge = new FakeRuntimeBridge { CurrentState = SampleState() };
         var personas = new PersonaStore(dir);
-        var fastPolicy = new AgentRestartPolicy(backoffMs: new[] { 150, 300, 600 });
+        var fastPolicy = new RestartPolicy(backoffMs: new[] { 150, 300, 600 });
         var statuses = new ConcurrentQueue<AgentSessionStatus>();
         var actionResults = new ConcurrentQueue<ActionResultPayload>();
 

@@ -68,6 +68,9 @@ internal sealed record SettingsStrings
     public string ErrorUnityVersionMismatch { get; init; } = "3D 表示の版が合いません。";
     public string ErrorRendererStartFailed { get; init; } = "3D 表示を起動できませんでした。";
     public string ErrorRendererExitedTemplate { get; init; } = "3D 表示が異常終了しました（終了コード {exitCode}）。";
+    public string ErrorRendererRestartLimit { get; init; } = "3D 表示が短い間に何度も異常終了したため、自動での再起動を止めました。「3Dを起動」で再開できます。";
+    public string ErrorUnexpected { get; init; } = "予期しないエラーが起きました。内容は crash.log に記録しました。";
+    public string FatalErrorDialogTemplate { get; init; } = "予期しないエラーが続いたため、Serene を終了します。\n記録: {path}";
     public string ErrorOpenFolderFailed { get; init; } = "フォルダーを開けませんでした。";
     public string ErrorSecretsDecryptionFailed { get; init; } = "保存したキーを読めませんでした。入れ直してください";
 
@@ -134,6 +137,8 @@ internal sealed record SettingsStrings
     public string DevRendererRunning { get; init; } = "3Dプロセスが実行中";
     public string DevRendererExitedTemplate { get; init; } = "3Dが終了しました（終了コード {exitCode}）";
     public string DevRendererStartFailed { get; init; } = "3Dを起動できませんでした";
+    public string DevRendererRestartingTemplate { get; init; } = "3Dが異常終了しました。{seconds} 秒後に再起動します";
+    public string DevRendererRestartStopped { get; init; } = "3Dの自動再起動を止めました（異常終了が続いたため）";
     public string DevRendererStartFailedDialogTemplate { get; init; } = "3Dを起動できませんでした。\n{detail}";
     public string DevRendererStopWaiting { get; init; } = "3Dの終了を待っています";
     public string DevRendererCheckWindow { get; init; } = "Unityのウィンドウを確認してください";
@@ -352,6 +357,9 @@ internal sealed record SettingsStrings
                 ErrorUnityVersionMismatch = ReadString(obj, "errorUnityVersionMismatch", Default.ErrorUnityVersionMismatch),
                 ErrorRendererStartFailed = ReadString(obj, "errorRendererStartFailed", Default.ErrorRendererStartFailed),
                 ErrorRendererExitedTemplate = ReadString(obj, "errorRendererExitedTemplate", Default.ErrorRendererExitedTemplate),
+                ErrorRendererRestartLimit = ReadString(obj, "errorRendererRestartLimit", Default.ErrorRendererRestartLimit),
+                ErrorUnexpected = ReadString(obj, "errorUnexpected", Default.ErrorUnexpected),
+                FatalErrorDialogTemplate = ReadString(obj, "fatalErrorDialogTemplate", Default.FatalErrorDialogTemplate),
                 ErrorOpenFolderFailed = ReadString(obj, "errorOpenFolderFailed", Default.ErrorOpenFolderFailed),
                 ErrorSecretsDecryptionFailed = ReadString(obj, "errorSecretsDecryptionFailed", Default.ErrorSecretsDecryptionFailed),
 
@@ -418,6 +426,8 @@ internal sealed record SettingsStrings
                 DevRendererRunning = ReadString(obj, "devRendererRunning", Default.DevRendererRunning),
                 DevRendererExitedTemplate = ReadString(obj, "devRendererExitedTemplate", Default.DevRendererExitedTemplate),
                 DevRendererStartFailed = ReadString(obj, "devRendererStartFailed", Default.DevRendererStartFailed),
+                DevRendererRestartingTemplate = ReadString(obj, "devRendererRestartingTemplate", Default.DevRendererRestartingTemplate),
+                DevRendererRestartStopped = ReadString(obj, "devRendererRestartStopped", Default.DevRendererRestartStopped),
                 DevRendererStartFailedDialogTemplate = ReadString(obj, "devRendererStartFailedDialogTemplate", Default.DevRendererStartFailedDialogTemplate),
                 DevRendererStopWaiting = ReadString(obj, "devRendererStopWaiting", Default.DevRendererStopWaiting),
                 DevRendererCheckWindow = ReadString(obj, "devRendererCheckWindow", Default.DevRendererCheckWindow),
@@ -551,6 +561,13 @@ internal sealed record SettingsStrings
 
     public string FormatRendererExited(int exitCode) =>
         DevRendererExitedTemplate.Replace("{exitCode}", exitCode.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatRendererRestarting(TimeSpan delay) =>
+        DevRendererRestartingTemplate.Replace("{seconds}",
+            Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds)).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatFatalErrorDialog(string path) =>
+        FatalErrorDialogTemplate.Replace("{path}", path, StringComparison.Ordinal);
 
     public string FormatErrorRendererExited(int exitCode) =>
         ErrorRendererExitedTemplate.Replace("{exitCode}", exitCode.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);

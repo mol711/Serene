@@ -97,7 +97,7 @@ flowchart TD
 | データ | 保存先・方式 |
 |---|---|
 | Windowsの選択画像 | `%LOCALAPPDATA%/Serene/settings.json`。前回版は `.bak` |
-| Windowsログ | 同じフォルダーの `session.log` |
+| Windowsログ | 同じフォルダーの `session.log`（5MB で `session.1.log`〜`.3.log` へ回す）。予期しない例外は `crash.log` |
 | 家具・カメラ・取り込みモデル・PNG | Unityの `Application.persistentDataPath`。既定は `LocalLow/KURIBOCCHIs/Serene` |
 | GLBキャッシュ | `ImportedModels/glb-<SHA256>.glb`。IDから任意のパスは指定できない |
 | 配置 | `phase1-furniture*.json`。JSONフィールド名と既存のバージョン1〜10の読み込み分岐を維持 |
