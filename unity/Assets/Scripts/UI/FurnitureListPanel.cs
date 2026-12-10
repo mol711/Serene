@@ -45,10 +45,12 @@ internal sealed class FurnitureListPanel
         container = Box(canvas, "FurnitureList", 16, 16, NavigationWidth, NavigationHeight);
         body = Box(container, "FurnitureListBody", 0, NavigationHeight, NavigationWidth, BodyHeight);
         RectTransform warning = Box(container, "MissingModels", 0, NavigationHeight, NavigationWidth, MissingModelsHeight);
-        warning.gameObject.AddComponent<Image>().color = new Color(0.29f, 0.17f, 0.08f, 0.96f);
+        warning.gameObject.AddComponent<Image>().color = RuntimeUiTheme.WarningBackground;
         missingModels = Label(warning, "", 8, 0, 216, MissingModelsHeight, 13);
         warning.gameObject.SetActive(false);
-        body.gameObject.AddComponent<Image>().color = new Color(0.09f, 0.12f, 0.17f, 0.96f);
+        Image bodyImage = body.gameObject.AddComponent<Image>();
+        bodyImage.color = RuntimeUiTheme.PanelBackground;
+        RuntimeUiTheme.AddBorder(bodyImage);
         RectTransform list = Box(body, "ListContent", 0, 0, NavigationWidth, BodyHeight);
         listContent = list.gameObject;
         shortcutContent = Label(body,
@@ -122,7 +124,7 @@ internal sealed class FurnitureListPanel
         {
             Image divider = Box(container, "NavigationDivider", NavigationButtonWidth * column - 0.5f,
                 34, 1, 30).gameObject.AddComponent<Image>();
-            divider.color = new Color(0.09f, 0.12f, 0.17f, 0.96f);
+            divider.color = RuntimeUiTheme.Border;
             divider.raycastTarget = false;
         }
         RectTransform roomPanel = Box(body, "RoomContent", 0, 0, NavigationWidth, BodyHeight);
@@ -236,7 +238,8 @@ internal sealed class FurnitureListPanel
             rowTargets[row] = item;
             rowNames[row] = name;
             rows[row].gameObject.SetActive(item != null);
-            rowLabels[row].color = item == selected ? new Color(0.44f, 0.91f, 1f) : Color.white;
+            rowLabels[row].color = item == selected ? RuntimeUiTheme.SelectedText : RuntimeUiTheme.Text;
+            rowLabels[row].fontStyle = item == selected ? FontStyles.Bold : FontStyles.Normal;
         }
         renderedPage = page;
     }
@@ -257,7 +260,8 @@ internal sealed class FurnitureListPanel
     {
         RectTransform rect = Box(parent, "ListButton", x, y, width, 30);
         Image image = rect.gameObject.AddComponent<Image>();
-        image.color = new Color(0.18f, 0.36f, 0.48f);
+        image.color = RuntimeUiTheme.ButtonBackground;
+        RuntimeUiTheme.AddBorder(image);
         Button button = rect.gameObject.AddComponent<Button>();
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         button.targetGraphic = image;

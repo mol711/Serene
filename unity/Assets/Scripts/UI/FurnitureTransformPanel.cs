@@ -67,9 +67,11 @@ internal sealed class FurnitureTransformPanel : IDisposable
         panel = Box(root.transform, "Panel", 0, 0, 340, basePanelHeight);
         panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(1, 1);
         panel.anchoredPosition = new Vector2(-16, -16);
-        panel.gameObject.AddComponent<Image>().color = new Color(0.09f, 0.12f, 0.17f, 0.96f);
+        Image panelImage = panel.gameObject.AddComponent<Image>();
+        panelImage.color = RuntimeUiTheme.PanelBackground;
+        RuntimeUiTheme.AddBorder(panelImage);
         RectTransform header = Box(panel, "DragHeader", 0, 0, 340, 68);
-        header.gameObject.AddComponent<Image>().color = new Color(0.14f, 0.20f, 0.28f);
+        header.gameObject.AddComponent<Image>().color = RuntimeUiTheme.HeaderBackground;
         EventTrigger dragHandle = header.gameObject.AddComponent<EventTrigger>();
         var beginDrag = new EventTrigger.Entry { eventID = EventTriggerType.BeginDrag };
         beginDrag.callback.AddListener(data =>
@@ -101,10 +103,11 @@ internal sealed class FurnitureTransformPanel : IDisposable
             Label(panel, rows[row], 14, y, 82, 32, 16);
             for (int col = 0; col < 3; col++) fields[row * 3 + col] = Input(panel, 100 + col * 76, y);
         }
-        Label(panel, "Position: world / Rotation: local degrees", 14, 272, 312, 22, 13);
-        Label(panel, "Shift + drag to snap to grid", 14, 294, 312, 22, 13);
+        Label(panel, "Position: world / Rotation: local degrees", 14, 272, 312, 22, 13).color = RuntimeUiTheme.MutedText;
+        Label(panel, "Shift + drag to snap to grid", 14, 294, 312, 22, 13).color = RuntimeUiTheme.MutedText;
         message = Label(panel, "", 14, 318, 312, 42, 14);
-        message.color = new Color(1f, 0.65f, 0.45f);
+        // Shows both hints ("Press Apply...") and errors, so use the accent color rather than an error color.
+        message.color = RuntimeUiTheme.SelectedText;
         Button(panel, "Apply", 14, 366, () => TryApplyPending());
         Button(panel, "Revert fields", 178, 366, Refresh);
         if (moveToSpawnPoint != null)
@@ -299,14 +302,15 @@ internal sealed class FurnitureTransformPanel : IDisposable
     {
         RectTransform rect = Box(parent, "Input", x, y, width, 32);
         Image background = rect.gameObject.AddComponent<Image>();
-        background.color = new Color(0.95f, 0.96f, 0.98f);
+        background.color = RuntimeUiTheme.InputBackground;
+        RuntimeUiTheme.AddBorder(background);
         TMP_InputField input = rect.gameObject.AddComponent<TMP_InputField>();
         input.targetGraphic = background;
         RectTransform viewport = Box(rect, "Viewport", 5, 2, width - 10, 28);
         viewport.gameObject.AddComponent<RectMask2D>();
         TMP_Text text = Label(viewport, "", 0, 0, width - 10, 28, 16);
         text.richText = false;
-        text.color = new Color(0.08f, 0.1f, 0.14f);
+        text.color = RuntimeUiTheme.Text;
         text.textWrappingMode = TextWrappingModes.NoWrap;
         input.textViewport = viewport;
         input.textComponent = text;
@@ -322,7 +326,8 @@ internal sealed class FurnitureTransformPanel : IDisposable
     {
         RectTransform rect = Box(parent, title, x, y, width, 34);
         Image image = rect.gameObject.AddComponent<Image>();
-        image.color = new Color(0.18f, 0.36f, 0.48f);
+        image.color = RuntimeUiTheme.ButtonBackground;
+        RuntimeUiTheme.AddBorder(image);
         UnityEngine.UI.Button button = rect.gameObject.AddComponent<UnityEngine.UI.Button>();
         button.targetGraphic = image;
         button.onClick.AddListener(() => click());
