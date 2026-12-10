@@ -13,6 +13,7 @@ public partial class SettingsWindow : Window
 
     private readonly ISettingsHost host;
     private readonly StatusSectionView statusView;
+    private readonly ModelsPersonasSectionView modelsPersonasView;
     private readonly McpServersSectionView mcpServersView;
     private readonly DeveloperSectionView developerView;
     private readonly List<NavigationItem> navigationItems;
@@ -27,7 +28,7 @@ public partial class SettingsWindow : Window
 
         statusView = new StatusSectionView(host);
         var aiConnectionView = new AiConnectionSectionView(host);
-        var modelsPersonasView = new ModelsPersonasSectionView(s);
+        modelsPersonasView = new ModelsPersonasSectionView(host);
         mcpServersView = new McpServersSectionView(host);
         developerView = new DeveloperSectionView(host);
 
@@ -46,6 +47,7 @@ public partial class SettingsWindow : Window
         host.StatusChanged += OnHostStatusChanged;
         host.DeveloperStateChanged += OnHostDeveloperStateChanged;
         host.McpStateChanged += OnHostMcpStateChanged;
+        host.ModelsPersonasChanged += OnHostModelsPersonasChanged;
     }
 
     private Geometry? FindGeometry(string resourceKey) =>
@@ -60,10 +62,26 @@ public partial class SettingsWindow : Window
     private void OnHostMcpStateChanged() =>
         _ = Dispatcher.InvokeAsync(() => mcpServersView.Refresh());
 
+    private void OnHostModelsPersonasChanged() =>
+        _ = Dispatcher.InvokeAsync(() => modelsPersonasView.Refresh());
+
     private void NavigationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (NavigationList.SelectedItem is NavigationItem item)
-            SectionContentHost.Content = item.View;
+            ShowSection(item);
+    }
+
+    // Shows a section and brings it up to date, so a section never shows values from before it was hidden.
+    private void ShowSection(NavigationItem item)
+    {
+        SectionContentHost.Content = item.View;
+        switch (item.View)
+        {
+            case StatusSectionView v: v.Refresh(); break;
+            case ModelsPersonasSectionView v: v.Refresh(force: true); break;
+            case McpServersSectionView v: v.Refresh(); break;
+            case DeveloperSectionView v: v.Refresh(); break;
+        }
     }
 
     private void NavigationList_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -74,12 +92,12 @@ public partial class SettingsWindow : Window
         {
             focusedItem.IsSelected = true;
             if (focusedItem.DataContext is NavigationItem item)
-                SectionContentHost.Content = item.View;
+                ShowSection(item);
             e.Handled = true;
         }
         else if (NavigationList.SelectedItem is NavigationItem selected)
         {
-            SectionContentHost.Content = selected.View;
+            ShowSection(selected);
             e.Handled = true;
         }
     }
@@ -89,6 +107,7 @@ public partial class SettingsWindow : Window
         host.StatusChanged -= OnHostStatusChanged;
         host.DeveloperStateChanged -= OnHostDeveloperStateChanged;
         host.McpStateChanged -= OnHostMcpStateChanged;
+        host.ModelsPersonasChanged -= OnHostModelsPersonasChanged;
         base.OnClosed(e);
     }
 }

@@ -151,6 +151,17 @@
     <sys:Double x:Key="SettingsMcpArgsMaxHeight">140</sys:Double>
     <sys:Double x:Key="SettingsMcpPolicyComboWidth">185</sys:Double>
     <GridLength x:Key="SettingsMcpEnvNameWidth">170</GridLength>
+    <sys:Double x:Key="SettingsModelPersonaComboWidth">156</sys:Double>
+    <sys:Double x:Key="SettingsModelRadioOuterSize">16</sys:Double>
+    <sys:Double x:Key="SettingsModelRadioInnerSize">8</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogWidth">420</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogHeight">230</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogMinWidth">360</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogMinHeight">210</sys:Double>
+    <Thickness x:Key="SettingsModelRadioMargin">0,0,10,0</Thickness>
+    <Thickness x:Key="SettingsModelPersonaLabelMargin">0,0,8,0</Thickness>
+    <Thickness x:Key="SettingsModelNoteMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="SettingsModelActionBarMargin">0,0,0,14</Thickness>
 
     <CornerRadius x:Key="SettingsSidebarItemCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="SettingsCardCornerRadius">8</CornerRadius>
@@ -458,6 +469,77 @@
         <Setter Property="CornerRadius" Value="{StaticResource SettingsCardCornerRadius}" />
         <Setter Property="Padding" Value="{StaticResource SettingsMcpCardPadding}" />
         <Setter Property="Margin" Value="{StaticResource SettingsMcpCardMargin}" />
+    </Style>
+
+    <Style x:Key="SettingsModelActiveCardStyle" TargetType="Border" BasedOn="{StaticResource SettingsMcpCardStyle}">
+        <Setter Property="Background" Value="{StaticResource SettingsSidebarItemSelectedBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+    </Style>
+
+    <Style x:Key="SettingsModelNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SettingsValueTextStyle}">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="SettingsModelRadioStyle" TargetType="RadioButton">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="{StaticResource SettingsModelRadioMargin}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Width="{StaticResource SettingsModelRadioOuterSize}"
+                          Height="{StaticResource SettingsModelRadioOuterSize}"
+                          Background="Transparent"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center">
+                        <Ellipse x:Name="OuterCircle"
+                                 Width="{StaticResource SettingsModelRadioOuterSize}"
+                                 Height="{StaticResource SettingsModelRadioOuterSize}"
+                                 Fill="{StaticResource SettingsInputBackgroundBrush}"
+                                 Stroke="{StaticResource SettingsInputBorderBrush}"
+                                 StrokeThickness="1.5"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+                        <Ellipse x:Name="InnerDot"
+                                 Width="{StaticResource SettingsModelRadioInnerSize}"
+                                 Height="{StaticResource SettingsModelRadioInnerSize}"
+                                 Fill="{StaticResource SettingsInputFocusBorderBrush}"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="OuterCircle" Property="Stroke" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="OuterCircle" Property="Stroke" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="OuterCircle" Property="Stroke" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                            <Setter TargetName="InnerDot" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="OuterCircle" Property="Opacity" Value="0.5" />
+                            <Setter TargetName="InnerDot" Property="Opacity" Value="0.5" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SettingsModelActiveBadgeBorderStyle" TargetType="Border" BasedOn="{StaticResource SettingsFormBadgeBorderStyle}">
+        <Setter Property="Background" Value="{StaticResource SettingsInputBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style x:Key="SettingsModelActiveBadgeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SettingsFormBadgeTextStyle}">
+        <Setter Property="Foreground" Value="{StaticResource SettingsSidebarItemSelectedIconBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style x:Key="SettingsMcpExpanderStyle" TargetType="Expander">

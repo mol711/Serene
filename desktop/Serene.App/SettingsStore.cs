@@ -92,6 +92,10 @@ internal sealed class SettingsStore
     private const string McpKey = "mcp";
     private const string McpServersKey = "servers";
     private const string McpToolPoliciesKey = "toolPolicies";
+    private const string CharactersKey = "characters";
+    private const string CharactersAddedKey = "added";
+    private const string CharactersOrderKey = "order";
+    private const string CharactersStartupModelIdKey = "startupModelId";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -127,7 +131,7 @@ internal sealed class SettingsStore
         try
         {
             string json = root.ToString(Formatting.Indented);
-            Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+            WriteRootText(json);
             log?.Invoke($"Migrated settings.json from version {existingVersion} to {CurrentVersion}.");
             return true;
         }
@@ -289,7 +293,9 @@ internal sealed class SettingsStore
         string? model = AiConnectionSettings.NormalizeOptionalText(aiSettings.Model);
         int timeoutSeconds = AiConnectionSettings.ClampTimeoutSeconds(aiSettings.TimeoutSeconds);
 
-        JObject root = TryReadObject(log: null) ?? new JObject();
+        lock (FileGate)
+        {
+        JObject root = ReadRootForWrite();
         EnsureVersionForWrite(root);
 
         var aiObj = new JObject
@@ -302,7 +308,8 @@ internal sealed class SettingsStore
 
         root[AiKey] = aiObj;
         string json = root.ToString(Formatting.Indented);
-        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+        WriteRootText(json);
+        }
     }
 
     // Loads MCP server definitions and tool policies from settings.json ("mcp" object).
@@ -499,7 +506,9 @@ internal sealed class SettingsStore
             }
         }
 
-        JObject root = TryReadObject(log: null) ?? new JObject();
+        lock (FileGate)
+        {
+        JObject root = ReadRootForWrite();
         EnsureVersionForWrite(root);
         root[McpKey] = new JObject
         {
@@ -508,17 +517,218 @@ internal sealed class SettingsStore
         };
 
         string json = root.ToString(Formatting.Indented);
-        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+        WriteRootText(json);
+        }
     }
 
     // Preserves personaId, modelPersonas and any unknown keys in settings.json when updating ImagePath.
     public void SaveImagePath(string imagePath)
     {
-        JObject root = TryReadObject(log: null) ?? new JObject();
+        lock (FileGate)
+        {
+        JObject root = ReadRootForWrite();
         EnsureVersionForWrite(root);
         root[ImagePathKey] = imagePath;
         string json = root.ToString(Formatting.Indented);
-        Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+        WriteRootText(json);
+        }
+    }
+
+    // Saves modelPersonas ("modelId -> personaId") while preserving all other keys in settings.json (U3 §1).
+    public void SaveModelPersonas(IReadOnlyDictionary<string, string> modelPersonas)
+    {
+        if (modelPersonas is null) throw new ArgumentNullException(nameof(modelPersonas));
+
+        var mapObj = new JObject();
+        foreach (KeyValuePair<string, string> entry in modelPersonas)
+        {
+            string key = (entry.Key ?? string.Empty).Trim();
+            string value = (entry.Value ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(key) || !PersonaStore.IsValidPersonaId(value))
+                continue;
+            mapObj[key] = value;
+        }
+
+        lock (FileGate)
+        {
+        JObject root = ReadRootForWrite();
+        EnsureVersionForWrite(root);
+        root[ModelPersonasKey] = mapObj;
+        string json = root.ToString(Formatting.Indented);
+        WriteRootText(json);
+        }
+    }
+
+    // Loads user-added 3D character models, ordering and startupModelId from settings.json ("characters" object, U3 §1).
+    public CharacterRosterSettings LoadCharacterSettings(Action<string>? log = null)
+    {
+        var result = new CharacterRosterSettings();
+        if (!File.Exists(settingsPath))
+            return result;
+
+        JObject? root = TryReadObject(log);
+        if (root is null)
+            return result;
+
+        if (!root.TryGetValue(CharactersKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return result;
+        }
+
+        if (token is not JObject charsObj)
+        {
+            log?.Invoke("settings.json 'characters' is not an object; ignoring.");
+            return result;
+        }
+
+        if (charsObj.TryGetValue(CharactersAddedKey, StringComparison.Ordinal, out JToken? addedToken) &&
+            addedToken is JArray addedArray)
+        {
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JToken item in addedArray)
+            {
+                if (item is not JObject entryObj)
+                {
+                    log?.Invoke("settings.json characters.added contains non-object entry; skipping.");
+                    continue;
+                }
+
+                string modelId = ReadTrimmedString(entryObj, "modelId");
+                if (!Serene.Characters.CharacterModelId.IsValid(modelId))
+                {
+                    log?.Invoke($"settings.json characters.added has invalid modelId '{modelId}'; skipping.");
+                    continue;
+                }
+                if (!seenIds.Add(modelId))
+                {
+                    log?.Invoke($"settings.json characters.added has duplicate modelId '{modelId}'; skipping.");
+                    continue;
+                }
+
+                string file = ReadTrimmedString(entryObj, "file");
+                if (string.IsNullOrEmpty(file) || !IsSafeCharacterFileName(file))
+                {
+                    log?.Invoke($"settings.json characters.added['{modelId}'] has invalid file name; skipping.");
+                    continue;
+                }
+
+                string displayName = ReadTrimmedString(entryObj, "displayName");
+                if (string.IsNullOrEmpty(displayName))
+                    displayName = modelId;
+
+                result.Added.Add(new AddedCharacterEntry
+                {
+                    ModelId = modelId,
+                    DisplayName = displayName,
+                    File = file
+                });
+            }
+        }
+
+        if (charsObj.TryGetValue(CharactersOrderKey, StringComparison.Ordinal, out JToken? orderToken) &&
+            orderToken is JArray orderArray)
+        {
+            var seenOrder = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JToken item in orderArray)
+            {
+                if (item.Type != JTokenType.String) continue;
+                string id = ((string?)item ?? string.Empty).Trim();
+                if (Serene.Characters.CharacterModelId.IsValid(id) && seenOrder.Add(id))
+                    result.Order.Add(id);
+            }
+        }
+
+        string? startup = ReadOptionalTrimmedString(charsObj, CharactersStartupModelIdKey, "characters.startupModelId", log);
+        if (!string.IsNullOrEmpty(startup))
+        {
+            if (Serene.Characters.CharacterModelId.IsValid(startup))
+            {
+                result.StartupModelId = startup;
+            }
+            else
+            {
+                log?.Invoke($"settings.json characters.startupModelId '{startup}' is invalid; ignoring.");
+            }
+        }
+
+        return result;
+    }
+
+    // Saves characters.added[], characters.order[] and characters.startupModelId while preserving all other keys (U3 §1).
+    public void SaveCharacterSettings(CharacterRosterSettings characterSettings)
+    {
+        if (characterSettings is null) throw new ArgumentNullException(nameof(characterSettings));
+
+        var addedArray = new JArray();
+        var seenAdded = new HashSet<string>(StringComparer.Ordinal);
+        if (characterSettings.Added is not null)
+        {
+            foreach (AddedCharacterEntry entry in characterSettings.Added)
+            {
+                if (entry is null) continue;
+                string modelId = (entry.ModelId ?? string.Empty).Trim();
+                string file = (entry.File ?? string.Empty).Trim();
+                string displayName = (entry.DisplayName ?? string.Empty).Trim();
+                if (!Serene.Characters.CharacterModelId.IsValid(modelId) ||
+                    !IsSafeCharacterFileName(file) ||
+                    !seenAdded.Add(modelId))
+                {
+                    continue;
+                }
+                if (string.IsNullOrEmpty(displayName))
+                    displayName = modelId;
+
+                addedArray.Add(new JObject
+                {
+                    ["modelId"] = modelId,
+                    ["displayName"] = displayName,
+                    ["file"] = file
+                });
+            }
+        }
+
+        var orderArray = new JArray();
+        var seenOrder = new HashSet<string>(StringComparer.Ordinal);
+        if (characterSettings.Order is not null)
+        {
+            foreach (string rawId in characterSettings.Order)
+            {
+                string id = (rawId ?? string.Empty).Trim();
+                if (Serene.Characters.CharacterModelId.IsValid(id) && seenOrder.Add(id))
+                    orderArray.Add(id);
+            }
+        }
+
+        string? startupModelId = string.IsNullOrWhiteSpace(characterSettings.StartupModelId)
+            ? null
+            : characterSettings.StartupModelId.Trim();
+        if (startupModelId is not null && !Serene.Characters.CharacterModelId.IsValid(startupModelId))
+            startupModelId = null;
+
+        lock (FileGate)
+        {
+        JObject root = ReadRootForWrite();
+        EnsureVersionForWrite(root);
+        root[CharactersKey] = new JObject
+        {
+            [CharactersAddedKey] = addedArray,
+            [CharactersOrderKey] = orderArray,
+            [CharactersStartupModelIdKey] = startupModelId is null ? JValue.CreateNull() : new JValue(startupModelId)
+        };
+
+        string json = root.ToString(Formatting.Indented);
+        WriteRootText(json);
+        }
+    }
+
+    internal static bool IsSafeCharacterFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        if (fileName.Contains("..", StringComparison.Ordinal)) return false;
+        if (fileName.IndexOfAny(new[] { '/', '\\', ':' }) >= 0) return false;
+        if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        return string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal);
     }
 
     private static int ParseSettingsVersion(JObject root)
@@ -645,20 +855,79 @@ internal sealed class SettingsStore
 
     private JObject? TryReadObject(Action<string>? log)
     {
-        if (!File.Exists(settingsPath)) return null;
+        lock (FileGate)
+        {
+            if (!File.Exists(settingsPath)) return null;
+            try
+            {
+                string json = ReadTextWithRetry();
+                var token = JToken.Parse(json);
+                if (token is JObject obj) return obj;
+                log?.Invoke("settings.json root is not an object; using defaults.");
+                return null;
+            }
+            catch (Exception ex) when (
+                ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                log?.Invoke($"Could not read settings.json ({ex.GetType().Name}); using defaults.");
+                return null;
+            }
+        }
+    }
+
+    // One gate for every read and write of settings.json in this process. Several services (AI, MCP, models,
+    // personas) save from different threads; without it File.Replace and a concurrent read collide (IOException).
+    private static readonly object FileGate = new();
+    private const int IoAttempts = 5;
+    private static readonly TimeSpan IoRetryDelay = TimeSpan.FromMilliseconds(40);
+
+    // Reads the current root for a read-modify-write. A missing file starts empty and a broken JSON file starts
+    // empty (the .bak keeps the previous copy), but a file that exists and cannot be read throws, so a save never
+    // replaces real settings with an almost empty object.
+    private JObject ReadRootForWrite()
+    {
+        if (!File.Exists(settingsPath)) return new JObject();
+        string json = ReadTextWithRetry();
         try
         {
-            string json = File.ReadAllText(settingsPath, Encoding.UTF8);
-            var token = JToken.Parse(json);
-            if (token is JObject obj) return obj;
-            log?.Invoke("settings.json root is not an object; using defaults.");
-            return null;
+            return JToken.Parse(json) as JObject ?? new JObject();
         }
-        catch (Exception ex) when (
-            ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
-            log?.Invoke($"Could not read settings.json ({ex.GetType().Name}); using defaults.");
-            return null;
+            return new JObject();
+        }
+    }
+
+    private string ReadTextWithRetry()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                return reader.ReadToEnd();
+            }
+            catch (IOException) when (attempt < IoAttempts && File.Exists(settingsPath))
+            {
+                Thread.Sleep(IoRetryDelay);
+            }
+        }
+    }
+
+    private void WriteRootText(string json)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Serene.Shared.AtomicFile.WriteText(settingsPath, json, backup: true);
+                return;
+            }
+            catch (IOException) when (attempt < IoAttempts)
+            {
+                Thread.Sleep(IoRetryDelay);
+            }
         }
     }
 }

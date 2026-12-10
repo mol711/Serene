@@ -75,6 +75,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
 
     private void OnDestroy()
     {
+        modelSwitcher?.Dispose();
         transformPanel?.Dispose();
         selectionHighlight.Clear();
     }
@@ -105,6 +106,11 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     internal IReadOnlyList<EditableFurniture> ActiveFurniture => activeFurniture;
     internal bool IsDraggingFurniture => furnitureDrag.HasMoved;
     internal bool IsLoadingLayout => isLoadingLayout;
+    internal CharacterModelSwitcher ModelSwitcher => modelSwitcher;
+    internal void SetActiveCharacterActions(CharacterActionController actions)
+    {
+        if (actions != null) characterActions = actions;
+    }
     internal event Action<bool> FurnitureDraggingChanged
     {
         add => furnitureDrag.DraggingChanged += value;

@@ -3,9 +3,42 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="{StaticResource SettingsFontFamily}">
     <StackPanel>
-        <TextBlock x:Name="SectionTitleText"
-                   Style="{StaticResource SettingsHeadingTextStyle}" />
-        <TextBlock x:Name="PlaceholderText"
-                   Style="{StaticResource SettingsMutedTextStyle}" />
+        <!-- Header bar: Title + M-3 buttons -->
+        <DockPanel Margin="{StaticResource SettingsModelActionBarMargin}">
+            <StackPanel DockPanel.Dock="Right"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center">
+                <Button x:Name="OpenPersonasFolderButton"
+                        Style="{StaticResource ChatSecondaryButtonStyle}"
+                        VerticalAlignment="Center"
+                        Click="OpenPersonasFolder_Click" />
+                <Button x:Name="AddVrmButton"
+                        Style="{StaticResource ChatSendButtonStyle}"
+                        Margin="{StaticResource SettingsButtonGapMargin}"
+                        VerticalAlignment="Center"
+                        Click="AddVrm_Click" />
+            </StackPanel>
+            <TextBlock x:Name="SectionTitleText"
+                       Style="{StaticResource SettingsHeadingTextStyle}"
+                       Margin="0"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+
+        <TextBlock x:Name="SectionDescriptionText"
+                   Style="{StaticResource SettingsMutedTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}" />
+
+        <TextBlock x:Name="ActionErrorText"
+                   Style="{StaticResource SettingsFormErrorTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}"
+                   Visibility="Collapsed" />
+
+        <TextBlock x:Name="ActionInfoText"
+                   Style="{StaticResource SettingsMutedTextStyle}"
+                   Margin="{StaticResource SettingsSectionSpacing}"
+                   Visibility="Collapsed" />
+
+        <!-- M-1 / M-2: Model roster list -->
+        <StackPanel x:Name="ModelsListPanel" />
     </StackPanel>
 </UserControl>

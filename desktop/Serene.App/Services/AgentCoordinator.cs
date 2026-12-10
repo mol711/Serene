@@ -174,7 +174,7 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly IRuntimeCommandBridge runtimeBridge;
     private readonly PermissionManager permissionManager;
     private readonly PersonaStore personaStore;
-    private readonly PersonaResolver personaResolver;
+    private PersonaResolver personaResolver;
     private readonly IMcpToolHost? mcpToolHost;
     private readonly Func<string, string>? personaDisplayNameResolver;
     private readonly object providerGate = new();
@@ -269,6 +269,23 @@ internal sealed class AgentCoordinator : IDisposable
         {
             lock (personaGate) return activePersonaId;
         }
+    }
+
+    // Updates the modelId -> personaId mapping at runtime (U3 §1).
+    // If the currently displayed Unity model now maps to a different persona, resends session.start using S2 rules.
+    public void UpdatePersonaResolver(PersonaResolver nextResolver, string? currentUnityModelId = null)
+    {
+        if (nextResolver is null) throw new ArgumentNullException(nameof(nextResolver));
+        lock (personaGate)
+        {
+            personaResolver = nextResolver;
+        }
+
+        string? modelId = !string.IsNullOrWhiteSpace(currentUnityModelId)
+            ? currentUnityModelId
+            : runtimeBridge.State?.Character?.ModelId;
+        if (!string.IsNullOrWhiteSpace(modelId))
+            HandleUnityModelId(modelId);
     }
 
     // Replaces the active IModelProvider for subsequent turns (U2 §5).
@@ -1155,7 +1172,9 @@ internal sealed class AgentCoordinator : IDisposable
     {
         if (string.IsNullOrWhiteSpace(modelId)) return;
 
-        string targetPersonaId = personaResolver.ResolveForModel(modelId);
+        PersonaResolver resolver;
+        lock (personaGate) resolver = personaResolver;
+        string targetPersonaId = resolver.ResolveForModel(modelId);
         if (!PersonaStore.IsValidPersonaId(targetPersonaId))
         {
             log($"Resolved invalid personaId for model '{modelId}'; ignoring.");

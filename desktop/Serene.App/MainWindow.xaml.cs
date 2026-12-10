@@ -23,6 +23,7 @@ public partial class MainWindow : Window, ISettingsHost
     private readonly SessionLog sessionLog;
     private readonly PersonaStore personaStore;
     private readonly McpServerManager mcpServerManager;
+    private readonly CharacterRosterManager characterRosterManager;
     private AiConnectionSettings? aiSettings;
     private string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
@@ -33,10 +34,8 @@ public partial class MainWindow : Window, ISettingsHost
     private SettingsWindow? settingsWindow;
     private ImageSource? wallpaperPreviewSource;
     private string rendererStatusText = string.Empty;
-    private string expressionStatusText = string.Empty;
     private string wallpaperStatusText = string.Empty;
     private string agentActionStatusText = string.Empty;
-    private bool isExpressionBusy;
     private bool isWallpaperBusy;
     private bool isAgentRestarting;
     private bool lastGenerationFailed;
@@ -62,7 +61,6 @@ public partial class MainWindow : Window, ISettingsHost
             RecordStatusError(settingsStrings.ErrorSecretsDecryptionFailed);
         }
         rendererStatusText = settingsStrings.DevRendererStopped;
-        expressionStatusText = settingsStrings.DevUnityWaiting;
 
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
         wallpaper = new LivelyWallpaperService(options, sessionLog);
@@ -95,6 +93,13 @@ public partial class MainWindow : Window, ISettingsHost
             options.AgentExecutable,
             log: message => sessionLog.Append("AgentRuntime " + message),
             agentTimeoutMsProvider: () => AgentRuntime.ResolveChildTimeoutMs(aiSettings));
+        characterRosterManager = new CharacterRosterManager(
+            options.SettingsDirectory,
+            settings,
+            personaStore,
+            new RuntimeLinkRosterTransport(runtimeLink),
+            onPersonaResolverUpdated: (nextResolver, currentModelId) => agentCoordinator.UpdatePersonaResolver(nextResolver, currentModelId),
+            log: message => sessionLog.Append("Roster " + message));
         InitializeComponent();
         Title = options.DisplayName;
         Loaded += OnLoaded;
@@ -118,15 +123,21 @@ public partial class MainWindow : Window, ISettingsHost
     public event Action? StatusChanged;
     public event Action? DeveloperStateChanged;
     public event Action? McpStateChanged;
+    public event Action? ModelsPersonasChanged;
 
     private void NotifyStatusChanged() => StatusChanged?.Invoke();
     private void NotifyDeveloperStateChanged() => DeveloperStateChanged?.Invoke();
     private void NotifyMcpStateChanged() => McpStateChanged?.Invoke();
+    private void NotifyModelsPersonasChanged() => ModelsPersonasChanged?.Invoke();
 
     SettingsStatusInput ISettingsHost.GetStatusInput()
     {
         ActiveAiDisplayInfo aiDisplay = ModelProviderFactory.ResolveDisplayInfo(aiSettings, settingsStrings);
         McpStatusSummary mcpSummary = mcpServerManager.GetStatusSummary();
+        string? currentModelId = runtimeLink.State?.Character?.ModelId;
+        string? currentModelDisplayName = runtimeLink.IsConnected
+            ? characterRosterManager.ResolveModelDisplayName(currentModelId, settingsStrings)
+            : null;
         return new(
             AgentStatus: currentAgentStatus,
             UnityConnected: runtimeLink.IsConnected,
@@ -137,8 +148,9 @@ public partial class MainWindow : Window, ISettingsHost
             McpTotalCount: mcpSummary.TotalCount,
             McpRunningCount: mcpSummary.RunningCount,
             PersonaDisplayName: assistantDisplayName,
-            ModelId: runtimeLink.State?.Character?.ModelId,
-            LastError: lastStatusError);
+            ModelId: currentModelId,
+            LastError: lastStatusError,
+            ModelDisplayName: currentModelDisplayName);
     }
 
     AiConnectionViewState ISettingsHost.GetAiConnectionState()
@@ -272,8 +284,6 @@ public partial class MainWindow : Window, ISettingsHost
         RendererStatus: rendererStatusText,
         CanStartRenderer: CanStartRenderer,
         CanStopRenderer: renderer.IsRunning,
-        ExpressionStatus: expressionStatusText,
-        CanSendExpression: !isExpressionBusy,
         WallpaperStatus: wallpaperStatusText,
         CanChangeWallpaper: !isWallpaperBusy,
         WallpaperPreview: wallpaperPreviewSource,
@@ -323,6 +333,30 @@ public partial class MainWindow : Window, ISettingsHost
 
     void ISettingsHost.SetMcpToolPolicy(string qualifiedToolName, McpToolPolicy policy) =>
         mcpServerManager.SetToolPolicy(qualifiedToolName, policy);
+
+    ModelsPersonasViewState ISettingsHost.GetModelsPersonasState() =>
+        characterRosterManager.GetViewState(settingsStrings);
+
+    (bool IsValid, string? FailureReason) ISettingsHost.ValidateVrmFile(string sourcePath) =>
+        characterRosterManager.ValidateCandidateVrmFile(sourcePath);
+
+    Task<ModelOperationResult> ISettingsHost.AddVrmModelAsync(string sourcePath, string displayName, CancellationToken cancellationToken) =>
+        characterRosterManager.AddModelAsync(sourcePath, displayName, cancellationToken);
+
+    Task<ModelOperationResult> ISettingsHost.RemoveVrmModelAsync(string modelId, CancellationToken cancellationToken) =>
+        characterRosterManager.RemoveModelAsync(modelId, cancellationToken);
+
+    Task<ModelOperationResult> ISettingsHost.SelectModelAsync(string modelId, CancellationToken cancellationToken) =>
+        characterRosterManager.SelectModelAsync(modelId, cancellationToken);
+
+    ModelOperationResult ISettingsHost.SetModelPersona(string modelId, string personaId) =>
+        characterRosterManager.SetModelPersona(modelId, personaId);
+
+    void ISettingsHost.OpenPersonasFolder(Window owner)
+    {
+        personaStore.EnsurePersonaDirectory(PersonaStore.DefaultPersonaId);
+        OpenDirectoryInExplorer(owner, personaStore.PersonasDirectory);
+    }
 
     private void OpenDirectoryInExplorer(Window owner, string directory)
     {
@@ -420,8 +454,19 @@ public partial class MainWindow : Window, ISettingsHost
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         runtimeLink.ConnectionChanged += connected => Dispatcher.InvokeAsync(() => ShowRuntimeLink(connected));
-        runtimeLink.StateUpdated += () => Dispatcher.InvokeAsync(NotifyStatusChanged);
+        // 3D state (connection, active model, models[]) feeds both the status and the models section.
+        runtimeLink.StateUpdated += () => Dispatcher.InvokeAsync(() =>
+        {
+            NotifyStatusChanged();
+            NotifyModelsPersonasChanged();
+        });
         runtimeLink.VersionMismatchDetected += _ => Dispatcher.InvokeAsync(() => RecordStatusError(settingsStrings.ErrorUnityVersionMismatch));
+        characterRosterManager.RosterChanged += () => Dispatcher.InvokeAsync(() =>
+        {
+            NotifyModelsPersonasChanged();
+            NotifyStatusChanged();
+        });
+        characterRosterManager.Start();
         try { runtimeLink.Start(); }
         catch (RuntimeLinkUnavailableException ex)
         {
@@ -446,49 +491,9 @@ public partial class MainWindow : Window, ISettingsHost
             RecordStatusError(settingsStrings.ErrorUnityDisconnected);
 
         wasUnityConnected = connected;
-        expressionStatusText = connected ? settingsStrings.DevUnityConnected : settingsStrings.DevUnityWaiting;
         NotifyDeveloperStateChanged();
         NotifyStatusChanged();
-    }
-
-    Task ISettingsHost.SendSmileAsync() => SendExpressionAsync(Expressions.Happy);
-    Task ISettingsHost.ResetSmileAsync() => SendExpressionAsync(Expressions.Neutral);
-
-    // A button press is the user's own request, so the expression is kept (no durationMs) until changed.
-    private async Task SendExpressionAsync(string expression)
-    {
-        isExpressionBusy = true;
-        expressionStatusText = settingsStrings.DevExpressionSending;
-        NotifyDeveloperStateChanged();
-        try
-        {
-            CommandResultPayload result = await runtimeLink.SendCommandAsync(CommandVerbs.ExpressionSet,
-                new CharacterCommandArgs { Expression = expression }, cancellationToken: lifetime.Token);
-            expressionStatusText = result.Status switch
-            {
-                ResultStatus.Accepted or ResultStatus.Completed => expression == Expressions.Happy
-                    ? settingsStrings.DevExpressionSmiled
-                    : settingsStrings.DevExpressionReset,
-                ResultStatus.Failed when result.Reason == ResultReasons.UnityUnavailable => settingsStrings.DevExpressionUnityUnavailable,
-                _ => settingsStrings.FormatExpressionFailed(result.Status, result.Reason)
-            };
-            if (result.Status is not (ResultStatus.Accepted or ResultStatus.Completed) &&
-                result.Reason != ResultReasons.UnityUnavailable)
-            {
-                RecordStatusError(expressionStatusText);
-            }
-        }
-        catch (TimeoutException)
-        {
-            expressionStatusText = settingsStrings.DevExpressionTimeout;
-            RecordStatusError(expressionStatusText);
-        }
-        catch (OperationCanceledException) { }
-        finally
-        {
-            isExpressionBusy = false;
-            NotifyDeveloperStateChanged();
-        }
+        NotifyModelsPersonasChanged();
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -529,6 +534,7 @@ public partial class MainWindow : Window, ISettingsHost
         DiscardPendingDialogueQueue();
         lifetime.Cancel();
         lifetime.Dispose();
+        characterRosterManager.Dispose();
         mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));
         agentRuntime.Shutdown(TimeSpan.FromSeconds(2));
         _ = runtimeLink.DisposeAsync().AsTask();

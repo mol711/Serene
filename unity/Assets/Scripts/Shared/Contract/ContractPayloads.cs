@@ -134,6 +134,7 @@ namespace Serene.Shared.Contract
         public int? DurationMs { get; set; }
         public string FurnitureId { get; set; }
         public string Name { get; set; }
+        public string ModelId { get; set; }
     }
 
     // command.result (5.2)
@@ -156,6 +157,16 @@ namespace Serene.Shared.Contract
         public CharacterState Character { get; set; }
         public RoomState Room { get; set; }
         public List<FurnitureState> Furniture { get; set; }
+        public List<ModelState> Models { get; set; }
+    }
+
+    // models[] in state.snapshot (5.3, 5.8, contract version 1.3).
+    public sealed class ModelState
+    {
+        public string ModelId { get; set; }
+        public string DisplayName { get; set; }
+        public bool Bundled { get; set; }
+        public bool Loaded { get; set; }
     }
 
     public sealed class CharacterState
@@ -218,6 +229,34 @@ namespace Serene.Shared.Contract
     {
         public string Status { get; set; }
         public string Text { get; set; }
+        public string Reason { get; set; }
+    }
+
+    // roster.set (5.2, 5.8, contract version 1.3)
+    public sealed class RosterSetPayload
+    {
+        public List<RosterEntry> Entries { get; set; }
+        public List<string> Order { get; set; }
+        public string StartupModelId { get; set; }
+    }
+
+    public sealed class RosterEntry
+    {
+        public string ModelId { get; set; }
+        public string DisplayName { get; set; }
+        public string Path { get; set; }
+    }
+
+    // roster.set.result (5.2, 5.8, contract version 1.3)
+    public sealed class RosterSetResultPayload
+    {
+        public List<RosterEntryResult> Entries { get; set; }
+    }
+
+    public sealed class RosterEntryResult
+    {
+        public string ModelId { get; set; }
+        public string Status { get; set; }
         public string Reason { get; set; }
     }
 }

@@ -9,6 +9,8 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
+internal sealed record PersonaOptionInfo(string PersonaId, string DisplayName);
+
 // Manages %LOCALAPPDATA%\Serene\personas\<personaId>\ (message-contract 5.4).
 // Copies bundled persona.json when missing and provides read-only views of persona metadata and conversations.json for UI display.
 internal sealed class PersonaStore
@@ -42,6 +44,90 @@ internal sealed class PersonaStore
         this.settingsDirectory = Path.GetFullPath(settingsDirectory);
         this.bundledPersonasDirectory = bundledPersonasDirectory
             ?? Path.Combine(AppContext.BaseDirectory, "Assets", "Personas");
+    }
+
+    public string PersonasDirectory => Path.GetFullPath(Path.Combine(settingsDirectory, "personas"));
+
+    public IReadOnlyList<PersonaOptionInfo> ListAvailablePersonas(IEnumerable<string>? extraPersonaIds = null)
+    {
+        var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        void AddIfValid(string? candidate)
+        {
+            string trimmed = (candidate ?? string.Empty).Trim();
+            if (IsValidPersonaId(trimmed) && seen.Add(trimmed))
+                ids.Add(trimmed);
+        }
+
+        AddIfValid(DefaultPersonaId);
+        AddIfValid("shino");
+
+        if (!string.IsNullOrEmpty(bundledPersonasDirectory) && Directory.Exists(bundledPersonasDirectory))
+        {
+            try
+            {
+                foreach (string dir in Directory.EnumerateDirectories(bundledPersonasDirectory).OrderBy(d => d, StringComparer.Ordinal))
+                    AddIfValid(Path.GetFileName(dir));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        string userRoot = PersonasDirectory;
+        if (Directory.Exists(userRoot))
+        {
+            try
+            {
+                foreach (string dir in Directory.EnumerateDirectories(userRoot).OrderBy(d => d, StringComparer.Ordinal))
+                    AddIfValid(Path.GetFileName(dir));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        if (extraPersonaIds is not null)
+        {
+            foreach (string extra in extraPersonaIds)
+                AddIfValid(extra);
+        }
+
+        var result = new List<PersonaOptionInfo>(ids.Count);
+        foreach (string id in ids)
+        {
+            string? name = LoadPersonaNameOrBundled(id);
+            string displayName = string.IsNullOrWhiteSpace(name) ? id : name;
+            result.Add(new PersonaOptionInfo(id, displayName));
+        }
+        return result;
+    }
+
+    private string? LoadPersonaNameOrBundled(string personaId)
+    {
+        string? userName = LoadPersonaName(personaId);
+        if (!string.IsNullOrWhiteSpace(userName))
+            return userName;
+
+        if (!string.IsNullOrEmpty(bundledPersonasDirectory))
+        {
+            string bundledPath = Path.Combine(bundledPersonasDirectory, personaId, "persona.json");
+            if (File.Exists(bundledPath))
+            {
+                try
+                {
+                    string json = File.ReadAllText(bundledPath, Encoding.UTF8);
+                    var token = JToken.Parse(json);
+                    if (token is JObject obj &&
+                        obj.TryGetValue("name", StringComparison.Ordinal, out JToken? nameToken) &&
+                        nameToken.Type == JTokenType.String)
+                    {
+                        string? name = (string?)nameToken;
+                        if (!string.IsNullOrWhiteSpace(name))
+                            return name.Trim();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+        }
+        return null;
     }
 
     public static bool IsValidPersonaId(string? personaId)

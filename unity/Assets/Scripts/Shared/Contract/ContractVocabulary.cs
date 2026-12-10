@@ -50,6 +50,8 @@ namespace Serene.Shared.Contract
         public const string ToolsChanged = "tools.changed";
         public const string ToolCall = "tool.call";
         public const string ToolResult = "tool.result";
+        public const string RosterSet = "roster.set";
+        public const string RosterSetResult = "roster.set.result";
     }
 
     // Codes of the "error" message (message-contract 3.3, 4.1).
@@ -95,7 +97,7 @@ namespace Serene.Shared.Contract
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
-    // Unity-side verbs of character.command (message-contract 6.1). Only the Command Translator maps intents to these.
+    // Unity-side verbs of character.command (message-contract 6.1, 5.8).
     public static class CommandVerbs
     {
         public const string ExpressionSet = "expression.set";
@@ -103,7 +105,8 @@ namespace Serene.Shared.Contract
         public const string ActionSitAt = "action.sit_at";
         public const string ActionWorkAt = "action.work_at";
         public const string ActionGesture = "action.gesture";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture };
+        public const string ModelSet = "model.set";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -209,6 +212,27 @@ namespace Serene.Shared.Contract
         public const string Failed = "failed";
         public const string Timeout = "timeout";
         static readonly string[] All = { Ok, Denied, Failed, Timeout };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // roster.set.result status values (message-contract 5.8, contract version 1.3).
+    public static class RosterResultStatus
+    {
+        public const string Ok = "ok";
+        public const string Failed = "failed";
+        static readonly string[] All = { Ok, Failed };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // roster.set.result failure reasons (message-contract 5.8, contract version 1.3).
+    public static class RosterFailureReasons
+    {
+        public const string FileNotFound = "file_not_found";
+        public const string InvalidVrm = "invalid_vrm";
+        public const string NotHumanoid = "not_humanoid";
+        public const string TooLarge = "too_large";
+        public const string DuplicateId = "duplicate_id";
+        static readonly string[] All = { FileNotFound, InvalidVrm, NotHumanoid, TooLarge, DuplicateId };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 

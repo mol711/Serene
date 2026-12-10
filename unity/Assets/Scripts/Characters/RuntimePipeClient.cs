@@ -33,9 +33,11 @@ public sealed class RuntimePipeClient : MonoBehaviour
         public readonly RuntimeLinkClient Link;
         public readonly ConcurrentQueue<Envelope> IncomingMessages = new ConcurrentQueue<Envelope>();
         public readonly DuplicateFilter HandledCommands = new DuplicateFilter();
+        public readonly Queue<Envelope> PendingRosterSets = new Queue<Envelope>();
         public Task SendChain = Task.CompletedTask;
         public bool SnapshotPending;
         public bool SnapshotSentOnConnection;
+        public bool RosterSetInFlight;
         public string LastReportedSeatFurnitureId;
         private int connectedSignal;
 
@@ -61,8 +63,10 @@ public sealed class RuntimePipeClient : MonoBehaviour
             Link.MessageReceived -= EnqueueMessage;
             Link.Dispose();
             while (IncomingMessages.TryDequeue(out _)) { }
+            PendingRosterSets.Clear();
             SnapshotPending = false;
             SnapshotSentOnConnection = false;
+            RosterSetInFlight = false;
             LastReportedSeatFurnitureId = null;
         }
     }
@@ -304,6 +308,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 case MessageTypes.StateRequest:
                     if (connectionState != null) connectionState.SnapshotPending = true;
                     break;
+                case MessageTypes.RosterSet:
+                    EnqueueRosterSet(message);
+                    break;
                 case MessageTypes.AgentStopped:
                     // Only what the AI started is undone (message-contract 8).
                     if (expressionByAgent)
@@ -375,9 +382,53 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ActionGesture:
                 ExecuteGesture(message, command, args);
                 return;
+            case CommandVerbs.ModelSet:
+                ExecuteModelSet(message, command, args);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
+        }
+    }
+
+    private void ExecuteModelSet(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args)
+    {
+        PipeConnectionState state = connectionState;
+        if (state == null) return;
+
+        FurnitureEditController activeFurniture = furniture != null
+            ? furniture
+            : FindFirstObjectByType<FurnitureEditController>();
+        CharacterModelSwitcher switcher = activeFurniture != null ? activeFurniture.ModelSwitcher : null;
+        if (switcher == null)
+        {
+            Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+            return;
+        }
+
+        ModelSetDecision decision = switcher.TrySwitchToModelId(args != null ? args.ModelId : null, out CharacterActionController updatedActions);
+        if (decision == ModelSetDecision.NotPossible)
+        {
+            SendOnState(state, MessageTypes.CommandResult, new CommandResultPayload
+            {
+                CommandId = command.CommandId,
+                Status = ResultStatus.Failed,
+                Reason = ResultReasons.NotPossible
+            }, message.CorrelationId);
+            return;
+        }
+
+        SendOnState(state, MessageTypes.CommandResult, new CommandResultPayload
+        {
+            CommandId = command.CommandId,
+            Status = ResultStatus.Completed
+        }, message.CorrelationId);
+
+        if (decision == ModelSetDecision.Switch)
+        {
+            RuntimePipeClient liveClient = updatedActions != null ? updatedActions.GetComponent<RuntimePipeClient>() : null;
+            if (liveClient != null)
+                liveClient.SendSnapshot();
         }
     }
 
@@ -610,7 +661,135 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 state.Furniture.Add(BuildFurnitureState(item, string.Equals(item.FurnitureId, seat, StringComparison.Ordinal), now));
             }
         }
+        state.Models = BuildModelStates();
         return state;
+    }
+
+    private List<ModelState> BuildModelStates()
+    {
+        CharacterModelSwitcher switcher = furniture != null ? furniture.ModelSwitcher : null;
+        if (switcher != null) return switcher.BuildModelStates();
+
+        CharacterRoster roster = CharacterRoster.LoadDefault();
+        List<CharacterRoster.Entry> valid = roster != null ? roster.CollectValidEntries() : new List<CharacterRoster.Entry>();
+        var models = new List<ModelState>(valid.Count);
+        for (int i = 0; i < valid.Count; i++)
+        {
+            CharacterRoster.Entry entry = valid[i];
+            models.Add(new ModelState
+            {
+                ModelId = entry.modelId,
+                DisplayName = string.IsNullOrWhiteSpace(entry.displayName) ? entry.modelId : entry.displayName.Trim(),
+                Bundled = true,
+                Loaded = entry.prefab != null
+            });
+        }
+        return models;
+    }
+
+    private void EnqueueRosterSet(Envelope message)
+    {
+        PipeConnectionState state = connectionState;
+        if (state == null) return;
+        state.PendingRosterSets.Enqueue(message);
+        if (!state.RosterSetInFlight)
+            _ = ProcessRosterSetQueueAsync(state, furniture);
+    }
+
+    private static async Task ProcessRosterSetQueueAsync(PipeConnectionState state, FurnitureEditController boundFurniture)
+    {
+        state.RosterSetInFlight = true;
+        try
+        {
+            while (state.PendingRosterSets.Count > 0)
+            {
+                Envelope request = state.PendingRosterSets.Dequeue();
+                RosterSetPayload payload;
+                try
+                {
+                    payload = request.ReadPayload<RosterSetPayload>();
+                }
+                catch (ContractFormatException ex)
+                {
+                    SendOnState(state, MessageTypes.Error, new ErrorPayload
+                    {
+                        Code = ErrorCodes.InvalidMessage,
+                        Message = ex.Message,
+                        RelatedId = request.Id
+                    });
+                    continue;
+                }
+
+                FurnitureEditController activeFurniture = boundFurniture != null
+                    ? boundFurniture
+                    : FindFirstObjectByType<FurnitureEditController>();
+                CharacterModelSwitcher switcher = activeFurniture != null ? activeFurniture.ModelSwitcher : null;
+                if (switcher == null)
+                {
+                    var fallbackResults = new List<RosterEntryResult>();
+                    if (payload != null && payload.Entries != null)
+                    {
+                        for (int i = 0; i < payload.Entries.Count; i++)
+                        {
+                            RosterEntry entry = payload.Entries[i];
+                            if (entry == null) continue;
+                            fallbackResults.Add(new RosterEntryResult
+                            {
+                                ModelId = entry.ModelId ?? string.Empty,
+                                Status = RosterResultStatus.Failed,
+                                Reason = RosterFailureReasons.InvalidVrm
+                            });
+                        }
+                    }
+                    RespondOnState(state, request, MessageTypes.RosterSetResult, new RosterSetResultPayload { Entries = fallbackResults });
+                    continue;
+                }
+
+                CharacterModelSwitcher.RosterApplyOutcome outcome = await switcher.ApplyRosterSetAsync(payload);
+                RespondOnState(state, request, MessageTypes.RosterSetResult, outcome.Result);
+
+                if (outcome.RosterChanged)
+                {
+                    CharacterActionController currentActions = switcher.CurrentActions;
+                    RuntimePipeClient liveClient = currentActions != null ? currentActions.GetComponent<RuntimePipeClient>() : null;
+                    if (liveClient != null)
+                        liveClient.SendSnapshot();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+        }
+        finally
+        {
+            state.RosterSetInFlight = false;
+        }
+    }
+
+    private static void SendOnState(PipeConnectionState state, string type, object payload, string correlationId = null)
+    {
+        RuntimeLinkClient client = state != null ? state.Link : null;
+        if (client == null) return;
+        string kind = MessageCatalog.TryGet(type, out MessageCatalog.Entry entry) ? entry.Kind : MessageKind.Event;
+        state.SendChain = state.SendChain.ContinueWith(_ => client.TrySendAsync(kind, type, payload, correlationId), TaskScheduler.Default)
+            .Unwrap()
+            .ContinueWith(task =>
+            {
+                if (task.IsFaulted) Debug.LogException(task.Exception);
+            }, TaskScheduler.Default);
+    }
+
+    private static void RespondOnState(PipeConnectionState state, Envelope request, string type, object payload)
+    {
+        RuntimeLinkClient client = state != null ? state.Link : null;
+        if (client == null || request == null) return;
+        state.SendChain = state.SendChain.ContinueWith(_ => client.TryRespondAsync(request, type, payload), TaskScheduler.Default)
+            .Unwrap()
+            .ContinueWith(task =>
+            {
+                if (task.IsFaulted) Debug.LogException(task.Exception);
+            }, TaskScheduler.Default);
     }
 
     private static RoomState BuildRoomState(bool editingFurniture, long observedAt) => new RoomState

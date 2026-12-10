@@ -19,6 +19,7 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
 {
     public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan AcceptTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan DefaultRosterSetTimeout = TimeSpan.FromSeconds(30);
 
     private readonly string pipeName;
     private readonly Action<string> log;
@@ -169,6 +170,9 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
                     new HelloPayload { Role = MessageSource.System, ContractVersion = ContractVersion.Current });
                 greetedVersion = peer.ContractVersion;
                 greeted = true;
+                // Publish connection before returning so an immediately following state.snapshot sees IsConnected == true.
+                Volatile.Write(ref peerContractVersion, greetedVersion);
+                Volatile.Write(ref connection, link);
                 hello.TrySetResult(true);
                 return;
             }
@@ -205,19 +209,22 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
         }
 
         Task reading = link.RunAsync(OnMessage, stop);
-        Task first = await Task.WhenAny(hello.Task, reading, Task.Delay(HelloTimeout, stop));
-        if (first != hello.Task || !hello.Task.Result)
+        bool notifiedConnected = false;
+        try
         {
-            if (first != hello.Task) log("Unity did not send hello in time.");
-            link.Dispose();
-            await reading;
-            return;
-        }
+            Task first = await Task.WhenAny(hello.Task, reading, Task.Delay(HelloTimeout, stop));
+            if (first != hello.Task || !hello.Task.Result)
+            {
+                if (first != hello.Task) log("Unity did not send hello in time.");
+                link.Dispose();
+                await reading;
+                return;
+            }
 
-        Volatile.Write(ref peerContractVersion, greetedVersion);
-        Volatile.Write(ref connection, link);
-        ConnectionChanged?.Invoke(true);
-        try { await reading; }
+            notifiedConnected = true;
+            ConnectionChanged?.Invoke(true);
+            await reading;
+        }
         finally
         {
             Volatile.Write(ref connection, null);
@@ -226,8 +233,11 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
             foreach (string id in firstResults.Keys)
                 if (firstResults.TryRemove(id, out var waiter)) waiter.TrySetResult(Unavailable(id));
             link.Dispose();
-            ConnectionChanged?.Invoke(false);
-            StateUpdated?.Invoke();
+            if (notifiedConnected)
+            {
+                ConnectionChanged?.Invoke(false);
+                StateUpdated?.Invoke();
+            }
         }
     }
 
@@ -283,6 +293,45 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
     }
 
+    // Sends roster.set and waits for roster.set.result (message-contract 5.2, 5.8, contract version 1.3).
+    public async Task<RosterSyncResponse> SendRosterSetAsync(
+        RosterSetPayload payload,
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
+    {
+        if (payload is null) throw new ArgumentNullException(nameof(payload));
+        MessageConnection? link = Volatile.Read(ref connection);
+        if (link is null)
+            return new RosterSyncResponse(UnityUnavailable: true, Result: null, ProtocolError: null, TimedOut: false);
+
+        try
+        {
+            Envelope reply = await link.RequestAsync(
+                MessageTypes.RosterSet,
+                payload,
+                timeout ?? DefaultRosterSetTimeout,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (reply.Type == MessageTypes.RosterSetResult)
+                return new RosterSyncResponse(false, reply.ReadPayload<RosterSetResultPayload>(), null, false);
+            if (reply.Type == MessageTypes.Error)
+                return new RosterSyncResponse(false, null, reply.ReadPayload<ErrorPayload>(), false);
+            return new RosterSyncResponse(
+                false,
+                null,
+                new ErrorPayload { Code = ErrorCodes.InvalidMessage, Message = $"Unexpected response '{reply.Type}'." },
+                false);
+        }
+        catch (TimeoutException)
+        {
+            return new RosterSyncResponse(false, null, null, TimedOut: true);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            return new RosterSyncResponse(UnityUnavailable: true, Result: null, ProtocolError: null, TimedOut: false);
+        }
+    }
+
     private static CommandResultPayload Unavailable(string? commandId) => new()
     {
         CommandId = commandId,
@@ -304,6 +353,13 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
         lifetime.Dispose();
     }
 }
+
+// Result of a Pipe B roster.set request (message-contract 5.8).
+internal sealed record RosterSyncResponse(
+    bool UnityUnavailable,
+    RosterSetResultPayload? Result,
+    ErrorPayload? ProtocolError,
+    bool TimedOut);
 
 // Another app already owns Pipe B (3.1: the second app shows a message and exits).
 internal sealed class RuntimeLinkUnavailableException : Exception

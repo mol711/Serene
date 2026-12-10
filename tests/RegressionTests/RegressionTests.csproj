@@ -21,6 +21,8 @@
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelId.cs" Link="CharacterModelId.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterStartupModelSelector.cs" Link="CharacterStartupModelSelector.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelSwitchPolicy.cs" Link="CharacterModelSwitchPolicy.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/ExpressionMapResolver.cs" Link="ExpressionMapResolver.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
@@ -56,6 +58,8 @@
     <Compile Include="../../desktop/Serene.App/Services/McpSettings.cs" Link="McpSettings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/McpToolPolicyManager.cs" Link="McpToolPolicyManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/McpServerManager.cs" Link="McpServerManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CharacterRosterSettings.cs" Link="CharacterRosterSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CharacterRosterManager.cs" Link="CharacterRosterManager.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
