@@ -9,13 +9,16 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 // Play-mode check for the generated room models (tools/room-models).
-// Uses the prefabs built by RoomModelPrefabs (chair with a side-approach seat), puts the desk in front of the
-// chair as in the room layout, lets the character sit, and renders check images (seq-*.png: the sitting motion).
+// Uses the prefabs built by RoomModelPrefabs. Scenario "front": a chair alone, the character must sit from the
+// front. Scenario "side": a chair with the desk in front (room layout), the character must stand up and sit
+// from a side. Measures slide and body-to-seat gap, and renders <scenario>-seq-*.png of the sitting motion.
 // The room shell is loaded from its GLB through the same runtime loader as the furniture import. Nothing is saved: no layout Save, no scene save.
 //
 // Command line (GUI editor, not -batchmode, because Play mode is needed):
 //   Unity.exe -projectPath unity -executeMethod RoomModelCheck.Run -roomModels <dir with GLBs>
-//             -roomCheckOut <output dir> [-roomCheckQuit] -logFile <log>
+//             -roomCheckOut <output dir> [-roomCheckQuit] [-roomCheckVideo] -logFile <log>
+// -roomCheckVideo also writes every frame of each sit + stand at a fixed 30 frames per game second to
+// <output dir>/video/<scenario>/f0000.png (Time.captureFramerate), to be joined into a video with ffmpeg.
 // Log lines start with ROOM_CHECK. The final line is ROOM_CHECK_OK or ROOM_CHECK_FAIL.
 public static class RoomModelCheck
 {
@@ -24,6 +27,8 @@ public static class RoomModelCheck
     private const string OutKey = "Serene.RoomModelCheck.Out";
     private const string QuitKey = "Serene.RoomModelCheck.Quit";
     private const string ResultKey = "Serene.RoomModelCheck.Result";
+    private const string VideoKey = "Serene.RoomModelCheck.Video";
+    private const int VideoFps = 30;
     private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
     public static void Run()
@@ -38,6 +43,7 @@ public static class RoomModelCheck
         Start(Arg("-roomModels", Path.Combine(root, "artifacts", "room-models")),
               Arg("-roomCheckOut", Path.Combine(root, "artifacts", "room-check")),
               Array.IndexOf(args, "-roomCheckQuit") >= 0);
+        SessionState.SetBool(VideoKey, Array.IndexOf(args, "-roomCheckVideo") >= 0);
     }
 
     [MenuItem("Serene/Check Room Models (Play)")]
@@ -45,6 +51,7 @@ public static class RoomModelCheck
     {
         string root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
         Start(Path.Combine(root, "artifacts", "room-models"), Path.Combine(root, "artifacts", "room-check"), false);
+        SessionState.SetBool(VideoKey, false);
     }
 
     private static void Start(string models, string output, bool quit)
@@ -88,6 +95,8 @@ public static class RoomModelCheck
         Directory.CreateDirectory(output);
         string stage = "startup";
         var failures = new List<string>();
+        // Video: every player frame is 1/30 s of game time, however long the frame takes to render and save.
+        if (SessionState.GetBool(VideoKey, false)) Time.captureFramerate = VideoFps;
         try
         {
             await Task.Delay(2000);
@@ -130,69 +139,67 @@ public static class RoomModelCheck
             }
             Debug.Log($"ROOM_CHECK hid {hidden} scene furniture items for the check (Play session only)");
 
-            stage = "place chair and desk";
-            // Room layout: desk centre 65 cm in front of the chair centre, desk front facing the chair.
-            chair.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
+            stage = "front: chair alone";
+            // Scenario 1: nothing in front of the chair, so the character must use the front approach.
+            // Put the chairs on the floor the character stands on (the spawn point is a little below it).
+            float floorY = actions.transform.position.y;
+            Vector3 OnFloor(Vector3 p) => new Vector3(p.x, floorY, p.z);
+            chair.transform.SetPositionAndRotation(OnFloor(spawn.position), spawn.rotation);
             chair.gameObject.SetActive(true);
-            desk.transform.SetPositionAndRotation(chair.transform.TransformPoint(new Vector3(0f, 0f, -0.65f)),
-                chair.transform.rotation * Quaternion.Euler(0f, 180f, 0f));
-            desk.gameObject.SetActive(true);
             active.Add(chair);
-            active.Add(desk);
-            var seat = chair.GetComponent<FurnitureSeat>();
-            Require(seat != null, "chair prefab has no FurnitureSeat");
-            Require(seat.TryGetPose(out _, out Vector3 approach, out _), "seat pose is invalid");
-            Vector3 approachLocal = chair.transform.InverseTransformPoint(approach);
-            Debug.Log($"ROOM_CHECK chair at {chair.transform.position}; approach point in chair space (cm): {Cm(approachLocal)}");
             await Task.Delay(300);
-            var path = Method(actions, "TryFindPathFromStart");
-            bool reachable = (bool)path.Invoke(actions, new object[] { approach, active, null });
-            Expect(reachable, "with the desk in front, the side approach point is reachable", failures);
-            Capture(output, "1-before-gameview.png");
+            var frontVideo = Recorder.Start(output, "front", chair, new Vector3(1.4f, 1.0f, -2.0f));
+            await SitAndMeasure("front", chair, null, actions, active, output, 0, failures);
 
-            stage = "sit";
-            Vector3 seatTop = chair.transform.TransformPoint(new Vector3(0f, 0.45f, 0f));
-            Vector3 seqFrom = seatTop + chair.transform.TransformDirection(new Vector3(1.6f, 0.5f, -1.0f));
-            Vector3 seqAt = seatTop + chair.transform.TransformDirection(new Vector3(0.2f, -0.1f, -0.1f));
-            object sitting = Enum.Parse(typeof(CharacterAction), "Sitting");
-            bool started = (bool)Method(actions, "TryStartChairAction").Invoke(actions,
-                new object[] { chair, sitting, active, (Func<bool>)(() => false), null });
-            Require(started, "TryStartChairAction refused (no path to the chair or seat pose invalid)");
-            float waited = 0f, nextFrame = 0f;
-            int frame = 0;
-            while (!(bool)Property(actions, "IsSeatedIdle") && waited < 30f)
+            stage = "side: desk in front";
+            // Scenario 2: a second chair with the desk 65 cm in front of it (room layout). The front approach is
+            // under the desk, so the character must stand up from chair 1 and take a side approach.
+            await StandUpFor("front", chair, actions, false, output, failures);
+            await frontVideo.Stop();
+            var chair2 = FromPrefab("RoomChair", "room-check-chair-2");
+            chair2.gameObject.SetActive(true);
+            desk.gameObject.SetActive(true);
+            active.Add(chair2);
+            active.Add(desk);
+            bool placed = false;
+            var seat2 = chair2.GetComponent<FurnitureSeat>();
+            foreach (var offset in new[] { new Vector3(1.4f, 0f, 0f), new Vector3(-1.4f, 0f, 0f), new Vector3(0f, 0f, -1.6f),
+                                           new Vector3(1.4f, 0f, -1.4f), new Vector3(-1.4f, 0f, -1.4f) })
             {
-                if (waited >= nextFrame && frame < 12)
-                {
-                    RenderView(output, $"seq-{frame:00}.png", seqFrom, seqAt);
-                    frame++;
-                    nextFrame += 0.4f;
-                }
+                chair2.transform.SetPositionAndRotation(OnFloor(spawn.TransformPoint(offset)), spawn.rotation);
+                desk.transform.SetPositionAndRotation(chair2.transform.TransformPoint(new Vector3(0f, 0f, -0.65f)),
+                    chair2.transform.rotation * Quaternion.Euler(0f, 180f, 0f));
+                Physics.SyncTransforms();
                 await Task.Delay(100);
-                waited += 0.1f;
+                for (int i = 1; i < seat2.ApproachCount && !placed; i++)
+                    placed = seat2.TryGetApproach(i, out Vector3 side) &&
+                             (bool)Method(actions, "TryFindPathFromStart").Invoke(actions, new object[] { side, active, null });
+                if (placed)
+                {
+                    Debug.Log($"ROOM_CHECK side scenario: chair 2 at spawn offset {offset} (m)");
+                    break;
+                }
             }
-            Require((bool)Property(actions, "IsSeatedIdle"), "character did not reach seated idle in 30 s");
-            await Task.Delay(800);
-            RenderView(output, $"seq-{frame:00}.png", seqFrom, seqAt);
-            var animator = actions.GetComponentInChildren<Animator>();
-            Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
-            if (hips != null)
-            {
-                Vector3 local = chair.transform.InverseTransformPoint(hips.position);
-                Debug.Log($"ROOM_CHECK seated after {waited:F1} s. hips in chair space (cm): {Cm(local)}; seat top y 45");
-                Expect(Mathf.Abs(local.x) < 0.08f && local.y > 0.45f && local.y < 0.70f && Mathf.Abs(local.z) < 0.15f,
-                    "hips sit on the seat", failures);
-                Vector3 facing = Vector3.ProjectOnPlane(animator.transform.forward, Vector3.up).normalized;
-                float angle = Vector3.Angle(facing, chair.transform.TransformDirection(Vector3.back));
-                Debug.Log($"ROOM_CHECK seated facing differs from chair front by {angle:F0} deg");
-                Expect(angle < 20f, "character faces the chair front (the desk)", failures);
-                Vector3 toDesk = chair.transform.InverseTransformPoint(desk.transform.position);
-                Debug.Log($"ROOM_CHECK desk centre in chair space (cm): {Cm(toDesk)}");
-            }
-            Capture(output, "2-seated-gameview.png");
-            RenderView(output, "3-seated-close.png", seatTop + chair.transform.TransformDirection(new Vector3(1.1f, 0.5f, -1.4f)), seatTop);
-            RenderView(output, "4-seated-at-desk.png", seatTop + chair.transform.TransformDirection(new Vector3(1.3f, 0.6f, 0.9f)),
-                seatTop + chair.transform.TransformDirection(new Vector3(0f, 0.2f, -0.4f)));
+            Require(placed, "found no free place for the chair + desk scenario");
+            var sideVideo = Recorder.Start(output, "side", chair2, new Vector3(2.0f, 1.0f, 0.4f));
+            await SitAndMeasure("side", chair2, desk, actions, active, output, 1, failures);
+
+            stage = "left: desk in front, right side blocked";
+            // Scenario 3: the same chair with the bookshelf against its right side, so only the left side is free.
+            await StandUpFor("side", chair2, actions, true, output, failures);
+            await sideVideo.Stop();
+            // The character stood up on the right side, where the shelf goes: move it behind the chair first.
+            actions.transform.position = chair2.transform.TransformPoint(new Vector3(0f, 0f, 0.9f));
+            shelf.gameObject.SetActive(true);
+            shelf.transform.SetPositionAndRotation(chair2.transform.TransformPoint(new Vector3(0.65f, 0f, 0f)),
+                chair2.transform.rotation * Quaternion.Euler(0f, 90f, 0f));
+            active.Add(shelf);
+            Physics.SyncTransforms();
+            await Task.Delay(300);
+            var leftVideo = Recorder.Start(output, "left", chair2, new Vector3(-2.0f, 1.0f, 0.4f));
+            await SitAndMeasure("left", chair2, desk, actions, active, output, 2, failures);
+            await StandUpFor("left", chair2, actions, true, output, failures);
+            await leftVideo.Stop();
 
             stage = "room render";
             var room = await LoadRoot(Path.Combine(models, "room.glb"));
@@ -228,9 +235,257 @@ public static class RoomModelCheck
         }
         finally
         {
+            Time.captureFramerate = 0;
             await Task.Delay(500);
             if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
         }
+    }
+
+    // How far a foot travels over the floor while it is planted (ankle within 1 cm of its floor height),
+    // summed over samples, for the frames where the body keeps one facing (within 3 degrees of `facing`): the
+    // visible slide. A lifted foot (a step) and turning on the seat move the feet on purpose and are left out.
+    private sealed class FootSkate
+    {
+        private readonly Vector3?[] previous = new Vector3?[2];
+        private readonly float[] travel = new float[2];
+        public float Max => Mathf.Max(travel[0], travel[1]);
+        public int Samples { get; private set; }
+        public string Trace { get; private set; } = "";
+
+        public void Sample(Animator animator, float floorY, float angle, float facing)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                Vector3 foot = animator.GetBoneTransform(i == 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot).position;
+                float ankle = i == 0 ? animator.leftFeetBottomHeight : animator.rightFeetBottomHeight;
+                bool planted = foot.y < floorY + ankle + 0.01f && Mathf.Abs(angle - facing) <= 3f;
+                if (planted && previous[i].HasValue)
+                    travel[i] += Vector3.ProjectOnPlane(foot - previous[i].Value, Vector3.up).magnitude;
+                previous[i] = planted ? foot : (Vector3?)null;
+            }
+            Trace += $" {Max * 100f:F1}";
+            Samples++;
+        }
+    }
+
+    // Writes one frame per player frame while running (only with -roomCheckVideo). With Time.captureFramerate
+    // set, each frame is 1/30 s of game time however long rendering takes, so the frames play back at real speed.
+    private sealed class Recorder
+    {
+        private bool running = true;
+        private Task loop = Task.CompletedTask;
+
+        public static Recorder Start(string output, string label, EditableFurniture chair, Vector3 cameraLocal)
+        {
+            var recorder = new Recorder();
+            if (!SessionState.GetBool(VideoKey, false)) return recorder;
+            string dir = Path.Combine(output, "video", label);
+            Directory.CreateDirectory(dir);
+            foreach (string old in Directory.GetFiles(dir, "f*.png")) File.Delete(old);
+            Vector3 from = chair.transform.TransformPoint(cameraLocal);
+            Vector3 at = chair.transform.TransformPoint(new Vector3(0f, 0.6f, -0.15f));
+            recorder.loop = recorder.Run(dir, from, at);
+            return recorder;
+        }
+
+        public async Task Stop()
+        {
+            running = false;
+            await loop;
+        }
+
+        private async Task Run(string dir, Vector3 from, Vector3 at)
+        {
+            var go = new GameObject("RoomCheckVideoCamera");
+            var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = 45f;
+            cam.nearClipPlane = 0.05f;
+            cam.transform.position = from;
+            cam.transform.LookAt(at);
+            var rt = new RenderTexture(960, 600, 24);
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+            cam.targetTexture = rt;
+            int frame = 0;
+            while (running && frame < VideoFps * 60)
+            {
+                cam.Render();
+                RenderTexture previous = RenderTexture.active;
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                RenderTexture.active = previous;
+                File.WriteAllBytes(Path.Combine(dir, $"f{frame++:0000}.png"), tex.EncodeToPNG());
+                await Task.Yield();   // the next player frame
+            }
+            cam.targetTexture = null;
+            UnityEngine.Object.Destroy(go);
+            UnityEngine.Object.Destroy(rt);
+            UnityEngine.Object.Destroy(tex);
+            Debug.Log($"ROOM_CHECK video: {frame} frames ({frame / (float)VideoFps:F1} s) in {dir}");
+        }
+    }
+
+    // A user sit request is ignored while seated, so stand up first (as the user would).
+    // Also records the standing-up motion (<label>-up-*.png) and checks the facing: from a side seat the body
+    // first turns its back to the seat, so it ends facing away from the chair; from the front it stays facing front.
+    private static async Task StandUpFor(string label, EditableFurniture chair, CharacterActionController actions,
+        bool fromSide, string output, List<string> failures)
+    {
+        Transform body = actions.GetComponentInChildren<Animator>().transform;
+        Vector3 chairFront = chair.transform.TransformDirection(Vector3.back);
+        Vector3 seatTop = chair.transform.TransformPoint(new Vector3(0f, 0.40f, 0f));
+        Vector3 from = seatTop + chair.transform.TransformDirection(new Vector3(1.6f, 0.5f, -1.0f));
+        Vector3 at = seatTop + chair.transform.TransformDirection(new Vector3(0.2f, -0.1f, -0.1f));
+        Vector3 stand = (Vector3)Field(actions, "standPosition");
+        float maxAngle = 0f;
+        int frame = 0;
+        Animator bodyAnimator = actions.GetComponentInChildren<Animator>();
+        var upSkate = new FootSkate();
+        float upFacing = fromSide ? 86f : 0f;   // the facing after the turn on the seat (see the sit-down log)
+        actions.TrySetAction((CharacterAction)Enum.Parse(typeof(CharacterAction), "Idle"));
+        float t = 0f;
+        for (; t < 10f && ((bool)Field(actions, "seated") || (bool)Field(actions, "standingUp")); t += 0.1f)
+        {
+            float a = Vector3.Angle(Vector3.ProjectOnPlane(body.forward, Vector3.up), chairFront);
+            maxAngle = Mathf.Max(maxAngle, a);
+            upSkate.Sample(bodyAnimator, ((Vector3)Field(actions, "standPosition")).y, a, upFacing);
+            if (frame < 10 && Mathf.Abs(t / 0.3f - Mathf.Round(t / 0.3f)) < 0.17f)
+                RenderView(output, $"{label}-up-{frame++:00}.png", from, at);
+            await Task.Delay(100);
+        }
+        await Task.Delay(500);
+        RenderView(output, $"{label}-up-{frame:00}.png", from, at);
+        float endAngle = Vector3.Angle(Vector3.ProjectOnPlane(body.forward, Vector3.up), chairFront);
+        float offStand = Vector3.ProjectOnPlane(actions.transform.position - stand, Vector3.up).magnitude;
+        Debug.Log($"ROOM_CHECK {label} stand-up: took {t:F1} s; body vs chair front largest {maxAngle:F0} deg, " +
+                  $"at the end {endAngle:F0} deg; {offStand * 100f:F1} cm from the stand point");
+        Expect(fromSide ? endAngle > 60f : endAngle < 20f,
+            $"{label} stand-up: {(fromSide ? "turned to the side before standing" : "stood facing the front")} ({endAngle:F0} deg)", failures);
+        Expect(offStand < 0.05f, $"{label} stand-up: back at the stand point", failures);
+        Debug.Log($"ROOM_CHECK {label} stand-up: feet moved {upSkate.Max * 100f:F1} cm over the floor while planted, stepping out and standing up " +
+                  $"({upSkate.Samples} samples, turning on the seat left out)");
+        Expect(upSkate.Max < 0.04f, $"{label} stand-up: feet do not slide ({upSkate.Max * 100f:F1} cm)", failures);
+    }
+
+    // Lets the character sit on `chair`, records the sitting motion (seq images), and measures:
+    // which approach was used, the sideways/forward slide while sitting, the gap between body and seat.
+    private static async Task SitAndMeasure(string label, EditableFurniture chair, EditableFurniture desk,
+        CharacterActionController actions, List<EditableFurniture> active, string output, int expectedApproach,
+        List<string> failures)
+    {
+        const float Seat = 0.40f;   // RoomModelPrefabs.ChairHips.y: seat top in chair space
+        Vector3 seatTop = chair.transform.TransformPoint(new Vector3(0f, Seat, 0f));
+        Vector3 seqFrom = seatTop + chair.transform.TransformDirection(new Vector3(1.6f, 0.5f, -1.0f));
+        Vector3 seqAt = seatTop + chair.transform.TransformDirection(new Vector3(0.2f, -0.1f, -0.1f));
+        object sitting = Enum.Parse(typeof(CharacterAction), "Sitting");
+        bool started = (bool)Method(actions, "TryStartChairAction").Invoke(actions,
+            new object[] { chair, sitting, active, (Func<bool>)(() => false), null });
+        Require(started, label + ": TryStartChairAction refused (no reachable approach or invalid seat)");
+        int index = (int)Property(actions, "LastSeatApproachIndex");
+        float waited = 0f, nextFrame = 0f;
+        int frame = 0;
+        bool sawSeated = false;
+        float firstAngle = float.NaN, maxAngle = 0f;
+        Animator bodyAnimator = actions.GetComponentInChildren<Animator>();
+        Transform body = bodyAnimator.transform;
+        var sitSkate = new FootSkate();
+        // The floor the character stood on when sitting down started (standPosition is set then).
+        float FloorY() => ((Vector3)Field(actions, "standPosition")).y;
+        Vector3 chairFront = chair.transform.TransformDirection(Vector3.back);
+        while (waited < 40f)
+        {
+            bool onThisChair = (string)Property(actions, "SeatFurnitureId") == chair.FurnitureId;
+            if (onThisChair)
+            {
+                // Yaw between the body and the chair front while sitting down: 0 = facing the front.
+                float a = Vector3.Angle(Vector3.ProjectOnPlane(body.forward, Vector3.up), chairFront);
+                if (float.IsNaN(firstAngle)) firstAngle = a;
+                maxAngle = Mathf.Max(maxAngle, a);
+                sitSkate.Sample(bodyAnimator, FloorY(), a, firstAngle);
+            }
+            if (onThisChair && (bool)Property(actions, "IsSettledOnSeat")) { sawSeated = true; break; }
+            if (onThisChair && waited >= nextFrame && frame < 14)
+            {
+                RenderView(output, $"{label}-seq-{frame:00}.png", seqFrom, seqAt);
+                frame++;
+                nextFrame = waited + 0.3f;
+            }
+            await Task.Delay(100);
+            waited += 0.1f;
+        }
+        Require(sawSeated, label + ": character did not reach seated idle on the chair in 40 s");
+        if (index < 0) index = (int)Property(actions, "LastSeatApproachIndex");
+        // Keep sampling through the feet stepping in (about 0.6 s) after seated idle starts.
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(100);
+            sitSkate.Sample(bodyAnimator, FloorY(),
+                Vector3.Angle(Vector3.ProjectOnPlane(body.forward, Vector3.up), chairFront), 0f);
+        }
+        RenderView(output, $"{label}-seq-{frame:00}.png", seqFrom, seqAt);
+        RenderView(output, $"{label}-seated.png", seatTop + chair.transform.TransformDirection(new Vector3(1.1f, 0.5f, -1.4f)), seatTop);
+        if (desk != null)
+            RenderView(output, $"{label}-seated-at-desk.png", seatTop + chair.transform.TransformDirection(new Vector3(1.3f, 0.6f, 0.9f)),
+                seatTop + chair.transform.TransformDirection(new Vector3(0f, 0.2f, -0.4f)));
+
+        Debug.Log($"ROOM_CHECK {label}: seated after {waited:F1} s using approach {index} (0 = front, 1 = right, 2 = left)");
+        Expect(index == expectedApproach, $"{label}: approach {expectedApproach} was used (got {index})", failures);
+        Debug.Log($"ROOM_CHECK {label}: body vs chair front when sitting down started {firstAngle:F0} deg, " +
+                  $"largest {maxAngle:F0} deg (90 = back to the seat from a side, 0 = facing the front)");
+        Debug.Log($"ROOM_CHECK {label}: feet moved {sitSkate.Max * 100f:F1} cm over the floor while planted, sitting down and stepping in " +
+                  $"({sitSkate.Samples} samples, turning on the seat left out); per sample cm:{sitSkate.Trace}");
+        Expect(sitSkate.Max < 0.04f, $"{label}: feet do not slide while sitting down ({sitSkate.Max * 100f:F1} cm)", failures);
+        if (expectedApproach > 0)
+            Expect(firstAngle > 60f, $"{label}: sat down with the back to the seat ({firstAngle:F0} deg)", failures);
+
+        var animator = actions.GetComponentInChildren<Animator>();
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        Vector3 hipsLocal = chair.transform.InverseTransformPoint(hips.position);
+        Vector3 stand = (Vector3)Field(actions, "standPosition");
+        Vector3 standLocal = chair.transform.InverseTransformPoint(stand);
+        Vector3 rootLocal = chair.transform.InverseTransformPoint(actions.transform.position);
+        Vector3 slide = Vector3.ProjectOnPlane(actions.transform.position - stand, Vector3.up);
+        Debug.Log($"ROOM_CHECK {label}: hips in chair space (cm) {Cm(hipsLocal)}; stood at {Cm(standLocal)}; " +
+                  $"root ended at {Cm(rootLocal)}; slide while sitting {slide.magnitude * 100f:F1} cm " +
+                  "(the root end point is where a no-slide approach would be)");
+        Expect(Mathf.Abs(hipsLocal.x) < 0.08f && hipsLocal.y > Seat && hipsLocal.y < Seat + 0.25f && Mathf.Abs(hipsLocal.z) < 0.15f,
+            $"{label}: hips sit on the seat", failures);
+        float angle = Vector3.Angle(Vector3.ProjectOnPlane(animator.transform.forward, Vector3.up),
+            chair.transform.TransformDirection(Vector3.back));
+        Expect(angle < 20f, $"{label}: faces the chair front ({angle:F0} deg)", failures);
+
+        // Body-to-seat gap: the lowest body vertex above the seat area. Negative = the body sinks into the seat.
+        float lowest = float.PositiveInfinity, underHips = float.PositiveInfinity, soles = float.PositiveInfinity;
+        string lowestOn = "";
+        var baked = new Mesh();
+        foreach (var skin in actions.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!skin.enabled || !skin.gameObject.activeInHierarchy) continue;
+            skin.BakeMesh(baked, true);
+            Matrix4x4 toWorld = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+            foreach (Vector3 v in baked.vertices)
+            {
+                Vector3 p = chair.transform.InverseTransformPoint(toWorld.MultiplyPoint3x4(v));
+                soles = Mathf.Min(soles, p.y);
+                if (Mathf.Abs(p.x) < 0.17f && p.z > -0.18f && p.z < 0.15f && p.y > Seat - 0.15f && p.y < Seat + 0.30f && p.y < lowest)
+                {
+                    lowest = p.y;
+                    lowestOn = skin.name;
+                }
+                // Directly under the hips bone (the buttocks), 8 cm around it.
+                Vector3 h = hipsLocal;
+                if (Mathf.Abs(p.x - h.x) < 0.08f && Mathf.Abs(p.z - h.z) < 0.08f && p.y > 0.25f && p.y < h.y)
+                    underHips = Mathf.Min(underHips, p.y);
+            }
+        }
+        UnityEngine.Object.Destroy(baked);
+        Debug.Log($"ROOM_CHECK {label}: lowest point of the whole body (shoe soles) at {soles * 100f:F1} cm (0 = floor)");
+        Expect(Mathf.Abs(soles) < 0.025f, $"{label}: feet on the floor (soles {soles * 100f:F1} cm)", failures);
+        float gap = lowest - Seat;
+        Debug.Log($"ROOM_CHECK {label}: lowest body point over the seat at {lowest * 100f:F1} cm on '{lowestOn}', " +
+                  $"seat top {Seat * 100f:F1} cm -> gap {gap * 100f:F1} cm (negative = sinks into the seat)");
+        Debug.Log($"ROOM_CHECK {label}: lowest point within 8 cm under the hips bone at {underHips * 100f:F1} cm -> " +
+                  $"gap {(underHips - Seat) * 100f:F1} cm; hips bone to that point {(hipsLocal.y - underHips) * 100f:F1} cm; " +
+                  $"character root height {rootLocal.y * 100f:F1} cm (0 = feet on the floor)");
     }
 
     // Room cm (x right along the window wall, z toward the door) -> Unity offset from the room origin (floor centre).

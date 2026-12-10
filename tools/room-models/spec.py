@@ -19,7 +19,7 @@ ROOM = {"W": 500, "D": 300, "H": 270, "wainscot_h": 90, "skirting_h": 12, "corni
 
 CHAIR = {
     "W": 45, "D": 45, "H": 85,
-    "seat_h": 45, "seat_t": 3.5,
+    "seat_h": 40, "seat_t": 3.5,   # 40: Mogana's feet reach the floor (Unity check 2026-12-10)
     "leg_splay": 2.5,          # how far each foot sits outside the seat corner
     "spindles": 4,             # thin back spindles between the two turned posts
     "rail_h": 7, "rail_t": 3, "rail_sag": 2.5,
