@@ -12,6 +12,12 @@ namespace Serene.Editor.MotionImport
         Walking,
         Gesture,
         None,
+        // The sitting flow (CharacterActionController). Played by code, so these states have no transitions.
+        SitDown,
+        StandUp,
+        TurnRight90,        // also creates TurnLeft90 as its mirror
+        Turn180,
+        SeatTurnRight90,    // also creates SeatTurnLeft90 as its mirror
     }
 
     /// <summary>
@@ -35,6 +41,50 @@ namespace Serene.Editor.MotionImport
             if (controller == null)
                 throw new InvalidOperationException($"AnimatorController not found at '{ControllerAssetPath}'.");
             return controller;
+        }
+
+        // State name for a sitting-flow target, and the mirrored state it also fills (null when none).
+        public static bool TryGetSittingStates(MotionAssignTarget target, out string stateName, out string mirroredName)
+        {
+            mirroredName = null;
+            switch (target)
+            {
+                case MotionAssignTarget.SitDown: stateName = "SitDown"; return true;
+                case MotionAssignTarget.StandUp: stateName = "StandUp"; return true;
+                case MotionAssignTarget.TurnRight90: stateName = "TurnRight90"; mirroredName = "TurnLeft90"; return true;
+                case MotionAssignTarget.Turn180: stateName = "Turn180"; return true;
+                case MotionAssignTarget.SeatTurnRight90: stateName = "SeatTurnRight90"; mirroredName = "SeatTurnLeft90"; return true;
+                default: stateName = null; return false;
+            }
+        }
+
+        private static string AssignSittingState(AnimatorController controller, AnimatorStateMachine machine,
+            AnimationClip clip, string stateName, string mirroredName)
+        {
+            string summary = "";
+            foreach ((string name, bool mirror) in new[] { (stateName, false), (mirroredName, true) })
+            {
+                if (name == null) continue;
+                AnimatorState state = FindState(machine, name);
+                bool created = state == null;
+                if (created)
+                {
+                    int count = machine.states.Length;
+                    state = machine.AddState(name, new Vector3(250f, 360f + count * 50f, 0f));
+                }
+                Motion previous = state.motion;
+                state.motion = clip;
+                state.mirror = mirror;
+                foreach (AnimatorStateTransition t in state.transitions) state.RemoveTransition(t);
+                EditorUtility.SetDirty(state);
+                string line = $"{(created ? "Added" : "Updated")} state '{name}'{(mirror ? " (mirrored)" : "")} with clip " +
+                              $"'{AssetDatabase.GetAssetPath(clip)}' (previous: {(previous != null ? AssetDatabase.GetAssetPath(previous) + " " + previous.name : "none")}).";
+                Debug.Log($"[MotionImport] {line}");
+                summary += line + " ";
+            }
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            return summary.Trim();
         }
 
         public static bool HasGestureState(string clipName)
@@ -63,7 +113,11 @@ namespace Serene.Editor.MotionImport
                     throw new InvalidOperationException("ShinoAnimator.controller has no layers.");
 
                 AnimatorStateMachine baseMachine = controller.layers[0].stateMachine;
-                if (target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking)
+                if (TryGetSittingStates(target, out string sittingState, out string mirroredState))
+                {
+                    resultSummary = AssignSittingState(controller, baseMachine, clip, sittingState, mirroredState);
+                }
+                else if (target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking)
                 {
                     string stateName = target == MotionAssignTarget.Idle ? "Idle" : "Walking";
                     AnimatorState targetState = FindState(baseMachine, stateName);
