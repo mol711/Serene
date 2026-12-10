@@ -187,6 +187,8 @@
     <StreamGeometry x:Key="SettingsIconMcpServersGeometry">M4,5 L20,5 L20,10 L4,10 Z M4,14 L20,14 L20,19 L4,19 Z M7.5,7.5 L7.6,7.5 M7.5,16.5 L7.6,16.5</StreamGeometry>
     <!-- 開発者向け (コード) -->
     <StreamGeometry x:Key="SettingsIconDeveloperGeometry">M8,7 L3,12 L8,17 M16,7 L21,12 L16,17 M13.5,5 L10.5,19</StreamGeometry>
+    <!-- 起動と終了 (電源) -->
+    <StreamGeometry x:Key="SettingsIconResidentGeometry">M12,3 L12,11 M7.05,6.05 C5.17,7.38 4,9.55 4,12 C4,16.42 7.58,20 12,20 C16.42,20 20,16.42 20,12 C20,9.55 18.83,7.38 16.95,6.05</StreamGeometry>
 
     <!-- ===================================================================
          6. コントロールスタイル (Control Styles)

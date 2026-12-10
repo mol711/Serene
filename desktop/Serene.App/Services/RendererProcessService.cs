@@ -1,4 +1,5 @@
 #nullable enable
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
@@ -14,12 +15,13 @@ internal sealed class RendererProcessService
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
 
-    public async Task<RendererExit> RunAsync(string executablePath, Action onStarted)
+    public async Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
         var started = Process.Start(new ProcessStartInfo
         {
             FileName = executablePath,
+            Arguments = arguments ?? string.Empty,
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath))!,
             UseShellExecute = false
         }) ?? throw new InvalidOperationException("描画プロセスを開始できませんでした。");
@@ -40,10 +42,77 @@ internal sealed class RendererProcessService
         }
     }
 
+    // Asks the renderer to close and waits; when it does not exit in time, kills it with its child processes.
+    // While Unity is still starting it may have no main window yet, so the close request is sent again until it lands.
+    // Returns true when it closed by itself (or was not running).
+    public async Task<bool> StopAndWaitAsync(TimeSpan gracefulTimeout, TimeSpan killTimeout)
+    {
+        Process? current = process;
+        if (current is null) return true;
+
+        var clock = Stopwatch.StartNew();
+        bool closeSent = false;
+        while (true)
+        {
+            try
+            {
+                if (current.HasExited) return true;
+                if (!closeSent)
+                {
+                    closeSent = TrySendClose(current);
+                    if (closeSent) StopRequested = true;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                return true;
+            }
+
+            TimeSpan remaining = gracefulTimeout - clock.Elapsed;
+            if (remaining <= TimeSpan.Zero) break;
+            TimeSpan slice = closeSent || remaining < CloseRetryInterval ? remaining : CloseRetryInterval;
+            if (await WaitForExitAsync(current, slice)) return true;
+        }
+
+        // Serene asked for this exit too, so the crash restart must not run.
+        StopRequested = true;
+        try { current.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or Win32Exception or NotSupportedException) { }
+        await WaitForExitAsync(current, killTimeout);
+        return false;
+    }
+
+    private static readonly TimeSpan CloseRetryInterval = TimeSpan.FromMilliseconds(500);
+
+    // Process caches MainWindowHandle on first read; refresh so a window created after start is found.
+    private static bool TrySendClose(Process target)
+    {
+        target.Refresh();
+        return target.CloseMainWindow();
+    }
+
+    private static async Task<bool> WaitForExitAsync(Process target, TimeSpan timeout)
+    {
+        using var cancellation = new CancellationTokenSource(timeout);
+        try
+        {
+            await target.WaitForExitAsync(cancellation.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            return true; // Already exited and released by RunAsync.
+        }
+    }
+
     public bool RequestStop()
     {
         if (process is null || StopRequested || process.HasExited) return false;
-        StopRequested = process.CloseMainWindow();
+        StopRequested = TrySendClose(process);
         return StopRequested;
     }
 }

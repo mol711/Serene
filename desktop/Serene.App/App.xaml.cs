@@ -23,6 +23,7 @@ public partial class App : Application
         DesktopOptions options = DesktopOptions.FromEnvironment();
         crashLog = new SessionLog(options.SettingsDirectory, SessionLog.CrashFileName);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        SessionEnding += (_, _) => (MainWindow as MainWindow)?.PrepareForSessionEnd();
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
@@ -36,9 +37,17 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+        StartupOptions startup = StartupOptions.Parse(e.Args);
         try
         {
-            var window = new MainWindow();
+            var window = new MainWindow { StartHidden = startup.StartHidden };
+            if (startup.StartHidden)
+            {
+                // Loaded must still run (pipes, agent, tray), so show it minimized and off the taskbar; it hides itself after loading.
+                window.ShowActivated = false;
+                window.ShowInTaskbar = false;
+                window.WindowState = WindowState.Minimized;
+            }
             MainWindow = window;
             window.Show();
         }

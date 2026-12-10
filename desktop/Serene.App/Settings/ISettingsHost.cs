@@ -34,6 +34,14 @@ internal sealed record AiConnectionSaveResult(
     string Message,
     bool TimeoutRestartRequired = false);
 
+internal sealed record ResidentViewState(
+    bool StartWithWindows,
+    bool StartWithWindowsAvailable,
+    bool CloseToTray,
+    bool LaunchRendererOnStart);
+
+internal sealed record ResidentSaveResult(bool Succeeded, string Message);
+
 internal interface ISettingsHost
 {
     SettingsStrings SettingsStrings { get; }
@@ -77,4 +85,8 @@ internal interface ISettingsHost
     Task<ModelOperationResult> SelectModelAsync(string modelId, CancellationToken cancellationToken = default);
     ModelOperationResult SetModelPersona(string modelId, string personaId);
     void OpenPersonasFolder(Window owner);
+
+    ResidentViewState GetResidentState();
+    ResidentSaveResult SetStartWithWindows(bool enabled);
+    ResidentSaveResult SaveResidentSettings(ResidentSettings residentSettings);
 }

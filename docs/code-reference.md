@@ -18,7 +18,7 @@ Serene.Desktop.App。二重起動の確認、MainWindow の作成、アプリ全
 
 | 関数 | 役割 |
 |---|---|
-| `OnStartup` | `crash.log` と例外ハンドラーを用意し、SingleInstanceGuard で二重起動を確かめる。2つ目なら先に起動した本体を前面に出して終了する。MainWindow の作成に失敗したらダイアログを出して終了する。 |
+| `OnStartup` | `crash.log` と例外ハンドラーを用意し、SingleInstanceGuard で二重起動を確かめる。2つ目なら先に起動した本体を前面に出して終了する。`--startup` なら MainWindow を最小化・タスクバー非表示で開き、読み込み後にトレイへしまう。MainWindow の作成に失敗したらダイアログを出して終了する。Windows のサインアウト・シャットダウン時は MainWindow.PrepareForSessionEnd を呼ぶ。 |
 | `OnExit` | 二重起動の確認用のロックを解放する。 |
 | `OnDispatcherUnhandledException` | UI スレッドの例外を記録し、状態の「直近のエラー」に出して動作を続ける。1分以内に3回目が起きたら MainWindow.ShutdownAfterFatalError で終了する。 |
 | `OnDomainUnhandledException` | 他のスレッドの例外（プロセス終了直前）を記録する。 |
@@ -57,7 +57,24 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 | `StopRenderer_Click` | 自動再開予定を解除して終了要求を送る。 |
 | `RequestRendererStop` | サービスへの終了要求を行い、結果を画面へ表示する。 |
 | `TryResumeRenderer` | ロック解除後などに保留中の描画アプリを再起動する。 |
-| `OnClosing` | 描画プロセスが残っている場合は画面を閉じず、終了を促す。例外が続いて終了するときは閉じる。 |
+
+## desktop/Serene.App/MainWindow.Resident.cs
+
+[ソース](../desktop/Serene.App/MainWindow.Resident.cs)
+
+常駐アプリとしての動き。タスクトレイのアイコン、閉じるボタンでトレイへしまう動き、3D を先に止めてから終了する流れ、Windows 起動時の自動起動、Serene の起動時に 3D も起動する設定。
+
+| 関数 | 役割 |
+|---|---|
+| `InitializeResident` | `resident` 設定を読み、自動起動の登録先が今の exe と違えば直す（フォルダーを移した ZIP 配布のため）。 |
+| `StartResident` | OnLoaded の最後でトレイのアイコンを作る。`--startup` ならここで画面を隠す。設定がオンなら 3D を起動する。アイコンを作れなかったときは、画面に戻れなくならないよう、トレイへしまう動きを使わない。 |
+| `OnClosing` | 閉じるボタン：トレイへしまう設定ならしまう（初回だけ通知）。終了するとき：3D が動いていれば ExitAfterRendererStopsAsync へ回す。 |
+| `RequestExit` | トレイの「Serene を終了」。 |
+| `ExitAfterRendererStopsAsync` | 3D に終了を頼み、5 秒で閉じなければ強制終了してから本体を閉じる。 |
+| `PrepareForSessionEnd` | サインアウト・シャットダウン時。待たずに 3D へ終了を頼み、画面を閉じられるようにする。 |
+| `StartRendererFromTray` | トレイの「3Dを起動」。exe を選ぶ必要があるときは会話画面を出してからファイル選択を開く。 |
+| `TryAutoStartRenderer` | 起動時に 3D を起動する。exe が見つからなければ「直近のエラー」に出す（ファイル選択は開かない）。 |
+| `GetResidentState` / `SetStartWithWindows` / `SaveResidentSettings` | 設定画面「起動と終了」の読み込みと保存。 |
 
 ## desktop/Serene.App/MainWindow.Wallpaper.cs
 
@@ -130,6 +147,7 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 |---|---|
 | `RunAsync` | プロセスを開始し、開始通知後に終了を待って RendererExit を返す。finallyでハンドルと状態を解放する。 |
 | `RequestStop` | 実行中プロセスへCloseMainWindowを送り、終了要求が送れたかを返す。 |
+| `StopAndWaitAsync` | 終了を頼んで待つ。起動途中でウィンドウがまだないときは、0.5 秒ごとに頼み直す（Process はメインウィンドウを記憶するので Refresh してから送る）。期限までに閉じなければ子プロセスごと強制終了し、Serene が求めた終了として扱う（自動再起動しない）。 |
 
 ## desktop/Serene.App/Services/SessionLog.cs
 
@@ -174,6 +192,36 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 | `SignalExistingInstance` | 先に起動した本体へ前面化を頼む。前面化の権利も渡す。 |
 | `Dispose` | 待ち受けとロックを解放する。 |
 
+## desktop/Serene.App/Services/ResidentSettings.cs・StartupOptions.cs
+
+[ソース](../desktop/Serene.App/Services/ResidentSettings.cs)・[ソース](../desktop/Serene.App/Services/StartupOptions.cs)
+
+`ResidentSettings` は `settings.json` の `resident`（`closeToTray` 既定 true、`launchRendererOnStart` 既定 false）。`StartupOptions.Parse` は起動引数 `--startup`（トレイにしまった状態で起動）を読む。
+
+## desktop/Serene.App/Services/AutostartRegistration.cs・RegistryRunKeyStore.cs
+
+[ソース](../desktop/Serene.App/Services/AutostartRegistration.cs)・[ソース](../desktop/Serene.App/Services/RegistryRunKeyStore.cs)
+
+Windows にサインインしたときの自動起動。`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `Serene` に `"<exe のパス>" --startup` を書く（管理者権限は不要）。登録の有無はこのレジストリだけで判断し、`settings.json` には持たない。
+
+| 関数 | 役割 |
+|---|---|
+| `Enable` / `Disable` / `IsEnabled` | 登録・削除・確認。 |
+| `RepairIfMoved` | 登録済みで、パスが今の exe と違えば書き直す。未登録なら何もしない。 |
+| `BuildCommand` / `ParseExecutablePath` | コマンド文字列の組み立てと、そこからの exe パスの取り出し。 |
+
+## desktop/Serene.App/Services/TrayIconService.cs
+
+[ソース](../desktop/Serene.App/Services/TrayIconService.cs)
+
+タスクトレイのアイコン（WinForms の NotifyIcon。そのために Serene.App.csproj で `UseWindowsForms` を有効にし、WinForms の暗黙の using は外している）。左クリックで会話画面、右クリックで「会話を開く / 設定を開く / 3Dを起動 / 3Dを終了 / Serene を終了」。メニューを開くたびに 3D のボタンの有効・無効を更新する。
+
+## desktop/Serene.App/Settings/ResidentSectionView.xaml(.cs)
+
+[ソース](../desktop/Serene.App/Settings/ResidentSectionView.xaml.cs)
+
+設定画面「起動と終了」。3つのチェック（Windows にサインインしたら起動、閉じるボタンでトレイへしまう、起動時に 3D も起動）を、変えたときにすぐ保存する。`Click` ではなく `Checked` / `Unchecked` で保存するので、キーボードや UI Automation でも保存される。
+
 ## desktop/Serene.App/SettingsStore.cs
 
 [ソース](../desktop/Serene.App/SettingsStore.cs)
@@ -185,6 +233,7 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 | `SettingsStore` | 設定ディレクトリからsettings.jsonのパスを作る。 |
 | `LoadImagePath` | 保存済みの画像パスを返す。欠損・不正JSON・読み込み不能ならnull。 |
 | `SaveImagePath` | 画像パスをJSONへ変換してバックアップ付きで置換保存する。 |
+| `LoadResidentSettings` / `SaveResidentSettings` | `resident`（トレイと起動の設定）を読み書きする。値が真偽値でなければその項目だけ既定値にする。他のキーは保つ。 |
 | `Settings` | JSONのImagePathを表す内部record。 |
 
 ## unity/Assets/Editor/SereneBuild.cs

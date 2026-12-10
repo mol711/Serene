@@ -8,7 +8,13 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>Serene.App</AssemblyName>
     <RootNamespace>Serene.Desktop</RootNamespace>
+    <!-- WinForms only for the notification-area icon (NotifyIcon); keep WPF types unambiguous. -->
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
   <ItemGroup>
     <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />

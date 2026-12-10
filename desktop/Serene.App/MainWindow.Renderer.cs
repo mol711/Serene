@@ -48,7 +48,7 @@ public partial class MainWindow
                 : settingsStrings.FormatRendererExited(exit.ExitCode);
             if (exit.ExitCode != 0)
                 RecordStatusError(settingsStrings.FormatErrorRendererExited(exit.ExitCode));
-            if (RendererRestartRules.ShouldRestart(exit, lifetime.IsCancellationRequested))
+            if (RendererRestartRules.ShouldRestart(exit, lifetime.IsCancellationRequested || exitRequested))
                 restartScheduled = ScheduleRendererRestart(executablePath);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
@@ -160,11 +160,4 @@ public partial class MainWindow
 
     private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !wallpaperRequested && !wallpaperApplied;
 
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-        if (fatalShutdownRequested || !renderer.IsRunning) return;
-        e.Cancel = true;
-        MessageBox.Show(this, settingsStrings.DevCloseBeforeExitMessage, options.DisplayName);
-    }
 }
