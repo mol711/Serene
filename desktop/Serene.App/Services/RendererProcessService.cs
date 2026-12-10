@@ -15,7 +15,7 @@ internal sealed class RendererProcessService
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
 
-    public async Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
+    public Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
         var started = Process.Start(new ProcessStartInfo
@@ -25,21 +25,65 @@ internal sealed class RendererProcessService
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath))!,
             UseShellExecute = false
         }) ?? throw new InvalidOperationException("描画プロセスを開始できませんでした。");
-        process = started;
+        return SuperviseAsync(started, executablePath, onStarted);
+    }
+
+    // Takes over a renderer that is already running (left behind when Serene itself crashed), so that
+    // stop, exit and lock handling reach it and a second copy is not started.
+    public Task<RendererExit> AttachAsync(Process existing, string executablePath, Action onStarted)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
+        return SuperviseAsync(existing, executablePath, onStarted);
+    }
+
+    // Finds a running process started from executablePath (same full path), or null.
+    public static Process? FindRunning(string executablePath)
+    {
+        string fullPath = Path.GetFullPath(executablePath);
+        Process? found = null;
+        foreach (Process candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(fullPath)))
+        {
+            bool match = false;
+            try
+            {
+                match = found is null && !candidate.HasExited &&
+                    string.Equals(candidate.MainModule?.FileName, fullPath, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Another user's process or one that just exited.
+            }
+            if (match) found = candidate;
+            else candidate.Dispose();
+        }
+        return found;
+    }
+
+    private async Task<RendererExit> SuperviseAsync(Process target, string executablePath, Action onStarted)
+    {
+        process = target;
         ExecutablePath = executablePath;
         try
         {
             onStarted();
-            await started.WaitForExitAsync();
-            return new RendererExit(started.ExitCode, StopRequested);
+            await target.WaitForExitAsync();
+            return new RendererExit(ReadExitCode(target), StopRequested);
         }
         finally
         {
-            started.Dispose();
+            target.Dispose();
             process = null;
             ExecutablePath = null;
             StopRequested = false;
         }
+    }
+
+    // A process Serene did not start may not report its exit code; treat that as a normal exit (no crash restart).
+    private static int ReadExitCode(Process target)
+    {
+        try { return target.ExitCode; }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { return 0; }
     }
 
     // Asks the renderer to close and waits; when it does not exit in time, kills it with its child processes.

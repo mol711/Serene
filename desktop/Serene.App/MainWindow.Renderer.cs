@@ -31,17 +31,21 @@ public partial class MainWindow
         if (dialog.ShowDialog(owner) == true) _ = RunRendererAsync(dialog.FileName, owner);
     }
 
-    private async Task RunRendererAsync(string executablePath, Window? dialogOwner = null)
+    // adopt: a renderer that is already running (see TryAdoptRunningRenderer); it skips the start checks.
+    private async Task RunRendererAsync(string executablePath, Window? dialogOwner = null, Process? adopt = null)
     {
-        if (!CanStartRenderer) return;
+        if (adopt is null && !CanStartRenderer) return;
         bool restartScheduled = false;
         try
         {
-            RendererExit exit = await renderer.RunAsync(executablePath, () =>
+            Action onStarted = () =>
             {
                 rendererStatusText = settingsStrings.DevRendererRunning;
                 NotifyDeveloperStateChanged();
-            });
+            };
+            RendererExit exit = adopt is null
+                ? await renderer.RunAsync(executablePath, onStarted)
+                : await renderer.AttachAsync(adopt, executablePath, onStarted);
             sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
             rendererStatusText = exit.ExitCode == 0
                 ? settingsStrings.DevRendererStopped
@@ -158,6 +162,29 @@ public partial class MainWindow
         _ = RunRendererAsync(path);
     }
 
-    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !wallpaperRequested && !wallpaperApplied;
+    // A connected 3D that Serene does not manage (Unity Editor Play, or one Serene could not take over) also blocks
+    // starting another: both would use the same pipe.
+    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !runtimeLink.IsConnected &&
+        !wallpaperRequested && !wallpaperApplied;
+
+    // After Serene itself crashed, the 3D it started keeps running and reconnects to the new Serene.
+    // Take it over so the stop button, the exit flow and PC lock handling reach it.
+    private bool TryAdoptRunningRenderer()
+    {
+        if (renderer.IsRunning) return false;
+        string? path = RendererExecutableResolver.TryResolve(options.RendererExecutable);
+        if (path is null) return false;
+        Process? existing;
+        try { existing = RendererProcessService.FindRunning(path); }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+            sessionLog.Append($"Could not look for a running renderer ({ex.GetType().Name}).");
+            return false;
+        }
+        if (existing is null) return false;
+        sessionLog.Append($"Took over the running renderer (pid {existing.Id}).");
+        _ = RunRendererAsync(path, adopt: existing);
+        return true;
+    }
 
 }

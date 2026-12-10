@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Platform/FrameRatePolicy.cs" Link="FrameRatePolicy.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelId.cs" Link="CharacterModelId.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/CharacterStartupModelSelector.cs" Link="CharacterStartupModelSelector.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelSwitchPolicy.cs" Link="CharacterModelSwitchPolicy.cs" />
