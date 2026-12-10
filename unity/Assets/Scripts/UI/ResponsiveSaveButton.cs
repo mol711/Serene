@@ -1,8 +1,30 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 internal static class ResponsiveSaveButton
 {
+    // Gives the scene's default Unity button the same plain white look as the panels (RuntimeUiTheme). Call once.
+    public static void ApplyPanelStyle(GameObject button)
+    {
+        if (button == null) return;
+        if (button.TryGetComponent(out Image image))
+        {
+            image.sprite = null;
+            image.type = Image.Type.Simple;
+            image.color = RuntimeUiTheme.ButtonBackground;
+            RuntimeUiTheme.AddBorder(image);
+        }
+
+        TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
+        if (label != null)
+        {
+            label.color = RuntimeUiTheme.Text;
+            label.alignment = TextAlignmentOptions.Center;
+            label.fontStyle = FontStyles.Normal;
+        }
+    }
+
     public static void Apply(GameObject button)
     {
         if (button == null) return;
@@ -48,7 +70,7 @@ internal static class ResponsiveSaveButton
         if (label != null)
         {
             label.enableAutoSizing = true;
-            label.fontSizeMax = Mathf.Max(1f, rect.sizeDelta.y * 0.5f);
+            label.fontSizeMax = Mathf.Max(1f, rect.sizeDelta.y * 0.4f);
             label.fontSizeMin = Mathf.Min(10f, label.fontSizeMax);
         }
     }

@@ -18,7 +18,7 @@ internal static class RuntimeUi
         TMP_Text label = Box(parent, "Label", x, y, width, height).gameObject.AddComponent<TextMeshProUGUI>();
         label.text = text;
         label.fontSize = size;
-        label.color = Color.white;
+        label.color = RuntimeUiTheme.Text;
         label.raycastTarget = false;
         label.alignment = TextAlignmentOptions.MidlineLeft;
         return label;

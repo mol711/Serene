@@ -157,6 +157,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
             furnitureSpawnPoint != null ? MoveFurnitureToSpawnPoint : null, cameraPresets,
             () => furnitureDrag.Cancel(), roomTemplate, TrySwitchRoom, RestoreInitialFurniture, ExportLockImage);
         furnitureDrag.Committed += RecordDragEdit;
+        ResponsiveSaveButton.ApplyPanelStyle(saveButton);
         ResponsiveSaveButton.Apply(saveButton);
         saveButtonLabel = saveButton != null ? saveButton.GetComponentInChildren<TMP_Text>(true) : null;
         if (saveButtonLabel != null) defaultSaveButtonText = saveButtonLabel.text;
