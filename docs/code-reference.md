@@ -57,6 +57,8 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 | `StopRenderer_Click` | 自動再開予定を解除して終了要求を送る。 |
 | `RequestRendererStop` | サービスへの終了要求を行い、結果を画面へ表示する。 |
 | `TryResumeRenderer` | ロック解除後などに保留中の描画アプリを再起動する。 |
+| `CanStartRenderer` | 3D を起動してよいか。ロック中、Serene が管理する 3D が動いている、3D が通信でつながっている（Unity Editor の Play や、引き継げなかった 3D）、壁紙の操作中は起動しない（同じ通信路を使うため）。 |
+| `TryAdoptRunningRenderer` | Serene が落ちたあとも動いている 3D（解決した exe と同じフルパスのプロセス）を、起動時に引き継ぐ。引き継いだ 3D にも「3Dを終了」・終了の流れ・PC ロック時の停止が届く。 |
 
 ## desktop/Serene.App/MainWindow.Resident.cs
 
@@ -147,6 +149,8 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 |---|---|
 | `RunAsync` | プロセスを開始し、開始通知後に終了を待って RendererExit を返す。finallyでハンドルと状態を解放する。 |
 | `RequestStop` | 実行中プロセスへCloseMainWindowを送り、終了要求が送れたかを返す。 |
+| `AttachAsync` | すでに動いている 3D を、起動したときと同じように見張る。終了コードを読めなければ 0（自動再起動しない）として扱う。 |
+| `FindRunning` | 指定した exe と同じフルパスで動いているプロセスを探す。 |
 | `StopAndWaitAsync` | 終了を頼んで待つ。起動途中でウィンドウがまだないときは、0.5 秒ごとに頼み直す（Process はメインウィンドウを記憶するので Refresh してから送る）。期限までに閉じなければ子プロセスごと強制終了し、Serene が求めた終了として扱う（自動再起動しない）。 |
 
 ## desktop/Serene.App/Services/SessionLog.cs
@@ -665,6 +669,19 @@ GLBキャッシュIDの形式と安全なファイル名を定義する。
 | 関数 | 役割 |
 |---|---|
 | `Register` | 必要なら境界Collider・家具ID・表示コンポーネントを用意して初期家具一覧へ加える。互換アンカーも設定する。 |
+
+## unity/Assets/Scripts/Platform/FrameRatePolicy.cs・RenderPacing.cs
+
+[ソース](../unity/Assets/Scripts/Platform/FrameRatePolicy.cs)・[ソース](../unity/Assets/Scripts/Platform/RenderPacing.cs)
+
+常駐中の描画の上限。プロジェクトは `vSyncCount: 0` なので、上限がないと GPU が許す限り描き続ける。ビルドした 3D アプリでは、ウィンドウが前面のとき 60 fps、それ以外（ほかのアプリが前面、Lively の壁紙として表示）は 30 fps にする。Unity Editor の Play は変えない。
+
+| 関数 | 役割 |
+|---|---|
+| `FrameRatePolicy.TargetFor` | 前面かどうかから目標 fps を返す（UnityEngine に依存しないので .NET のテストで確かめる）。 |
+| `RenderPacing.Install` | 起動時に自動で見えないオブジェクトを作って取り付ける。シーンの変更は不要。 |
+| `RenderPacing.OnApplicationFocus` | 前面・背面の切り替えで `Application.targetFrameRate` を変える。 |
+| `RenderPacing.Update` | 環境変数 `SERENE_RENDER_STATS=1` のときだけ、実際の fps を 5 秒ごとに Player.log へ書く（性能の確認用）。 |
 
 ## unity/Assets/Scripts/Platform/WindowsGlbFileDialog.cs
 
