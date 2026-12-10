@@ -37,12 +37,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
     private readonly Func<int> timeoutMsResolver;
     private readonly int maxHistoryTurns;
     private readonly Action<string> log;
+    private readonly Func<DateTimeOffset> localClock;
 
     public LlmDialogueResponder(
         IModelClient? modelClient = null,
         int? timeoutMs = null,
         int maxHistoryTurns = DefaultMaxHistoryTurns,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Func<DateTimeOffset>? localClock = null)
     {
         injectedModelClient = modelClient;
         timeoutMsResolver = timeoutMs.HasValue && timeoutMs.Value > 0
@@ -50,6 +52,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             : ResolveTimeoutMsFromEnvironment;
         this.maxHistoryTurns = maxHistoryTurns > 0 ? maxHistoryTurns : DefaultMaxHistoryTurns;
         this.log = log ?? (_ => { });
+        this.localClock = localClock ?? (() => DateTimeOffset.Now);
     }
 
     public static int ResolveTimeoutMsFromEnvironment()
@@ -79,7 +82,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             hasTools = toolsByName.Count > 0;
         }
 
-        List<ModelMessage> messages = BuildMessages(request, maxHistoryTurns).ToList();
+        DateTimeOffset turnNow = localClock();
+        List<ModelMessage> messages = BuildMessages(request, maxHistoryTurns, turnNow).ToList();
         int timeoutMs = timeoutMsResolver();
 
         for (int toolCallCount = 0; ; )
@@ -175,13 +179,18 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                         request.Persona,
                         request.WorldState,
                         availableTools,
-                        allowToolCall: false)
+                        allowToolCall: false,
+                        now: turnNow,
+                        lastActionFailure: request.LastActionFailure)
                 };
             }
         }
     }
 
-    public static IReadOnlyList<ModelMessage> BuildMessages(DialogueRequest request, int maxHistoryTurns = DefaultMaxHistoryTurns)
+    public static IReadOnlyList<ModelMessage> BuildMessages(
+        DialogueRequest request,
+        int maxHistoryTurns = DefaultMaxHistoryTurns,
+        DateTimeOffset? now = null)
     {
         var messages = new List<ModelMessage>
         {
@@ -193,7 +202,9 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                     request.Persona,
                     request.WorldState,
                     request.AvailableTools,
-                    allowToolCall: true)
+                    allowToolCall: true,
+                    now: now ?? DateTimeOffset.Now,
+                    lastActionFailure: request.LastActionFailure)
             }
         };
 
@@ -223,15 +234,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         return messages;
     }
 
-    public static string BuildSystemPrompt(string personaId, PersonaDocument? persona, StatePayload? worldState) =>
-        BuildSystemPrompt(personaId, persona, worldState, availableTools: null, allowToolCall: true);
-
     public static string BuildSystemPrompt(
         string personaId,
         PersonaDocument? persona,
         StatePayload? worldState,
-        IReadOnlyList<ToolDescriptor>? availableTools,
-        bool allowToolCall = true)
+        IReadOnlyList<ToolDescriptor>? availableTools = null,
+        bool allowToolCall = true,
+        DateTimeOffset? now = null,
+        ActionResultPayload? lastActionFailure = null)
     {
         var sb = new StringBuilder();
         string name = !string.IsNullOrWhiteSpace(persona?.Name) ? persona.Name! : personaId;
@@ -247,6 +257,12 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 $"{kv.Key}={kv.Value.ToString("0.##", CultureInfo.InvariantCulture)}")));
         }
 
+        if (now.HasValue)
+        {
+            sb.AppendLine();
+            sb.Append("現在の日時: ").AppendLine(FormatLocalDateTime(now.Value));
+        }
+
         if (worldState is not null)
         {
             sb.AppendLine();
@@ -256,7 +272,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 sb.Append("- 行動 (character.action): ").Append(ch.Action ?? "unknown");
                 sb.Append(", 表情: ").Append(ch.Expression ?? "unknown");
                 if (!string.IsNullOrEmpty(ch.SeatFurnitureId))
-                    sb.Append(", 着席中: ").Append(ch.SeatFurnitureId);
+                    sb.Append(", 着席中: ").Append(FormatFurnitureReference(ch.SeatFurnitureId, worldState.Furniture));
                 sb.AppendLine();
                 if (!string.IsNullOrEmpty(ch.Action) &&
                     !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
@@ -266,13 +282,27 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             }
             if (worldState.Furniture is { Count: > 0 })
             {
-                var seats = worldState.Furniture
-                    .Where(f => f.Capabilities?.Contains(FurnitureCapabilities.Seat, StringComparer.Ordinal) == true)
-                    .Select(f => $"{f.FurnitureId}({(f.Occupied ? "使用中" : "空き")})")
-                    .ToList();
-                if (seats.Count > 0)
-                    sb.Append("- 座れる家具: ").AppendLine(string.Join(", ", seats));
+                var furnitureEntries = new List<string>();
+                foreach (FurnitureState item in worldState.Furniture)
+                {
+                    if (item is null || string.IsNullOrWhiteSpace(item.FurnitureId)) continue;
+                    string? formatted = FormatFurnitureEntry(item);
+                    if (formatted is not null)
+                        furnitureEntries.Add(formatted);
+                }
+                if (furnitureEntries.Count > 0)
+                {
+                    sb.AppendLine("- 部屋の家具:");
+                    foreach (string entry in furnitureEntries)
+                        sb.Append("  - ").AppendLine(entry);
+                }
             }
+        }
+
+        if (FormatLastActionFailureLine(lastActionFailure, worldState) is string failureLine)
+        {
+            sb.AppendLine();
+            sb.AppendLine(failureLine);
         }
 
         sb.AppendLine();
@@ -280,7 +310,9 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("- reply: キャラクターらしい簡潔で自然な返事（空にしない）。");
         sb.AppendLine("- emotion: components (joy, sadness, anger, surprise, curiosity, boredom を各 0.0〜1.0)、dominant (最も強い成分名)、mood (valence: -1.0〜1.0, arousal: 0.0〜1.0)。");
         sb.AppendLine("- intent: キャラクターに行わせたい行動。name は \"express\" / \"idle\" / \"sit\" / \"work\" / \"gesture\" / \"none\" のいずれか。");
-        sb.AppendLine("  - 座る依頼や休憩には \"sit\"、作業の依頼には \"work\"、立ち上がる/待機には \"idle\"。furnitureId は指定不要なら省略。");
+        sb.AppendLine("  - 座る依頼や休憩には \"sit\"、作業の依頼には \"work\"、立ち上がる/待機には \"idle\"。furnitureId には必ず「座れる」家具の ID を指定し（表示名から要望に合う空いた家具を選ぶ）、指定不要なら省略。");
+        sb.AppendLine("  - 作業（\"work\"）は座れる家具（椅子）に座って作業する動作であり、机そのものや「作業の様子を表示する場所」（status_display）の家具ではなく、机の近くの椅子らしいもの（表示名から判断）の ID を指定すること。");
+        sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
         sb.AppendLine("  - 手を振る・うなずくときは \"gesture\" を使い、gestureName に \"wave\"（手を振る）または \"nod\"（うなずく）を指定する。");
         sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
@@ -320,6 +352,111 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    public static string FormatLocalDateTime(DateTimeOffset now)
+    {
+        string dayOfWeek = now.DayOfWeek switch
+        {
+            DayOfWeek.Sunday => "日曜日",
+            DayOfWeek.Monday => "月曜日",
+            DayOfWeek.Tuesday => "火曜日",
+            DayOfWeek.Wednesday => "水曜日",
+            DayOfWeek.Thursday => "木曜日",
+            DayOfWeek.Friday => "金曜日",
+            DayOfWeek.Saturday => "土曜日",
+            _ => string.Empty
+        };
+        string timeOfDay = GetJapaneseTimeOfDay(now.Hour);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{now.Year:0000}年{now.Month}月{now.Day}日（{dayOfWeek}）{now.Hour:00}:{now.Minute:00}（{timeOfDay}）");
+    }
+
+    public static string GetJapaneseTimeOfDay(int hour) => hour switch
+    {
+        >= 5 and <= 10 => "朝",
+        >= 11 and <= 15 => "昼",
+        >= 16 and <= 18 => "夕方",
+        >= 19 and <= 22 => "夜",
+        _ => "深夜"
+    };
+
+    public static string? FormatLastActionFailureLine(ActionResultPayload? actionResult, StatePayload? worldState = null)
+    {
+        if (actionResult is null) return null;
+        bool isFailed = string.Equals(actionResult.Status, ResultStatus.Failed, StringComparison.Ordinal);
+        bool isRejected = string.Equals(actionResult.Status, ResultStatus.Rejected, StringComparison.Ordinal);
+        if (!isFailed && !isRejected) return null;
+
+        string label = isFailed ? "失敗" : "拒否";
+        string reason = SanitizeInlineText(actionResult.Reason);
+        if (reason.Length == 0) reason = "unknown";
+
+        var details = new StringBuilder();
+        details.Append("status: ").Append(actionResult.Status).Append(", reason: ").Append(reason);
+        string furnitureId = SanitizeInlineText(actionResult.FurnitureId);
+        if (furnitureId.Length > 0)
+        {
+            string furnitureRef = FormatFurnitureReference(furnitureId, worldState?.Furniture);
+            details.Append(", 家具: ").Append(furnitureRef);
+        }
+        return $"直前の行動は{label}しました（{details}）。同じ失敗を繰り返さないよう別の行動や返答を選んでください。";
+    }
+
+    private static string? FormatFurnitureEntry(FurnitureState item)
+    {
+        bool isSeat = item.Capabilities?.Contains(FurnitureCapabilities.Seat, StringComparer.Ordinal) == true;
+        bool isStatusDisplay = item.Capabilities?.Contains(FurnitureCapabilities.StatusDisplay, StringComparer.Ordinal) == true;
+        if (!isSeat && !isStatusDisplay) return null;
+
+        string id = SanitizeInlineText(item.FurnitureId);
+        if (id.Length == 0) return null;
+
+        string displayName = SanitizeInlineText(item.DisplayName);
+        var parts = new List<string>(3);
+        if (displayName.Length > 0)
+            parts.Add("ID: " + id);
+        if (isSeat)
+            parts.Add(item.Occupied ? "使用中" : "空き");
+
+        string capabilityText = (isSeat, isStatusDisplay) switch
+        {
+            (true, true) => "座れる・作業の様子を表示する場所",
+            (true, false) => "座れる",
+            (false, true) => "作業の様子を表示する場所",
+            _ => string.Empty
+        };
+        if (capabilityText.Length > 0)
+            parts.Add(capabilityText);
+
+        string head = displayName.Length > 0 ? displayName : id;
+        return $"{head}（{string.Join("、", parts)}）";
+    }
+
+    private static string FormatFurnitureReference(string furnitureId, IReadOnlyList<FurnitureState>? furniture)
+    {
+        string id = SanitizeInlineText(furnitureId);
+        if (furniture is { Count: > 0 })
+        {
+            foreach (FurnitureState item in furniture)
+            {
+                if (item is not null && string.Equals(item.FurnitureId, id, StringComparison.Ordinal))
+                {
+                    string displayName = SanitizeInlineText(item.DisplayName);
+                    if (displayName.Length > 0)
+                        return $"{displayName}（{id}）";
+                    break;
+                }
+            }
+        }
+        return id;
+    }
+
+    private static string SanitizeInlineText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        return text.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal).Trim();
     }
 
     // Resolves the tool name the model wrote to a name in the available list. Models sometimes write

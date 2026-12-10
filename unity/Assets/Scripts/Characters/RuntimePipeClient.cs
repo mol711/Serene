@@ -804,9 +804,11 @@ public sealed class RuntimePipeClient : MonoBehaviour
         var capabilities = new List<string>();
         if (item.TryGetComponent<FurnitureSeat>(out _)) capabilities.Add(FurnitureCapabilities.Seat);
         if (item.Function == FurnitureFunction.StatusDisplay) capabilities.Add(FurnitureCapabilities.StatusDisplay);
+        string displayName = string.IsNullOrWhiteSpace(item.name) ? null : item.name.Trim();
         return new FurnitureState
         {
             FurnitureId = item.FurnitureId,
+            DisplayName = displayName,
             Capabilities = capabilities,
             Occupied = occupied,
             ObservedAt = observedAt

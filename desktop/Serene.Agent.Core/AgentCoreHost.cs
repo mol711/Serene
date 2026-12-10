@@ -10,12 +10,18 @@ public sealed class AgentCoreHost
 {
     public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
 
+    private const int MaxTrackedIntentFurniture = 32;
+
     private readonly IDialogueResponder responder;
     private readonly Func<long> clock;
     private readonly Action<string> log;
     private readonly StateMirror state = new();
     private readonly SemaphoreSlim turnGate = new(1, 1);
     private readonly object toolsGate = new();
+    private readonly object actionStateGate = new();
+    private readonly Dictionary<string, string> sentIntentFurniture = new(StringComparer.Ordinal);
+    private readonly Queue<string> sentIntentDecisionOrder = new();
+    private ActionResultPayload? pendingActionFailure;
     private IReadOnlyList<ToolDescriptor> availableTools = Array.Empty<ToolDescriptor>();
     private string? activePersonaId;
     private string? activeConversationId;
@@ -41,6 +47,13 @@ public sealed class AgentCoreHost
         get
         {
             lock (toolsGate) return availableTools;
+        }
+    }
+    public ActionResultPayload? PendingActionFailure
+    {
+        get
+        {
+            lock (actionStateGate) return CopyActionResult(pendingActionFailure);
         }
     }
 
@@ -114,6 +127,7 @@ public sealed class AgentCoreHost
             case MessageTypes.ActionResult:
                 ActionResultPayload result = message.ReadPayload<ActionResultPayload>();
                 log($"action.result decision={result.DecisionId} status={result.Status} reason={result.Reason ?? "-"} furniture={result.FurnitureId ?? "-"}");
+                RecordActionResult(result);
                 ActionResultReceived?.Invoke(result);
                 break;
             case MessageTypes.Error:
@@ -144,10 +158,20 @@ public sealed class AgentCoreHost
         var store = new ConversationStore(memoryRoot, payload.PersonaId, log);
         PersonaDocument? persona = PersonaDocument.TryLoad(memoryRoot, log);
 
+        bool switchingSession = conversationStore is not null;
         activePersonaId = payload.PersonaId;
         activeConversationId = payload.ConversationId;
         activePersona = persona;
         conversationStore = store;
+        if (switchingSession)
+        {
+            lock (actionStateGate)
+            {
+                pendingActionFailure = null;
+                sentIntentFurniture.Clear();
+                sentIntentDecisionOrder.Clear();
+            }
+        }
 
         log($"Session started: persona={activePersonaId} conversation={activeConversationId} history={store.Count}");
         await channel.RespondAsync(message, MessageTypes.SessionStartAck,
@@ -236,6 +260,9 @@ public sealed class AgentCoreHost
             IReadOnlyList<ToolDescriptor> toolsSnapshot;
             lock (toolsGate) toolsSnapshot = availableTools;
 
+            ActionResultPayload? lastActionFailure;
+            lock (actionStateGate) lastActionFailure = pendingActionFailure;
+
             var request = new DialogueRequest(
                 personaId,
                 persona,
@@ -246,7 +273,8 @@ public sealed class AgentCoreHost
                 modelClient,
                 message.CorrelationId,
                 toolsSnapshot,
-                toolClient);
+                toolClient,
+                CopyActionResult(lastActionFailure));
 
             DialogueDecision decision;
             try
@@ -260,6 +288,16 @@ public sealed class AgentCoreHost
                 log($"model.generate failed for {message.Id}: code={code} providerCode={ex.Error.ProviderCode ?? "-"}");
                 await channel.SendErrorAsync(code, detail, message.Id, CancellationToken.None).ConfigureAwait(false);
                 return;
+            }
+
+            // S3: Last action failure is shown only for the next single reply once a reply is produced.
+            if (lastActionFailure is not null)
+            {
+                lock (actionStateGate)
+                {
+                    if (ReferenceEquals(pendingActionFailure, lastActionFailure))
+                        pendingActionFailure = null;
+                }
             }
 
             var reply = new DialogueReplyPayload
@@ -281,6 +319,7 @@ public sealed class AgentCoreHost
                     ExpiresAt = clock() + ActionIntentPayload.DefaultLifetimeMs,
                     Intent = decision.Intent
                 };
+                TrackSentIntentFurniture(intentPayload.DecisionId, decision.Intent.FurnitureId);
                 await channel.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, intentPayload,
                     message.CorrelationId, cancellationToken).ConfigureAwait(false);
             }
@@ -305,4 +344,65 @@ public sealed class AgentCoreHost
             if (acquired) turnGate.Release();
         }
     }
+
+    private void TrackSentIntentFurniture(string? decisionId, string? furnitureId)
+    {
+        if (string.IsNullOrWhiteSpace(decisionId) || string.IsNullOrWhiteSpace(furnitureId))
+            return;
+        lock (actionStateGate)
+        {
+            string trimmedId = decisionId.Trim();
+            sentIntentFurniture[trimmedId] = furnitureId.Trim();
+            sentIntentDecisionOrder.Enqueue(trimmedId);
+            while (sentIntentDecisionOrder.Count > MaxTrackedIntentFurniture)
+            {
+                string oldest = sentIntentDecisionOrder.Dequeue();
+                sentIntentFurniture.Remove(oldest);
+            }
+        }
+    }
+
+    private void RecordActionResult(ActionResultPayload result)
+    {
+        if (result is null) return;
+        lock (actionStateGate)
+        {
+            string? trackedFurnitureId = null;
+            if (!string.IsNullOrWhiteSpace(result.DecisionId))
+                sentIntentFurniture.TryGetValue(result.DecisionId.Trim(), out trackedFurnitureId);
+
+            if (string.Equals(result.Status, ResultStatus.Failed, StringComparison.Ordinal) ||
+                string.Equals(result.Status, ResultStatus.Rejected, StringComparison.Ordinal))
+            {
+                string? furnitureId = !string.IsNullOrWhiteSpace(result.FurnitureId)
+                    ? result.FurnitureId.Trim()
+                    : trackedFurnitureId;
+                pendingActionFailure = new ActionResultPayload
+                {
+                    DecisionId = result.DecisionId,
+                    Status = result.Status,
+                    Reason = result.Reason,
+                    FurnitureId = furnitureId
+                };
+            }
+            else if (string.Equals(result.Status, ResultStatus.Completed, StringComparison.Ordinal))
+            {
+                pendingActionFailure = null;
+            }
+
+            if (ResultStatus.IsFinal(result.Status) && !string.IsNullOrWhiteSpace(result.DecisionId))
+                sentIntentFurniture.Remove(result.DecisionId.Trim());
+        }
+    }
+
+    private static ActionResultPayload? CopyActionResult(ActionResultPayload? value) =>
+        value is null
+            ? null
+            : new ActionResultPayload
+            {
+                DecisionId = value.DecisionId,
+                Status = value.Status,
+                Reason = value.Reason,
+                FurnitureId = value.FurnitureId
+            };
 }

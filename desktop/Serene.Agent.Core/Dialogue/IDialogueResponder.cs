@@ -15,7 +15,8 @@ public sealed record DialogueRequest(
     IModelClient? ModelClient = null,
     string? CorrelationId = null,
     IReadOnlyList<ToolDescriptor>? AvailableTools = null,
-    IToolClient? ToolClient = null);
+    IToolClient? ToolClient = null,
+    ActionResultPayload? LastActionFailure = null);
 
 public sealed record DialogueDecision(
     string ReplyText,

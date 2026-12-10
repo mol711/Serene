@@ -128,7 +128,7 @@ static class ContractTests
         {
             Character = new CharacterState { Action = CharacterActions.Sitting, Expression = Expressions.Neutral, SeatFurnitureId = "chair-01", ControlledBy = ControlledBy.Agent, ModelId = "shino", ObservedAt = 1 },
             Room = new RoomState { Id = "room-1", EditingFurniture = true, ObservedAt = 1 },
-            Furniture = new List<FurnitureState> { new FurnitureState { FurnitureId = "chair-01", Capabilities = new List<string> { FurnitureCapabilities.Seat }, Occupied = true, ObservedAt = 1 } },
+            Furniture = new List<FurnitureState> { new FurnitureState { FurnitureId = "chair-01", DisplayName = "机の椅子", Capabilities = new List<string> { FurnitureCapabilities.Seat }, Occupied = true, ObservedAt = 1 } },
             Models = new List<ModelState> { new ModelState { ModelId = "mogana", DisplayName = "もがな", Bundled = true, Loaded = true } }
         },
         nameof(ErrorPayload) => new ErrorPayload { Code = ErrorCodes.UnknownType, Message = "?", RelatedId = "x" },
