@@ -255,6 +255,25 @@ namespace Serene.Mascot
         // taskbar makes it sit there.
         public const int SeatSnapDistance = 48;
 
+        // Sit only when the hips are drawn inside the box (0 = top, 1 = bottom). Zoomed toward the face the hips are
+        // below the box, and sitting there moved the box up and down (the "shaking" seen on 2026-12-11).
+        public static bool HipsVisible(float hipsFromTop) => hipsFromTop >= 0f && hipsFromTop <= 1f;
+
+        // While the sitting pose settles the hips are kept on the edge; after that the box moves only when the edge moves.
+        public const float SeatSettleSeconds = 1.2f;
+
+        // Swaying parts (hair, ribbons: spring bone chains) may swing their whole length to the side from the root.
+        // Upward they rarely go that far, so only part of the length is added above (the box changes less up there).
+        public const float SwingUpShare = 0.35f;
+
+        public static float SwingSide(float rootSide, float chainLength) => Math.Abs(rootSide) + chainLength;
+
+        public static float SwingTop(float rootY, float chainLength) => rootY + chainLength * SwingUpShare;
+
+        // The chain can reach into the framed height (bottom..top) at all.
+        public static bool SwingInFrame(float rootY, float chainLength, float frameBottom, float frameTop) =>
+            rootY + chainLength >= frameBottom && rootY - chainLength <= frameTop;
+
         // Finds the edge to sit on for hips at (x, y). windowsTopDown: visible windows from the top of the z-order
         // down; a window's top edge counts only where no window above it covers it, and not at the top of the
         // monitor (a maximized window). The taskbar counts when it is at the bottom of the monitor.

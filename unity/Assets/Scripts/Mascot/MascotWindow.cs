@@ -47,6 +47,7 @@ public sealed class MascotWindow : MonoBehaviour
     private bool seated;
     private bool seatOnTaskbar;
     private IntPtr seatWindow;
+    private float seatedAt;
     private int seatEdgeY;
     private int seatWindowX;
     private readonly System.Collections.Generic.List<IntPtr> seatHandles = new System.Collections.Generic.List<IntPtr>();
@@ -229,6 +230,7 @@ public sealed class MascotWindow : MonoBehaviour
         if (wheel != 0 && !dragging)
         {
             box = MascotWindowLayout.ResizeByWheel(box, wheel, window);
+            if (seated) seatedAt = Time.unscaledTime; // the hips moved in the box: put them on the edge again
             ApplyBox();
             SaveLayout();
         }
@@ -241,6 +243,7 @@ public sealed class MascotWindow : MonoBehaviour
             {
                 zoom = next;
                 stage.Zoom = zoom / (float)MascotWindowLayout.MaxZoom;
+                if (seated) seatedAt = Time.unscaledTime;
                 SaveLayout();
             }
         }
@@ -283,7 +286,7 @@ public sealed class MascotWindow : MonoBehaviour
     // Dropped with the hips near the top edge of a window or the taskbar: sit there.
     private void TrySit()
     {
-        if (!stage.TryGetHipsFromTop(out float hips)) return;
+        if (!stage.TryGetHipsFromTop(out float hips) || !MascotWindowLayout.HipsVisible(hips)) return;
         int hipsY = box.Y + Mathf.RoundToInt(hips * box.Height);
         MascotWindowNative.MonitorAt(box.CenterX, hipsY, out MascotRect monitorRect, out MascotRect workArea);
         MascotWindowNative.SeatableWindows(hWnd, seatHandles, seatRects);
@@ -294,6 +297,7 @@ public sealed class MascotWindow : MonoBehaviour
         seatWindow = seatOnTaskbar ? IntPtr.Zero : seatHandles[found];
         seatWindowX = seatOnTaskbar ? 0 : seatRects[found].X;
         seatEdgeY = edgeY;
+        seatedAt = Time.unscaledTime;
         Debug.Log($"[Mascot] sitting on {(seatOnTaskbar ? "the taskbar" : "a window")} at y={edgeY}");
     }
 
@@ -312,6 +316,7 @@ public sealed class MascotWindow : MonoBehaviour
     {
         if (!stage.IsSitting) { seated = false; seatWindow = IntPtr.Zero; return; }
         // Every frame: a window being dragged moves every frame, and a coarser check made the character lag and jump.
+        bool edgeMoved = false;
         if (!seatOnTaskbar)
         {
             if (!MascotWindowNative.TryGetSeatWindow(seatWindow, out MascotRect rect) || rect.Y <= monitor.Y + 4)
@@ -320,6 +325,7 @@ public sealed class MascotWindow : MonoBehaviour
                 return;
             }
             int shift = rect.X - seatWindowX;
+            edgeMoved = shift != 0 || rect.Y != seatEdgeY;
             seatWindowX = rect.X;
             seatEdgeY = rect.Y;
             if (shift != 0)
@@ -328,8 +334,13 @@ public sealed class MascotWindow : MonoBehaviour
                 box = new MascotRect(box.X + shift, box.Y, box.Width, box.Height);
             }
         }
+        // After the pose has settled, the hips are not chased (the framing and the swaying keep moving them a little).
+        bool settling = Time.unscaledTime - seatedAt < MascotWindowLayout.SeatSettleSeconds;
+        if (!settling && !edgeMoved) return;
         if (!stage.TryGetHipsFromTop(out float hips)) return;
+        if (!MascotWindowLayout.HipsVisible(hips)) { LeaveSeat(); return; } // zoomed toward the face: stand up
         int y = seatEdgeY - Mathf.RoundToInt(hips * box.Height);
+        if (Math.Abs(y - box.Y) < 2) return;
         MascotRect next = MascotWindowLayout.KeepMostlyInside(new MascotRect(box.X, y, box.Width, box.Height), window);
         if (next.Equals(box)) return;
         box = next;

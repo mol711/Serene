@@ -23,6 +23,7 @@ static class MascotModeTests
         ("mascot sits on the nearest uncovered window top or the taskbar, and dozes only after the idle time", Sync(SeatAndSleep)),
         ("mascot box may hang below the screen, its width follows the drawing, and the Ctrl + drag offset is saved", Sync(BoxFollowsDrawing)),
         ("UI stall detector reports a 5 s silence once and the recovery once", Sync(UiStall)),
+        ("sitting needs the hips inside the box; swaying parts widen the box fully and raise it partly", Sync(SeatAndSwing)),
         ("mascot framing zooms from full body to face with Ctrl + wheel, evenly and within limits", Sync(Framing)),
         ("mascot bubble goes above the character, below when there is no room, inside the work area", Sync(BubblePlacement)),
         ("mascot bubble display time grows with the text and is capped", Sync(BubbleDuration)),
@@ -297,5 +298,17 @@ static class MascotModeTests
         string? back = d.Observe(9500, 9600);
         Check(back is not null && back.Contains("8500 ms") && !d.IsStalled, "recovery reports how long the UI was silent");
         Check(d.Observe(10500, 10600) is null, "no line while responding");
+    }
+
+    static void SeatAndSwing()
+    {
+        Check(MascotWindowLayout.HipsVisible(0.6f), "hips in the box: may sit");
+        Check(!MascotWindowLayout.HipsVisible(1.4f), "zoomed in, hips below the box: no sitting");
+        Check(!MascotWindowLayout.HipsVisible(-0.1f), "hips above the box: no sitting");
+        Check(Math.Abs(MascotWindowLayout.SwingSide(-0.1f, 0.4f) - 0.5f) < 1e-5, "a chain may swing its whole length to the side");
+        Check(Math.Abs(MascotWindowLayout.SwingTop(1.4f, 0.4f) - (1.4f + 0.4f * MascotWindowLayout.SwingUpShare)) < 1e-5, "upward only part of the length");
+        Check(MascotWindowLayout.SwingTop(1.4f, 0.4f) - 1.4f < MascotWindowLayout.SwingSide(0f, 0.4f), "the box grows less upward than sideways");
+        Check(MascotWindowLayout.SwingInFrame(1.4f, 0.3f, 1.0f, 1.6f), "a ribbon at the head is in a bust framing");
+        Check(!MascotWindowLayout.SwingInFrame(0.5f, 0.2f, 1.0f, 1.6f), "a skirt chain below the framing does not widen it");
     }
 }

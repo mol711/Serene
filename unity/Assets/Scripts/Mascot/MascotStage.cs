@@ -213,8 +213,58 @@ public sealed class MascotStage : MonoBehaviour
         Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
         if (head != null && head.position.y > bottomY - bodyHeight * HeadRoom)
             half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(head.position - c, right)) + bodyHeight * HeadRoom);
+        // Hair and ribbons: as far as each chain can swing from its root.
+        for (int i = 0; i < swingRoots.Count; i++)
+        {
+            Transform r = swingRoots[i];
+            if (r == null || !MascotWindowLayout.SwingInFrame(r.position.y, swingLengths[i], bottomY, topY)) continue;
+            half = Mathf.Max(half, MascotWindowLayout.SwingSide(Vector3.Dot(r.position - c, right), swingLengths[i]));
+        }
         if (half <= 0f) return MascotWindowLayout.WidthRatio;
         return 2f * half * SideMargin / (smoothedHeight * FrameMargin);
+    }
+
+    // Spring bone chains of the current model: root joint and the chain length (joint to joint, plus the tip radius).
+    private readonly System.Collections.Generic.List<Transform> swingRoots = new System.Collections.Generic.List<Transform>();
+    private readonly System.Collections.Generic.List<float> swingLengths = new System.Collections.Generic.List<float>();
+    private Vrm10Instance swingModel;
+
+    private Vrm10Instance CurrentVrm()
+    {
+        if (vrm == null && actions != null) vrm = actions.GetComponentInChildren<Vrm10Instance>();
+        return vrm;
+    }
+
+    private void RefreshSwingChains()
+    {
+        Vrm10Instance model = CurrentVrm();
+        if (model == swingModel) return;
+        swingModel = model;
+        swingRoots.Clear();
+        swingLengths.Clear();
+        if (model == null || model.SpringBone == null) return;
+        foreach (var spring in model.SpringBone.Springs)
+        {
+            if (spring == null || spring.Joints == null || spring.Joints.Count < 2 || spring.Joints[0] == null) continue;
+            float length = 0f;
+            for (int i = 1; i < spring.Joints.Count; i++)
+                if (spring.Joints[i] != null && spring.Joints[i - 1] != null)
+                    length += Vector3.Distance(spring.Joints[i].transform.position, spring.Joints[i - 1].transform.position);
+            var tip = spring.Joints[spring.Joints.Count - 1];
+            if (tip != null) length += tip.m_jointRadius * tip.transform.lossyScale.x;
+            if (length <= 0f) continue;
+            swingRoots.Add(spring.Joints[0].transform);
+            swingLengths.Add(length);
+        }
+        Debug.Log($"[Mascot] {swingRoots.Count} swaying chains (longest {(swingLengths.Count > 0 ? Mathf.Max(swingLengths.ToArray()) : 0f):0.00} m)");
+    }
+
+    // Highest point the swaying parts can reach (part of their length above the root).
+    private float SwingTop(float top)
+    {
+        for (int i = 0; i < swingRoots.Count; i++)
+            if (swingRoots[i] != null) top = Mathf.Max(top, MascotWindowLayout.SwingTop(swingRoots[i].position.y, swingLengths[i]));
+        return top;
     }
 
     // Off while a full-screen app is in front: the clear camera keeps the window transparent, the character is not drawn.
@@ -408,6 +458,8 @@ public sealed class MascotStage : MonoBehaviour
         Transform neck = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
         float headY = head != null ? head.position.y : feet.y + 1.5f;
         float top = headY + (headY - feet.y) * HeadTopRatio;
+        RefreshSwingChains();
+        top = SwingTop(top);
         top += (top - feet.y) * TopMargin;
         float fullHeight = Mathf.Max(0.3f, top - feet.y);
         // Sitting lowers the head; framing the sitting body would draw the character bigger. Keep the standing
@@ -525,7 +577,7 @@ public sealed class MascotStage : MonoBehaviour
         float previous = sleepAmount;
         sleepAmount = Mathf.MoveTowards(sleepAmount, target, Time.unscaledDeltaTime / DozeFadeSeconds);
         if (actions == null || (previous <= 0f && sleepAmount <= 0f)) return;
-        if (vrm == null) vrm = actions.GetComponentInChildren<Vrm10Instance>();
+        CurrentVrm();
         // Only while dozing or waking up: other expressions keep the blink weight otherwise.
         if (vrm != null && vrm.Runtime != null && vrm.Runtime.Expression != null)
             vrm.Runtime.Expression.SetWeight(ExpressionKey.Blink, sleepAmount);
