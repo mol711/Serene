@@ -15,6 +15,22 @@ internal sealed class RendererProcessService
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
 
+    // The renderer's top-level window, or zero while it is not running or has no window yet.
+    public IntPtr MainWindowHandle
+    {
+        get
+        {
+            Process? current = process;
+            if (current is null) return IntPtr.Zero;
+            try
+            {
+                current.Refresh();
+                return current.HasExited ? IntPtr.Zero : current.MainWindowHandle;
+            }
+            catch (InvalidOperationException) { return IntPtr.Zero; }
+        }
+    }
+
     public async Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");

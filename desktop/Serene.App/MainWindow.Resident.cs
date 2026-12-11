@@ -179,7 +179,8 @@ public partial class MainWindow
                 sessionLog.Append($"Could not read the autostart registration ({ex.GetType().Name}).");
             }
         }
-        return new ResidentViewState(startWithWindows, available, residentSettings.CloseToTray, residentSettings.LaunchRendererOnStart);
+        return new ResidentViewState(startWithWindows, available, residentSettings.CloseToTray, residentSettings.LaunchRendererOnStart,
+            residentSettings.MascotMode);
     }
 
     ResidentSaveResult ISettingsHost.SetStartWithWindows(bool enabled)
@@ -204,7 +205,9 @@ public partial class MainWindow
         try
         {
             settings.SaveResidentSettings(next);
+            bool modeChanged = next.MascotMode != residentSettings.MascotMode;
             residentSettings = next;
+            if (modeChanged) RestartRendererForModeChange();
             return new ResidentSaveResult(true, settingsStrings.ResidentSaved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

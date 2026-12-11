@@ -58,6 +58,7 @@ internal sealed class PermissionManager
                     return PermissionDecision.Reject(ResultReasons.UnknownIntent);
                 break;
             case IntentNames.Idle:
+            case IntentNames.MoveDisplay:
                 break;
             case IntentNames.Gesture:
                 if (!Gestures.IsKnown(intent.GestureName))

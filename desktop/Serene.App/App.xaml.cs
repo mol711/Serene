@@ -16,6 +16,7 @@ public partial class App : Application
     private readonly RestartPolicy unexpectedErrors = new(UnexpectedErrorLimit, UnexpectedErrorWindow, new[] { 0 });
     private SingleInstanceGuard? singleInstance;
     private SessionLog? crashLog;
+    private UiStallWatchdog? stallWatchdog;
     private bool fatalShutdownStarted;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -37,6 +38,7 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+        stallWatchdog = new UiStallWatchdog(Dispatcher, crashLog);
         StartupOptions startup = StartupOptions.Parse(e.Args);
         try
         {
@@ -62,6 +64,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        stallWatchdog?.Dispose();
+        stallWatchdog = null;
         singleInstance?.Dispose();
         singleInstance = null;
         base.OnExit(e);

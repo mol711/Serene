@@ -90,7 +90,8 @@ public static class DialogueOutputSchema
                             IntentNames.Idle,
                             IntentNames.Sit,
                             IntentNames.Work,
-                            IntentNames.Gesture)
+                            IntentNames.Gesture,
+                            IntentNames.MoveDisplay)
                     },
                     ["furnitureId"] = new JObject
                     {

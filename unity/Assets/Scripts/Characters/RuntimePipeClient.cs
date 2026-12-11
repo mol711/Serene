@@ -385,6 +385,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ModelSet:
                 ExecuteModelSet(message, command, args);
                 return;
+            case CommandVerbs.MascotMoveDisplay:
+                // Only the mascot window can move between monitors; with one monitor there is nowhere to go.
+                MascotWindow window = MascotRuntime.IsActive ? MascotWindow.Current : null;
+                if (window == null || !window.MoveToNextMonitor())
+                {
+                    Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+                    return;
+                }
+                Result(message, command, ResultStatus.Accepted, null);
+                Result(message, command, ResultStatus.Completed, null);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
@@ -473,7 +484,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void ExecuteChairAction(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args, CharacterAction seatedAction)
     {
-        if (actions == null || furniture == null || furniture.IsLoadingLayout || !actions.CanStartChairActions(seatedAction))
+        // Mascot mode does not draw the room, so walking to a chair is not offered.
+        if (MascotRuntime.IsActive || actions == null || furniture == null || furniture.IsLoadingLayout ||
+            !actions.CanStartChairActions(seatedAction))
         {
             bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
             return;

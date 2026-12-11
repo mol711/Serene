@@ -10,4 +10,7 @@ internal sealed record ResidentSettings
 
     // Start the 3D renderer when Serene starts (manual launch and start with Windows).
     public bool LaunchRendererOnStart { get; init; }
+
+    // Show only the character on a transparent, always-on-top window instead of the room.
+    public bool MascotMode { get; init; }
 }

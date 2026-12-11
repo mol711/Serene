@@ -33,6 +33,9 @@ internal static class CommandTranslator
             IntentNames.Gesture => new TranslatedCommand(
                 CommandVerbs.ActionGesture,
                 new CharacterCommandArgs { Name = intent.GestureName }),
+            IntentNames.MoveDisplay => new TranslatedCommand(
+                CommandVerbs.MascotMoveDisplay,
+                new CharacterCommandArgs()),
             _ => throw new ArgumentException($"Unsupported intent '{intent.Name}'.", nameof(intent))
         };
     }

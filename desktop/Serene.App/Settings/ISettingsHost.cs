@@ -38,7 +38,8 @@ internal sealed record ResidentViewState(
     bool StartWithWindows,
     bool StartWithWindowsAvailable,
     bool CloseToTray,
-    bool LaunchRendererOnStart);
+    bool LaunchRendererOnStart,
+    bool MascotMode);
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 

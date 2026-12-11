@@ -46,6 +46,7 @@ public partial class MainWindow
         dialogueController.ScrollToBottomRequested += ScrollChatToBottom;
         dialogueController.ErrorShown += presentation => RecordStatusError(presentation.Message);
         dialogueController.PersonaSwitchDeferred += HandleDeferredPersonaSwitch;
+        StartMascotBubble(dialogueController);
 
         ChatMessagesList.ItemsSource = dialogueController.Messages;
         ApplyChatStrings();
