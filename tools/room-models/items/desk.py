@@ -1,0 +1,153 @@
+"""Writing desk with a hutch. Front (the side you sit at) is Blender -Y; the hutch is at the back (+Y).
+
+Separate objects: the desk body, two big drawers, eight small hutch drawers, the hutch door and the
+desk-top accessories. The drawers slide out along -Y from where they are; the hutch door has its origin on
+its hinge (left edge, front face).
+"""
+import math
+
+from mathutils import Matrix
+
+from roomlib import (beaded_rod, box, extruded_profile, join, material, set_pivot, sphere, swept, turned)
+from spec import DESK as D, PALETTE
+
+NAME = "Desk"
+
+
+def _pull(prefix, x, y, z, brass):
+    """Bail pull: two short posts and a bar, on a drawer front facing -Y."""
+    return [
+        turned(f"{prefix}PostL", (x - 4, y, z + 0.6), (x - 4, y - 1.2, z + 0.6), [(0, 0.35), (1, 0.35)], brass, 6),
+        turned(f"{prefix}PostR", (x + 4, y, z + 0.6), (x + 4, y - 1.2, z + 0.6), [(0, 0.35), (1, 0.35)], brass, 6),
+        swept(f"{prefix}Bar", [(x - 4, y - 1.2, z + 0.6), (x - 3, y - 1.6, z - 0.9), (x + 3, y - 1.6, z - 0.9),
+                               (x + 4, y - 1.2, z + 0.6)], [0.3, 0.3, 0.3, 0.3], brass, 6),
+    ]
+
+
+def _knob(name, x, y, z, brass, r=0.6):
+    return turned(name, (x, y, z), (x, y - 1.0, z), [(0, 0.3), (0.4, 0.3), (0.6, r), (1, r * 0.8)], brass, 8)
+
+
+def _cabriole(name, cx, cy, sx, sy, top_z, wood):
+    """S-shaped leg: the knee bulges out toward the corner, the ankle tucks in, then a ball foot."""
+    out = (sx / math.sqrt(2), sy / math.sqrt(2))
+    shape = [(0.0, top_z, 3.0), (1.6, top_z - 5, 3.5), (2.0, top_z - 11, 3.2), (0.4, top_z - 22, 2.4),
+             (-0.9, top_z - 34, 1.9), (-1.3, 11, 1.6), (-1.0, 7.5, 1.7)]
+    path = [(cx + out[0] * o, cy + out[1] * o, z) for o, z, _ in shape]
+    radii = [r for _, _, r in shape]
+    leg = swept(name, path, radii, wood, segments=10)
+    foot = sphere(f"{name}Foot", (cx - out[0] * 0.6, cy - out[1] * 0.6, 3.3), 3.4, wood, squash=0.95)
+    return [leg, foot]
+
+
+def build():
+    wood = material("Wood", PALETTE["wood"], roughness=0.4)
+    wood_dark = material("WoodDark", PALETTE["wood_dark"], roughness=0.45)
+    brass = material("Brass", PALETTE["brass"], roughness=0.35, metallic=0.8)
+    iron = material("Iron", PALETTE["iron"], roughness=0.5, metallic=0.6)
+    paper = material("Paper", "#efe9df", roughness=0.9)
+    glass = material("InkGlass", "#2a2833", roughness=0.15)
+
+    W, Dp, top_h = D["W"], D["D"], D["top_h"]
+    hw, hd = W / 2, Dp / 2
+    top_t = 3.0
+    apron_top = top_h - top_t
+    apron_bottom = apron_top - 12
+    inset = 2.5                       # apron sits this far inside the top's edge
+    ax, ay = hw - inset, hd - inset   # apron outer faces
+    body = []
+
+    body.append(box("Top", (W, Dp, top_t), (0, 0, top_h - top_t / 2), wood, bevel_cm=0.8))
+    body += [
+        box("ApronFront", (2 * ax, 2, 12), (0, -ay + 1, (apron_top + apron_bottom) / 2), wood),
+        box("ApronBack", (2 * ax, 2, 12), (0, ay - 1, (apron_top + apron_bottom) / 2), wood),
+        box("ApronL", (2, 2 * ay, 12), (-ax + 1, 0, (apron_top + apron_bottom) / 2), wood),
+        box("ApronR", (2, 2 * ay, 12), (ax - 1, 0, (apron_top + apron_bottom) / 2), wood),
+    ]
+    # Rope moulding under the top edge (front and sides) and along the apron's bottom edge.
+    body += [
+        beaded_rod("RopeTopFront", (-hw + 1, -hd + 0.6, top_h - top_t - 0.7), (hw - 1, -hd + 0.6, top_h - top_t - 0.7), 0.9, 55, wood),
+        beaded_rod("RopeTopL", (-hw + 0.6, -hd + 1, top_h - top_t - 0.7), (-hw + 0.6, hd - 1, top_h - top_t - 0.7), 0.9, 28, wood),
+        beaded_rod("RopeTopR", (hw - 0.6, -hd + 1, top_h - top_t - 0.7), (hw - 0.6, hd - 1, top_h - top_t - 0.7), 0.9, 28, wood),
+        beaded_rod("RopeApron", (-ax, -ay - 0.3, apron_bottom + 0.6), (ax, -ay - 0.3, apron_bottom + 0.6), 0.8, 50, wood),
+    ]
+    # Legs: a square block behind each apron corner, then the cabriole leg.
+    for name, sx, sy in (("FL", -1, -1), ("FR", 1, -1), ("BL", -1, 1), ("BR", 1, 1)):
+        cx, cy = sx * (ax - 2.5), sy * (ay - 2.5)
+        body.append(box(f"Block{name}", (5, 5, 12), (cx, cy, (apron_top + apron_bottom) / 2), wood))
+        body += _cabriole(f"Leg{name}", cx, cy, sx, sy, apron_bottom + 0.5, wood)
+
+    # Hutch at the back: shaped side panels, back panel, top cap, crest rail, shelf and dividers.
+    hutch_d = 15.0
+    hy0 = hd - hutch_d                # hutch front plane (y)
+    hb = top_h                        # hutch bottom (z)
+    ht = top_h + D["hutch_h"] - 1.5   # hutch top (z), under the 1.5 cm cap
+    side_profile = [(hd, hb), (hy0 - 6, hb), (hy0 - 6, hb + 3), (hy0 - 2.5, hb + 8), (hy0 - 0.5, hb + 16),
+                    (hy0, hb + 26), (hy0 + 1, ht - 2), (hy0 + 4, ht), (hd, ht)]
+    for name, x0 in (("L", -hw + 1), ("R", hw - 3)):
+        body.append(extruded_profile(f"HutchSide{name}", side_profile, x0, x0 + 2, wood))
+    inner_l, inner_r = -hw + 3, hw - 3
+    iw = inner_r - inner_l
+    body += [
+        box("HutchBack", (iw + 4, 1.5, D["hutch_h"]), (0, hd - 0.75, (hb + ht) / 2), wood_dark),
+        box("HutchCap", (iw + 6, hutch_d + 2, 1.5), (0, hd - (hutch_d + 2) / 2, ht + 0.75), wood, bevel_cm=0.4),
+        box("HutchCrest", (iw, 1.5, 4), (0, hy0 + 0.75, ht - 3), wood),
+        box("HutchShelf", (iw, hutch_d, 1.0), (0, hd - hutch_d / 2, hb + 16.5), wood),
+    ]
+    # Pigeonholes above the shelf: dividers on each side of the central door.
+    door_w = 16.0
+    for side in (-1, 1):
+        x_in, x_out = side * (door_w / 2), side * (iw / 2)
+        for k in range(5):
+            x = x_in + (x_out - x_in) * k / 4
+            body.append(box(f"Divider{side}{k}", (1, hutch_d - 1, 8), (x, hd - hutch_d / 2, hb + 21), wood))
+        body.append(box(f"DoorPost{side}", (1.2, hutch_d, 26), (x_in, hd - hutch_d / 2, hb + 13), wood))
+    parts = [join(NAME, body)]
+
+    # Big drawers (separate objects).
+    drawer_w = (2 * ax - 6) / 2
+    for name, sx in (("Left", -1), ("Right", 1)):
+        x = sx * (drawer_w / 2 + 1.5)
+        front = box(f"Desk_Drawer{name}Front", (drawer_w, 1.5, 9), (x, -ay - 0.75, (apron_top + apron_bottom) / 2),
+                    wood, bevel_cm=0.4)
+        parts.append(join(f"Desk_Drawer{name}", [front] + _pull(f"Pull{name}", x, -ay - 1.5,
+                                                                (apron_top + apron_bottom) / 2, brass)))
+    # Small hutch drawers: 2 x 2 on each side of the door.
+    for side, label in ((-1, "L"), (1, "R")):
+        x_in, x_out = side * (door_w / 2 + 0.6), side * (iw / 2)
+        cw = abs(x_out - x_in) / 2
+        for col in range(2):
+            for row in range(2):
+                x = x_in + side * cw * (col + 0.5)
+                z = hb + 0.5 + 7.75 * row + 3.6
+                drawer = box(f"SmallFront{label}{col}{row}", (cw - 0.6, 1.2, 7.0), (x, hy0 + 0.6, z), wood, bevel_cm=0.3)
+                parts.append(join(f"Desk_SmallDrawer{label}{col}{row}",
+                                  [drawer, _knob(f"Knob{label}{col}{row}", x, hy0, z, brass, 0.5)]))
+    door = box("DoorPanel", (door_w - 1.2, 1.2, 24), (0, hy0 + 0.6, hb + 12.5), wood, bevel_cm=0.3)
+    oval = turned("DoorOval", (0, hy0, hb + 13), (0, hy0 - 0.4, hb + 13), [(0, 4.2), (1, 3.6)], wood_dark, 16)
+    oval.data.transform(Matrix.Translation((0, 0, (hb + 13) * 0.01)) @ Matrix.Diagonal((0.8, 1.0, 1.35, 1.0))
+                        @ Matrix.Translation((0, 0, -(hb + 13) * 0.01)))
+    hutch_door = join("Desk_HutchDoor", [door, oval, _knob("DoorKnob", 5.5, hy0, hb + 12, brass, 0.45)])
+    # Hinged on the left edge (the knob is on the right), on its front face.
+    parts.append(set_pivot(hutch_door, (-(door_w - 1.2) / 2, hy0, hb)))
+
+    # Desk-top accessories (one object).
+    acc = []
+    pen_x, pen_y = -hw + 8, hy0 - 6
+    acc.append(turned("PenHolder", (pen_x, pen_y, top_h), (pen_x, pen_y, top_h + 10),
+                      [(0, 3.2), (0.1, 3.0), (0.9, 3.0), (1, 3.3)], iron, 12))
+    for i, (dx, dy, lean) in enumerate(((-1.0, 0.5, -2.0), (1.0, -0.6, 2.5), (0.2, 1.2, 0.5))):
+        acc.append(turned(f"Pen{i}", (pen_x + dx, pen_y + dy, top_h + 2), (pen_x + dx + lean, pen_y + dy, top_h + 16),
+                          [(0, 0.5), (0.8, 0.5), (1, 0.3)], wood_dark if i else iron, 6))
+    acc.append(swept("Quill", [(pen_x - 1.5, pen_y, top_h + 6), (pen_x - 4, pen_y, top_h + 18), (pen_x - 7.5, pen_y, top_h + 30)],
+                     [0.3, 1.2, 0.2], paper, 6))
+    acc.append(turned("InkBottle", (pen_x + 8, pen_y + 1, top_h), (pen_x + 8, pen_y + 1, top_h + 5.5),
+                      [(0, 2.0), (0.7, 2.0), (0.8, 0.9), (0.92, 0.9), (0.95, 1.1), (1, 1.1)], glass, 10))
+    acc.append(box("TrinketBox", (8, 6, 4.5), (hw - 12, hy0 - 5, top_h + 2.25), brass, bevel_cm=0.4))
+    sheet = box("Paper", (29.7, 21, 0.2), (-4, -6, top_h + 0.1), paper)
+    sheet.data.transform(Matrix.Translation((-0.04, -0.06, 0)) @ Matrix.Rotation(math.radians(-8), 4, "Z")
+                         @ Matrix.Translation((0.04, 0.06, 0)))
+    acc.append(sheet)
+    acc.append(turned("Pen", (6, -10, top_h + 0.5), (20, -4, top_h + 0.5), [(0, 0.1), (0.1, 0.45), (1, 0.45)], iron, 6))
+    parts.append(join("Desk_Accessories", acc))
+    return parts

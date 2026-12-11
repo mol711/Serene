@@ -70,7 +70,9 @@ namespace Serene.Shared.Contract
         public const string Sit = "sit";
         public const string Work = "work";
         public const string Gesture = "gesture";
-        static readonly string[] All = { Express, Idle, Sit, Work, Gesture };
+        // Mascot mode: move the character to the next monitor (the renderer refuses with not_possible otherwise).
+        public const string MoveDisplay = "move_display";
+        static readonly string[] All = { Express, Idle, Sit, Work, Gesture, MoveDisplay };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -106,7 +108,8 @@ namespace Serene.Shared.Contract
         public const string ActionWorkAt = "action.work_at";
         public const string ActionGesture = "action.gesture";
         public const string ModelSet = "model.set";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet };
+        public const string MascotMoveDisplay = "mascot.move_display";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 

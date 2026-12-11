@@ -120,6 +120,12 @@ public sealed partial class FurnitureEditController
 
     private bool TryWriteLayout()
     {
+        // Mascot mode never loads the layout: writing now would replace the saved room with an empty one.
+        if (MascotRuntime.IsActive)
+        {
+            Debug.LogWarning("[Mascot] layout save skipped (the room is not loaded in mascot mode)");
+            return false;
+        }
         if (layoutLoadFailed)
         {
             Debug.LogWarning("配置の読み込みに失敗したため保存を停止しました。ログを確認して原因を解消してください。");

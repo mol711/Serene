@@ -21,6 +21,7 @@ static class ChatInputWhileWaitingTests
         ("u5 queued messages appear immediately with badge, send one dialogue.user_message at a time, and merge with newline after reply", QueuedMessagesImmediateDisplayAndNewlineMerge),
         ("u5 failure keeps queued messages unsent and retry sends failed then queued in order", FailureRetainsQueueAndRetrySendsInOrder),
         ("u5 queue caps at 5 items rejecting 6th and persona switch discards queued items", QueueCapAtFiveAndPersonaSwitchDiscardsQueue),
+        ("u5 persona switch that finishes before the reply is handled still discards queued items", PersonaSwitchFinishedBeforeReplyHandledDiscardsQueue),
         ("u5 idle send matches A7 flow and U4 tool approval allows queueing while waiting", IdleSendAndQueueDuringToolApproval),
     };
 
@@ -183,7 +184,8 @@ static class ChatInputWhileWaitingTests
             sendDialogueAsync: (text, ct) => coordinator.SendUserMessageWithPersonaAsync(text, cancellationToken: ct),
             isAgentReady: () => coordinator.IsReady,
             hasPendingPersonaSwitch: () => coordinator.HasPendingPersonaSwitch,
-            strings: ChatStrings.Default);
+            strings: ChatStrings.Default,
+            currentAgentPersonaId: () => coordinator.CurrentPersonaId);
 
         // 1. Send initial message -> appears immediately without queued badge, input clears, 1 dialogue.user_message sent.
         input.Text = "今日の予定は？";
@@ -415,7 +417,8 @@ static class ChatInputWhileWaitingTests
             sendDialogueAsync: (text, ct) => coordinator.SendUserMessageWithPersonaAsync(text, cancellationToken: ct),
             isAgentReady: () => coordinator.IsReady,
             hasPendingPersonaSwitch: () => coordinator.HasPendingPersonaSwitch,
-            strings: ChatStrings.Default);
+            strings: ChatStrings.Default,
+            currentAgentPersonaId: () => coordinator.CurrentPersonaId);
 
         // Start turn 1 on mogana.
         input.Text = "もがなへ";
@@ -470,6 +473,49 @@ static class ChatInputWhileWaitingTests
         await sys.DisposeAsync();
         await Task.WhenAll(serve, agentLoop).WaitAsync(TimeSpan.FromSeconds(5));
     });
+
+    // Deterministic form of the race behind the flaky test above: the coordinator finishes session.start
+    // (HasPendingPersonaSwitch is already false again) before the controller resumes after the reply.
+    static async Task PersonaSwitchFinishedBeforeReplyHandledDiscardsQueue()
+    {
+        var sentTexts = new List<string>();
+        var firstReply = new TaskCompletionSource<(DialogueReplyPayload, string)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string agentPersonaId = "mogana";
+
+        var input = new FakeInputBox();
+        var controller = new ChatTurnController(
+            sendDialogueAsync: (text, ct) =>
+            {
+                sentTexts.Add(text);
+                return sentTexts.Count == 1
+                    ? firstReply.Task
+                    : Task.FromResult((new DialogueReplyPayload { ConversationId = "main", Text = "しのからの返事" }, agentPersonaId));
+            },
+            isAgentReady: () => true,
+            hasPendingPersonaSwitch: () => false,
+            strings: ChatStrings.Default,
+            currentAgentPersonaId: () => agentPersonaId);
+
+        input.Text = "もがなへ";
+        Task<ChatSubmitOutcome> turn = controller.SubmitAsync(input.Text, input.Clear, input.TryRestoreIfEmpty);
+        for (int i = 1; i <= 2; i++)
+        {
+            input.Text = $"待ち{i}";
+            ChatSubmitOutcome outcome = await controller.SubmitAsync(input.Text, input.Clear, input.TryRestoreIfEmpty);
+            Check(outcome == ChatSubmitOutcome.Queued, $"Expected item {i} to queue, got {outcome}");
+        }
+
+        // The coordinator has already switched to shino and cleared its pending switch.
+        agentPersonaId = "shino";
+        firstReply.TrySetResult((new DialogueReplyPayload { ConversationId = "main", Text = "もがなからの返事" }, "mogana"));
+        ChatSubmitOutcome turnOutcome = await turn.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Check(turnOutcome == ChatSubmitOutcome.Sent);
+        Check(sentTexts.Count == 1, $"Queued messages for mogana must NOT be sent after the switch to shino, sent={sentTexts.Count}");
+        Check(controller.QueuedCount == 0, "Queued items must be discarded");
+        Check(controller.Messages.All(m => !m.IsQueued && m.Text != "待ち1" && m.Text != "待ち2"), "Discarded queued bubbles must be removed");
+        Check(!controller.IsWaitingForReply);
+    }
 
     sealed class FakeMcpHostForApproval : IMcpToolHost
     {
@@ -619,7 +665,8 @@ static class ChatInputWhileWaitingTests
             sendDialogueAsync: (text, ct) => coordinator.SendUserMessageWithPersonaAsync(text, cancellationToken: ct),
             isAgentReady: () => coordinator.IsReady,
             hasPendingPersonaSwitch: () => coordinator.HasPendingPersonaSwitch,
-            strings: ChatStrings.Default);
+            strings: ChatStrings.Default,
+            currentAgentPersonaId: () => coordinator.CurrentPersonaId);
 
         toolInput.Text = "天気調べて";
         Task<ChatSubmitOutcome> turnWithTool = toolController.SubmitAsync(toolInput.Text, toolInput.Clear, toolInput.TryRestoreIfEmpty);

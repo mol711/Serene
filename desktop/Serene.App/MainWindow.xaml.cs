@@ -546,6 +546,8 @@ public partial class MainWindow : Window, ISettingsHost
             RecordStatusError(settingsStrings.ErrorUnityDisconnected);
 
         wasUnityConnected = connected;
+        // A restart (mode change, PC unlock) waits until the old 3D's pipe is closed; this is that moment.
+        if (!connected) TryResumeRenderer();
         NotifyDeveloperStateChanged();
         NotifyStatusChanged();
         NotifyModelsPersonasChanged();

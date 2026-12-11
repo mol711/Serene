@@ -38,13 +38,22 @@ public partial class MainWindow
         bool restartScheduled = false;
         try
         {
+            // A started renderer runs in the current setting's mode; a taken-over one in the mode it was started with.
+            bool? adoptedMascot = adopt is null
+                ? null
+                : RendererLaunchArguments.IsMascot(RendererProcessService.TryReadCommandLine(adopt));
+            bool mascot = adopt is null ? residentSettings.MascotMode : adoptedMascot == true;
             Action onStarted = () =>
             {
                 rendererStatusText = settingsStrings.DevRendererRunning;
+                mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
+                if (adopt is not null && RendererLaunchArguments.NeedsModeRestart(adoptedMascot, residentSettings.MascotMode))
+                    RestartRendererInCurrentMode(
+                        $"Taken-over renderer runs in another mode (mascot {adoptedMascot?.ToString() ?? "unknown"}, setting {residentSettings.MascotMode}); restarting it.");
             };
             RendererExit exit = adopt is null
-                ? await renderer.RunAsync(executablePath, onStarted)
+                ? await renderer.RunAsync(executablePath, onStarted, RendererLaunchArguments.For(mascot))
                 : await renderer.AttachAsync(adopt, executablePath, onStarted);
             sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
             rendererStatusText = exit.ExitCode == 0
@@ -64,6 +73,7 @@ public partial class MainWindow
         }
         finally
         {
+            mascotBubble?.SetMascotRunning(false);
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
@@ -160,6 +170,19 @@ public partial class MainWindow
         if (!CanStartRenderer || resumeRendererPath is not string path) return;
         resumeRendererPath = null;
         _ = RunRendererAsync(path);
+    }
+
+    // Room and mascot are the same exe with different arguments: stop it and start it again in the new mode.
+    private void RestartRendererForModeChange() =>
+        RestartRendererInCurrentMode($"Display mode changed (mascot {residentSettings.MascotMode}); restarting the renderer.");
+
+    // The start after the stop runs from RunRendererAsync's finally, or from ShowRuntimeLink when the pipe
+    // is still connected at that moment (CanStartRenderer waits for it to close).
+    private void RestartRendererInCurrentMode(string reason)
+    {
+        if (renderer.ExecutablePath is not string path) return;
+        sessionLog.Append(reason);
+        if (RequestRendererStop()) resumeRendererPath = path;
     }
 
     // A connected 3D that Serene does not manage (Unity Editor Play, or one Serene could not take over) also blocks

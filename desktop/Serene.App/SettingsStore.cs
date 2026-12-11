@@ -99,6 +99,7 @@ internal sealed class SettingsStore
     private const string ResidentKey = "resident";
     private const string ResidentCloseToTrayKey = "closeToTray";
     private const string ResidentLaunchRendererKey = "launchRendererOnStart";
+    private const string ResidentMascotModeKey = "mascotMode";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -549,7 +550,8 @@ internal sealed class SettingsStore
         return new ResidentSettings
         {
             CloseToTray = ReadBool(obj, ResidentCloseToTrayKey, defaults.CloseToTray, log),
-            LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log)
+            LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log),
+            MascotMode = ReadBool(obj, ResidentMascotModeKey, defaults.MascotMode, log)
         };
 
         static bool ReadBool(JObject obj, string key, bool fallback, Action<string>? log)
@@ -574,7 +576,8 @@ internal sealed class SettingsStore
             root[ResidentKey] = new JObject
             {
                 [ResidentCloseToTrayKey] = residentSettings.CloseToTray,
-                [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart
+                [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
+                [ResidentMascotModeKey] = residentSettings.MascotMode
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }

@@ -100,8 +100,8 @@ flowchart TD
 | Windowsログ | 同じフォルダーの `session.log`（5MB で `session.1.log`〜`.3.log` へ回す）。予期しない例外は `crash.log` |
 | 家具・カメラ・取り込みモデル・PNG | Unityの `Application.persistentDataPath`。既定は `LocalLow/KURIBOCCHIs/Serene` |
 | GLBキャッシュ | `ImportedModels/glb-<SHA256>.glb`。IDから任意のパスは指定できない |
-| 配置 | `phase1-furniture*.json`。JSONフィールド名と既存のバージョン1〜10の読み込み分岐を維持 |
-| カメラ | `phase1-camera*.json`。既存形式を維持 |
+| 配置 | `room2-furniture*.json`（2026-12-11 に新しい部屋へ替えたときに `phase1-` から改名。古い部屋の保存は読まずに残す）。JSONフィールド名と既存のバージョン1〜10の読み込み分岐を維持 |
+| カメラ | `room2-camera*.json`（同じく `phase1-` から改名）。既存形式を維持 |
 
 `AtomicFile` は同じディレクトリの一時ファイルに書いてから置換します。配置を読み込めなかった場合の保存停止、欠損モデルの記録保持、追加モデルを生成してから配置へ反映する流れを維持しています。旧形式全バージョンの実際のUnity復元は、Editorで別途確認が必要です。
 

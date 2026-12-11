@@ -30,6 +30,7 @@ public partial class ResidentSectionView : UserControl
             StartWithWindowsCheckBox.IsEnabled = state.StartWithWindowsAvailable;
             CloseToTrayCheckBox.IsChecked = state.CloseToTray;
             LaunchRendererCheckBox.IsChecked = state.LaunchRendererOnStart;
+            MascotModeCheckBox.IsChecked = state.MascotMode;
         }
         finally
         {
@@ -46,6 +47,8 @@ public partial class ResidentSectionView : UserControl
         CloseToTrayCheckBox.Content = s.ResidentCloseToTray;
         CloseToTrayHintText.Text = s.ResidentCloseToTrayHint;
         LaunchRendererCheckBox.Content = s.ResidentLaunchRenderer;
+        MascotModeCheckBox.Content = s.ResidentMascotMode;
+        MascotModeHintText.Text = s.ResidentMascotModeHint;
     }
 
     // Checked/Unchecked (not Click) so that mouse, keyboard and UI Automation toggles all save.
@@ -61,7 +64,8 @@ public partial class ResidentSectionView : UserControl
         ShowResult(host.SaveResidentSettings(new ResidentSettings
         {
             CloseToTray = CloseToTrayCheckBox.IsChecked == true,
-            LaunchRendererOnStart = LaunchRendererCheckBox.IsChecked == true
+            LaunchRendererOnStart = LaunchRendererCheckBox.IsChecked == true,
+            MascotMode = MascotModeCheckBox.IsChecked == true
         }));
     }
 

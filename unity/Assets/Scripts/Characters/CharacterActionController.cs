@@ -30,6 +30,15 @@ public sealed class CharacterActionController : MonoBehaviour
     [SerializeField] private string legacyFloorNamePrefix = "floorFull";
     [SerializeField, Min(0.01f)] private float movementSpeed = 1.1f;
     [SerializeField, Min(0.01f)] private float turningSpeed = 540f;
+    // Turning on the seat towards the chair front after sitting down from a side (degrees per second).
+    [SerializeField, Min(0.01f)] private float seatedTurningSpeed = 150f;
+    // How fast the seated foot IK fades in and out (weight per second).
+    [SerializeField, Min(0.01f)] private float footIKFadeSpeed = 4f;
+    private SeatedFootIK footIK;
+    private bool turningOnSeat;
+    private bool pinningFeet;
+    private bool clipDrivesFeet;
+    private bool settlingOnSeat;
     private CharacterNavigation navigation;
     private int SitDownState => Animator.StringToHash(animations.sitDown);
     private int StandUpState => Animator.StringToHash(animations.standUp);
@@ -52,6 +61,8 @@ public sealed class CharacterActionController : MonoBehaviour
     public string SeatFurnitureId { get; private set; }
     public string CurrentControlledBy { get; private set; } = ControlledBy.None;
     internal bool IsSeatedIdle => seated && !standingUp && CurrentAction == CharacterAction.Sitting;
+    // Seated idle and done arriving: the turn to the front and the feet stepping in have finished.
+    internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat;
     internal bool IsStandingIdle => !seated && !standingUp && movement == null && CurrentAction == CharacterAction.Idle;
     internal Vector3 PathStartPosition => seated || standingUp ? standPosition : transform.position;
     // Raised on the main thread when CurrentAction, SeatFurnitureId, or CurrentControlledBy changes.
@@ -62,6 +73,29 @@ public sealed class CharacterActionController : MonoBehaviour
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
         animator = GetComponentInChildren<Animator>();
         if (animator != null) animator.applyRootMotion = false;
+        EnsureFootIK();
+    }
+
+    private void EnsureFootIK()
+    {
+        footIK = null;
+        if (animator == null) return;
+        footIK = animator.GetComponent<SeatedFootIK>();
+        if (footIK == null) footIK = animator.gameObject.AddComponent<SeatedFootIK>();
+    }
+
+    // Feet on the floor while seated (including sitting down), released while standing up.
+    private void Update()
+    {
+        if (footIK == null) return;
+        // With pinned feet (sat down through WalkAndSit) they stay pinned until standing up has finished.
+        float target = clipDrivesFeet ? 0f
+            : footIK.IsHolding
+                ? (seated || standingUp || pinningFeet ? 1f : 0f)
+                : (seated && (!standingUp || turningOnSeat) ? 1f : 0f);
+        footIK.Weight = Mathf.MoveTowards(footIK.Weight, target, footIKFadeSpeed * Time.deltaTime);
+        footIK.FloorY = standPosition.y;
+        if (target <= 0f && footIK.Weight <= 0f) footIK.ClearPins();
     }
 
     internal void CopyConfigurationFrom(CharacterActionController source)
@@ -77,17 +111,25 @@ public sealed class CharacterActionController : MonoBehaviour
             working = srcAnim.working,
             sitDown = srcAnim.sitDown,
             standUp = srcAnim.standUp,
+            turnRight90 = srcAnim.turnRight90,
+            turnLeft90 = srcAnim.turnLeft90,
+            turn180 = srcAnim.turn180,
+            seatTurnRight90 = srcAnim.seatTurnRight90,
+            seatTurnLeft90 = srcAnim.seatTurnLeft90,
             crossFadeSeconds = srcAnim.crossFadeSeconds
         };
         walkableFloors = source.walkableFloors != null ? (Transform[])source.walkableFloors.Clone() : null;
         legacyFloorNamePrefix = source.legacyFloorNamePrefix;
         movementSpeed = source.movementSpeed;
         turningSpeed = source.turningSpeed;
+        seatedTurningSpeed = source.seatedTurningSpeed;
+        footIKFadeSpeed = source.footIKFadeSpeed;
         roomGeometry = source.roomGeometry;
 
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
         animator = GetComponentInChildren<Animator>();
         if (animator != null) animator.applyRootMotion = false;
+        EnsureFootIK();
 
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;
@@ -103,6 +145,32 @@ public sealed class CharacterActionController : MonoBehaviour
 
     internal bool TryFindPathFromStart(Vector3 destination, IReadOnlyList<EditableFurniture> furniture, out Vector3[] corners) =>
         navigation.TryFindPath(PathStartPosition, destination, furniture, out corners);
+
+    // Index of the approach the last seat path used: 0 = the seat's front, 1.. = its side approaches.
+    internal int LastSeatApproachIndex { get; private set; } = -1;
+
+    // Checks the seat's standing points in order (front first, then the sides) and takes the first one with a
+    // path, so a chair is approached from the side only when its front is blocked (e.g. by a desk).
+    internal bool TryFindSeatApproachFromStart(FurnitureSeat seat, IReadOnlyList<EditableFurniture> furniture,
+        out Vector3 approach, out Vector3[] corners) =>
+        TryFindSeatApproach(PathStartPosition, seat, furniture, out approach, out corners);
+
+    private bool TryFindSeatApproach(Vector3 start, FurnitureSeat seat, IReadOnlyList<EditableFurniture> furniture,
+        out Vector3 approach, out Vector3[] corners)
+    {
+        LastSeatApproachIndex = -1;
+        for (int i = 0; seat != null && i < seat.ApproachCount; i++)
+        {
+            if (!seat.TryGetApproach(i, out approach)) continue;
+            if (!navigation.TryFindPath(start, approach, furniture, out corners)) continue;
+            LastSeatApproachIndex = i;
+            if (i > 0) Debug.Log($"椅子の正面に立てないため、横の位置 {i} から座ります。", seat);
+            return true;
+        }
+        approach = default;
+        corners = null;
+        return false;
+    }
 
     public bool TrySetAction(CharacterAction action) =>
         TrySetActionInternal(action, ControlledBy.User, ResultReasons.UserOverride, null);
@@ -190,7 +258,7 @@ public sealed class CharacterActionController : MonoBehaviour
             !chair.TryGetComponent(out FurnitureSeat seat) ||
             !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward)) return false;
 
-        if (!TryFindPathFromStart(approach, furniture, out Vector3[] corners)) return false;
+        if (!TryFindSeatApproachFromStart(seat, furniture, out approach, out Vector3[] corners)) return false;
 
         return StartChairActionCore(chair, seatedAction, corners, hipsPosition, approach, forward,
             furniture, isDraggingFurniture, workDisplay, ControlledBy.User, ResultReasons.UserOverride, null);
@@ -350,7 +418,20 @@ public sealed class CharacterActionController : MonoBehaviour
 
         if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
         if (!PlayAction(CharacterAction.Idle)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
-        Quaternion seatRotation = Quaternion.LookRotation(forward);
+        // From the front: face the chair front and sit. From a side (the approach is more than 30 degrees off the
+        // front): turn the back to the seat, sit down backwards onto it, then turn on the seat to the front.
+        Vector3 awayFromSeat = approach - hipsPosition;
+        awayFromSeat.y = 0f;
+        bool fromSide = awayFromSeat.sqrMagnitude > 0.0001f && Vector3.Angle(awayFromSeat, forward) > 30f;
+        Quaternion frontRotation = Quaternion.LookRotation(forward);
+        Quaternion seatRotation = fromSide ? Quaternion.LookRotation(awayFromSeat) : frontRotation;
+        int standTurn = PickTurnState(Vector3.SignedAngle(transform.forward, seatRotation * Vector3.forward, Vector3.up), seated: false);
+        if (standTurn != 0)
+        {
+            bool turnedOk = true;
+            yield return PlayTurnClip(standTurn, animations.StateHash(CharacterAction.Idle), () => turnedOk = ChairIsUnchanged());
+            if (!turnedOk) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+        }
         while (Quaternion.Angle(transform.rotation, seatRotation) > 0.1f)
         {
             if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
@@ -360,8 +441,21 @@ public sealed class CharacterActionController : MonoBehaviour
 
         if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
         Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+        // Feet stay where they stand while the root moves to the seat: only the hips travel (no skating).
+        // Pinned one frame before the sit-down clip starts, so the pins are the standing feet.
+        if (footIK != null && hips != null)
+        {
+            footIK.CapturePins();
+            footIK.Weight = 1f;
+            footIK.FloorY = transform.position.y;
+            pinningFeet = true;
+            yield return null;
+            pinningFeet = false;
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+        }
         if (hips == null || !PlayState(SitDownState)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         standPosition = transform.position;
+        settlingOnSeat = true;
         seated = true;
         SetSeat(chair.FurnitureId);
         float progress = 0f;
@@ -383,15 +477,49 @@ public sealed class CharacterActionController : MonoBehaviour
         }
 
         if (!PlayAction(seatedAction)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
-        for (float blend = 0f; blend < 0.2f; blend += Time.deltaTime)
+        // With a seat-turn motion: settle on the seat, step the feet in, then let the motion turn to the front.
+        int seatTurn = fromSide
+            ? PickTurnState(Vector3.SignedAngle(transform.forward, forward, Vector3.up), seated: true)
+            : 0;
+        if (seatTurn != 0)
+        {
+            for (float settle = 0f; settle < 0.2f; settle += Time.deltaTime)
+            {
+                yield return null;
+                if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+                if (hips == null) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
+                transform.position = Vector3.MoveTowards(transform.position,
+                    transform.position + hipsPosition - hips.position, movementSpeed * Time.deltaTime);
+            }
+            if (footIK != null && footIK.IsHolding)
+            {
+                footIK.BeginStepToClip();
+                while (footIK != null && footIK.IsStepping) yield return null;
+            }
+            bool turnedOk = true;
+            yield return PlayTurnClip(seatTurn, animations.StateHash(seatedAction), () => turnedOk = ChairIsUnchanged());
+            if (!turnedOk) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+        }
+        for (float blend = 0f; blend < 0.2f || Quaternion.Angle(transform.rotation, frontRotation) > 0.1f; blend += Time.deltaTime)
         {
             yield return null;
             if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
             if (hips == null) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
+            // Turn on the seat around the hips, so the hips stay where they sit.
+            Quaternion turned = Quaternion.RotateTowards(transform.rotation, frontRotation, seatedTurningSpeed * Time.deltaTime);
+            Vector3 pivot = hips.position;
+            if (footIK != null) footIK.RotatePins(pivot, turned * Quaternion.Inverse(transform.rotation));
+            transform.position = pivot + turned * Quaternion.Inverse(transform.rotation) * (transform.position - pivot);
+            transform.rotation = turned;
             transform.position = Vector3.MoveTowards(transform.position,
                 transform.position + hipsPosition - hips.position, movementSpeed * Time.deltaTime);
         }
 
+        // Seated: the feet step in from the stand spots to where the seated clip puts them (already done when
+        // a seat-turn motion was played).
+        if (seatTurn == 0 && footIK != null && footIK.IsHolding) footIK.BeginStepToClip();
+
+        settlingOnSeat = false;
         if (seatedAction == CharacterAction.Working)
         {
             if (workDisplay != null && workDisplay.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Working))
@@ -471,10 +599,68 @@ public sealed class CharacterActionController : MonoBehaviour
         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
     }
 
+    // The turn motion for `angle` degrees (positive = to the right), or 0 when the controller has none for it
+    // (then the code turns as before). Standing: 90 (45..135) or 180 (135 and more); seated: 90 only.
+    private int PickTurnState(float angle, bool seated)
+    {
+        float size = Mathf.Abs(angle);
+        string name = null;
+        if (seated)
+        {
+            if (size >= 45f && size <= 135f) name = angle > 0f ? animations.seatTurnRight90 : animations.seatTurnLeft90;
+        }
+        else if (size >= 135f) name = animations.turn180;
+        else if (size >= 45f) name = angle > 0f ? animations.turnRight90 : animations.turnLeft90;
+        int hash = string.IsNullOrWhiteSpace(name) ? 0 : Animator.StringToHash(name);
+        return CanPlayState(hash) ? hash : 0;
+    }
+
+    // Plays a turn motion whose body rotation is baked into the pose, then hands the turn over to the
+    // GameObject: it is rotated by what the body turned, and placed so the body stays where the clip left it,
+    // and `nextState` starts at once (no cross-fade) from the same pose. The caller's code turn then corrects
+    // any small remainder. The feet follow the clip (foot IK off) while it plays.
+    private IEnumerator PlayTurnClip(int state, int nextState, System.Func<bool> stillValid)
+    {
+        clipDrivesFeet = true;
+        animator.CrossFadeInFixedTime(state, animations.crossFadeSeconds, 0);
+        yield return null;   // let the animator start the state
+        Vector3 startForward = Vector3.ProjectOnPlane(animator.bodyRotation * Vector3.forward, Vector3.up);
+        float startYaw = Vector3.SignedAngle(transform.forward, startForward, Vector3.up);
+        Vector3 startOffset = Quaternion.Inverse(transform.rotation) * Vector3.ProjectOnPlane(animator.bodyPosition - transform.position, Vector3.up);
+        float limit = 5f;
+        for (float elapsed = 0f; elapsed < limit; elapsed += Time.deltaTime)
+        {
+            if (!stillValid()) { clipDrivesFeet = false; yield break; }
+            AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+            if (info.fullPathHash == state)
+            {
+                limit = Mathf.Min(limit, info.length + 1f);
+                if (info.normalizedTime >= 1f) break;
+            }
+            yield return null;
+        }
+
+        Vector3 endForward = Vector3.ProjectOnPlane(animator.bodyRotation * Vector3.forward, Vector3.up);
+        float turned = Vector3.SignedAngle(transform.forward, endForward, Vector3.up) - startYaw;
+        Vector3 body = animator.bodyPosition;
+        transform.rotation = Quaternion.AngleAxis(turned, Vector3.up) * transform.rotation;
+        Vector3 placed = body - transform.rotation * startOffset;
+        transform.position = new Vector3(placed.x, transform.position.y, placed.z);
+        // Switch and re-evaluate the pose now, so no frame shows the clip's turned pose on the turned GameObject.
+        animator.Play(nextState, 0, 0f);
+        animator.Update(0f);
+        clipDrivesFeet = false;
+        Debug.Log($"モーションで {turned:F0}° 回りました（{(state == Animator.StringToHash(animations.turn180) ? "振り向き 180°" : "回転")}）。", this);
+    }
+
     private void StopMovement()
     {
         if (movement != null) StopCoroutine(movement);
         movement = null;
+        turningOnSeat = false;
+        pinningFeet = false;
+        clipDrivesFeet = false;
+        settlingOnSeat = false;
     }
 
     private void FinishWorkDisplay(StatusDisplayState state)
@@ -486,6 +672,44 @@ public sealed class CharacterActionController : MonoBehaviour
     private IEnumerator StandUp()
     {
         standingUp = true;
+
+        // Mirror of sitting down from a side: when the stand point is beside the chair (more than 30 degrees off
+        // the way the body faces), first turn on the seat around the hips until the back is to the seat, then
+        // stand up towards the stand point.
+        Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+        Vector3 towardStand = hips != null ? standPosition - hips.position : Vector3.zero;
+        towardStand.y = 0f;
+        if (towardStand.sqrMagnitude > 0.0001f && Vector3.Angle(transform.forward, towardStand) > 30f)
+        {
+            int seatTurn = PickTurnState(Vector3.SignedAngle(transform.forward, towardStand, Vector3.up), seated: true);
+            if (seatTurn != 0)
+            {
+                AnimatorStateInfo current = animator.GetCurrentAnimatorStateInfo(0);
+                yield return PlayTurnClip(seatTurn, current.fullPathHash, () => true);
+            }
+            turningOnSeat = true;
+            Quaternion sideRotation = Quaternion.LookRotation(towardStand);
+            while (hips != null && Quaternion.Angle(transform.rotation, sideRotation) > 0.1f)
+            {
+                Quaternion turned = Quaternion.RotateTowards(transform.rotation, sideRotation, seatedTurningSpeed * Time.deltaTime);
+                Vector3 pivot = hips.position;
+                if (footIK != null) footIK.RotatePins(pivot, turned * Quaternion.Inverse(transform.rotation));
+                transform.position = pivot + turned * Quaternion.Inverse(transform.rotation) * (transform.position - pivot);
+                transform.rotation = turned;
+                yield return null;
+            }
+            turningOnSeat = false;
+        }
+
+        // The feet step back out to the stand spots, then stay there while the body stands up over them.
+        if (footIK != null && footIK.IsHolding)
+        {
+            turningOnSeat = true;   // keeps the foot IK weight up while still on the seat
+            footIK.BeginStepToStand();
+            while (footIK != null && footIK.IsStepping) yield return null;
+            turningOnSeat = false;
+        }
+
         Vector3 start = transform.position;
         bool hasClip = PlayState(StandUpState);
         if (!hasClip) PlayAction(CharacterAction.Idle);
@@ -534,7 +758,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 yield break;
             }
 
-            if (!TryFindPath(approach, next.Furniture, out Vector3[] corners))
+            if (!TryFindSeatApproach(transform.position, seat, next.Furniture, out approach, out Vector3[] corners))
             {
                 movement = null;
                 PlayState(animations.StateHash(CharacterAction.Idle));

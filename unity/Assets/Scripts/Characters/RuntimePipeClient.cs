@@ -385,6 +385,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ModelSet:
                 ExecuteModelSet(message, command, args);
                 return;
+            case CommandVerbs.MascotMoveDisplay:
+                // Only the mascot window can move between monitors; with one monitor there is nowhere to go.
+                MascotWindow window = MascotRuntime.IsActive ? MascotWindow.Current : null;
+                if (window == null || !window.MoveToNextMonitor())
+                {
+                    Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+                    return;
+                }
+                Result(message, command, ResultStatus.Accepted, null);
+                Result(message, command, ResultStatus.Completed, null);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
@@ -473,7 +484,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void ExecuteChairAction(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args, CharacterAction seatedAction)
     {
-        if (actions == null || furniture == null || furniture.IsLoadingLayout || !actions.CanStartChairActions(seatedAction))
+        // Mascot mode does not draw the room, so walking to a chair is not offered.
+        if (MascotRuntime.IsActive || actions == null || furniture == null || furniture.IsLoadingLayout ||
+            !actions.CanStartChairActions(seatedAction))
         {
             bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
             return;
@@ -483,6 +496,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         var candidates = new List<SeatCandidate>(activeFurniture.Count);
         var chairById = new Dictionary<string, EditableFurniture>(StringComparer.Ordinal);
         var poseById = new Dictionary<string, SeatPose>(StringComparer.Ordinal);
+        var seatById = new Dictionary<string, FurnitureSeat>(StringComparer.Ordinal);
         Vector3 startPosition = actions.PathStartPosition;
         string currentSeatId = actions.SeatFurnitureId;
 
@@ -500,6 +514,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 hasValidPose = true;
                 distanceSq = (approach - startPosition).sqrMagnitude;
                 poseById.Add(item.FurnitureId, new SeatPose(hips, approach, forward));
+                seatById.Add(item.FurnitureId, seat);
             }
             bool occupied = item.FurnitureId == currentSeatId;
 
@@ -511,7 +526,10 @@ public sealed class RuntimePipeClient : MonoBehaviour
         bool CanReach(string id)
         {
             if (!poseById.TryGetValue(id, out SeatPose pose)) return false;
-            if (!actions.TryFindPathFromStart(pose.Approach, activeFurniture, out Vector3[] corners)) return false;
+            // Front first, then the seat's side approaches (only when the front is blocked).
+            if (!actions.TryFindSeatApproachFromStart(seatById[id], activeFurniture, out Vector3 approach,
+                    out Vector3[] corners)) return false;
+            poseById[id] = new SeatPose(pose.Hips, approach, pose.Forward);
             matchedCorners = corners;
             return true;
         }

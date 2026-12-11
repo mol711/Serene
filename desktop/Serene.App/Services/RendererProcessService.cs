@@ -2,6 +2,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Serene.Desktop;
 
@@ -14,6 +16,22 @@ internal sealed class RendererProcessService
     public bool IsRunning => process is not null;
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
+
+    // The renderer's top-level window, or zero while it is not running or has no window yet.
+    public IntPtr MainWindowHandle
+    {
+        get
+        {
+            Process? current = process;
+            if (current is null) return IntPtr.Zero;
+            try
+            {
+                current.Refresh();
+                return current.HasExited ? IntPtr.Zero : current.MainWindowHandle;
+            }
+            catch (InvalidOperationException) { return IntPtr.Zero; }
+        }
+    }
 
     public Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
@@ -59,6 +77,42 @@ internal sealed class RendererProcessService
         }
         return found;
     }
+
+    // The command line a running process was started with, or null when Windows does not give it
+    // (another user's process, or one that already exited).
+    public static string? TryReadCommandLine(Process target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        try
+        {
+            SafeProcessHandle handle = target.SafeHandle;
+            int status = NtQueryInformationProcess(handle, ProcessCommandLineInformation, IntPtr.Zero, 0, out int needed);
+            if (needed <= 0 || (status != StatusInfoLengthMismatch && status != StatusBufferTooSmall && status != 0)) return null;
+            IntPtr buffer = Marshal.AllocHGlobal(needed);
+            try
+            {
+                status = NtQueryInformationProcess(handle, ProcessCommandLineInformation, buffer, needed, out _);
+                if (status != 0) return null;
+                // The buffer starts with a UNICODE_STRING (Length in bytes, MaximumLength, pointer to the text).
+                int length = (ushort)Marshal.ReadInt16(buffer);
+                IntPtr text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
+                return text == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUni(text, length / 2);
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private const int ProcessCommandLineInformation = 60;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const int StatusBufferTooSmall = unchecked((int)0xC0000023);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass,
+        IntPtr information, int informationLength, out int returnLength);
 
     private async Task<RendererExit> SuperviseAsync(Process target, string executablePath, Action onStarted)
     {

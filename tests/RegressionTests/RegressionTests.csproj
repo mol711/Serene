@@ -33,6 +33,7 @@
     <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
     <Compile Include="../../desktop/Serene.App/Services/LivelyWallpaperService.cs" Link="LivelyWallpaperService.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/UiStallDetector.cs" Link="UiStallDetector.cs" />
     <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
     <Compile Include="../../desktop/Serene.App/Services/PermissionManager.cs" Link="PermissionManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />
@@ -60,6 +61,10 @@
     <Compile Include="../../desktop/Serene.App/Services/RendererRestartRules.cs" Link="RendererRestartRules.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SingleInstanceGuard.cs" Link="SingleInstanceGuard.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ResidentSettings.cs" Link="ResidentSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererLaunchArguments.cs" Link="RendererLaunchArguments.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/MascotBubblePlacement.cs" Link="MascotBubblePlacement.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Mascot/MascotWindowLayout.cs" Link="MascotWindowLayout.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Mascot/MascotLaunchOptions.cs" Link="MascotLaunchOptions.cs" />
     <Compile Include="../../desktop/Serene.App/Services/StartupOptions.cs" Link="StartupOptions.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AutostartRegistration.cs" Link="AutostartRegistration.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />
