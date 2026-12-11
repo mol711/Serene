@@ -1,5 +1,8 @@
+using Newtonsoft.Json.Linq;
+using Serene.Agent.Core;
 using Serene.Desktop;
 using Serene.Mascot;
+using Serene.Shared.Contract;
 
 // Mascot mode (character only, transparent topmost window):
 // - The desktop passes the same flag the renderer looks for, plus Direct3D 11; the room gets no arguments.
@@ -15,6 +18,11 @@ static class MascotModeTests
         ("mascot window defaults to the bottom right and resizes around the feet within limits", Sync(WindowGeometry)),
         ("mascot window covers the monitor; the character box stays inside it, maps to a viewport and detects drags", Sync(WindowVisibility)),
         ("mascot window position file round trips and rejects broken files", Sync(WindowFile)),
+        ("mascot hides for a full-screen app and moves to the next monitor in reading order, keeping its place", Sync(FullScreenAndMonitors)),
+        ("move_display intent: in the AI schema and prompt, allowed, and sent to the renderer as mascot.move_display", Sync(MoveDisplayIntent)),
+        ("mascot sits on the nearest uncovered window top or the taskbar, and dozes only after the idle time", Sync(SeatAndSleep)),
+        ("mascot box may hang below the screen, its width follows the drawing, and the Ctrl + drag offset is saved", Sync(BoxFollowsDrawing)),
+        ("mascot framing zooms from full body to face with Ctrl + wheel, evenly and within limits", Sync(Framing)),
         ("mascot bubble goes above the character, below when there is no room, inside the work area", Sync(BubblePlacement)),
         ("mascot bubble display time grows with the text and is capped", Sync(BubbleDuration)),
         ("resident.mascotMode defaults off, round trips and loads its strings", Sync(Settings)),
@@ -82,6 +90,134 @@ static class MascotModeTests
 
         Check(!MascotWindowLayout.IsDrag(2, 3), "small jitter is a click");
         Check(MascotWindowLayout.IsDrag(4, 0) && MascotWindowLayout.IsDrag(-3, -3), "moving is a drag");
+    }
+
+    static void FullScreenAndMonitors()
+    {
+        var monitor = new MascotRect(0, 0, 1920, 1080);
+        Check(MascotWindowLayout.CoversMonitor(new MascotRect(0, 0, 1920, 1080), monitor), "full screen");
+        Check(MascotWindowLayout.CoversMonitor(new MascotRect(-8, -8, 1936, 1096), monitor), "borderless with overhang");
+        Check(!MascotWindowLayout.CoversMonitor(new MascotRect(0, 0, 1920, 1040), monitor), "maximized leaves the taskbar");
+        Check(!MascotWindowLayout.CoversMonitor(new MascotRect(1920, 0, 1920, 1080), monitor), "full screen on another monitor");
+
+        var left = new MascotRect(-1920, 0, 1920, 1080);
+        var main = new MascotRect(0, 0, 2560, 1440);
+        var right = new MascotRect(2560, 200, 1920, 1080);
+        var monitors = new[] { main, right, left };
+        Check(MascotWindowLayout.NextMonitor(monitors, 100, 100) == 1, "main -> right");
+        Check(MascotWindowLayout.NextMonitor(monitors, 3000, 500) == 2, "right wraps to the leftmost");
+        Check(MascotWindowLayout.NextMonitor(monitors, -500, 500) == 0, "left -> main");
+        Check(MascotWindowLayout.NextMonitor(new[] { main }, 100, 100) == -1, "one monitor: nowhere to go");
+
+        var fromArea = new MascotRect(0, 0, 2560, 1400);
+        var toArea = new MascotRect(2560, 200, 1920, 1040);
+        MascotRect box = MascotWindowLayout.Default(fromArea);
+        MascotRect moved = MascotWindowLayout.MoveToArea(box, fromArea, toArea);
+        Check(toArea.Right - moved.Right <= MascotWindowLayout.EdgeMargin, "still at the right " + moved);
+        Check(moved.Bottom == toArea.Bottom, "still at the bottom " + moved);
+        Check(moved.Height <= toArea.Height && moved.X >= toArea.X, "inside the new work area " + moved);
+    }
+
+    static void MoveDisplayIntent()
+    {
+        Check(IntentNames.IsKnown(IntentNames.MoveDisplay) && CommandVerbs.IsKnown(CommandVerbs.MascotMoveDisplay), "vocabulary");
+        JObject schema = DialogueOutputSchema.CreateSchema();
+        var names = ((JArray)schema["properties"]!["intent"]!["properties"]!["name"]!["enum"]!).Select(t => (string)t!).ToList();
+        Check(names.Contains(IntentNames.MoveDisplay), "schema enum");
+        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" }, null);
+        Check(prompt.Contains("move_display", StringComparison.Ordinal), "prompt explains it");
+
+        long now = 10_000;
+        var pm = new PermissionManager(() => now, () => true);
+        var decision = pm.Evaluate(new ActionIntentPayload
+        {
+            DecisionId = "m-1",
+            ExpiresAt = 20_000,
+            Intent = new ActionIntent { Name = IntentNames.MoveDisplay }
+        }, new StatePayload());
+        Check(decision.Outcome == PermissionOutcome.Allowed, "allowed, even while furniture editing is reported");
+
+        TranslatedCommand command = CommandTranslator.Translate(new ActionIntent { Name = IntentNames.MoveDisplay });
+        Check(command.Verb == CommandVerbs.MascotMoveDisplay, "verb " + command.Verb);
+    }
+
+    static void SeatAndSleep()
+    {
+        var monitor = new MascotRect(0, 0, 1920, 1080);
+        var work = new MascotRect(0, 0, 1920, 1032); // taskbar 48 px at the bottom
+        var editor = new MascotRect(200, 400, 1000, 500);
+        var browser = new MascotRect(100, 300, 600, 500); // above the editor in the z-order, covers its left part
+        var maximized = new MascotRect(0, 0, 1920, 1032);
+        var windows = new[] { browser, editor };
+
+        int seat = MascotWindowLayout.FindSeatEdge(900, 410, windows, monitor, work, out int y);
+        Check(seat == 1 && y == 400, $"editor top edge where it is visible {seat} {y}");
+        seat = MascotWindowLayout.FindSeatEdge(400, 410, windows, monitor, work, out _);
+        Check(seat == MascotWindowLayout.NoSeat, "editor top hidden under the browser: no seat " + seat);
+        seat = MascotWindowLayout.FindSeatEdge(400, 290, windows, monitor, work, out y);
+        Check(seat == 0 && y == 300, "browser top " + seat);
+        seat = MascotWindowLayout.FindSeatEdge(1500, 1020, windows, monitor, work, out y);
+        Check(seat == MascotWindowLayout.TaskbarSeat && y == 1032, "taskbar " + seat);
+        seat = MascotWindowLayout.FindSeatEdge(1500, 700, windows, monitor, work, out _);
+        Check(seat == MascotWindowLayout.NoSeat, "nothing near: keep standing");
+        seat = MascotWindowLayout.FindSeatEdge(900, 10, new[] { maximized }, monitor, work, out _);
+        Check(seat == MascotWindowLayout.NoSeat, "a maximized window's top is the screen top: no seat");
+        seat = MascotWindowLayout.FindSeatEdge(900, 1020, null, monitor, monitor, out _);
+        Check(seat == MascotWindowLayout.NoSeat, "taskbar hidden or on the side: no taskbar seat");
+
+        Check(!MascotWindowLayout.ShouldSleep(299, 300, false), "not yet");
+        Check(MascotWindowLayout.ShouldSleep(300, 300, false), "after the idle time");
+        Check(!MascotWindowLayout.ShouldSleep(900, 300, true), "not while held");
+        Check(!MascotWindowLayout.ShouldSleep(900, 0, false), "0 turns it off");
+    }
+
+    static void BoxFollowsDrawing()
+    {
+        var area = new MascotRect(0, 0, 1920, 1199);
+        var low = MascotWindowLayout.KeepMostlyInside(new MascotRect(800, 1000, 300, 400), area);
+        Check(low.Y == 1000, "legs may hang below the screen " + low);
+        var tooLow = MascotWindowLayout.KeepMostlyInside(new MascotRect(800, 1150, 300, 400), area);
+        Check(tooLow.Bottom - area.Bottom <= 300 && area.Bottom - tooLow.Y == 100, "a quarter stays on the screen " + tooLow);
+        var high = MascotWindowLayout.KeepMostlyInside(new MascotRect(800, -50, 300, 400), area);
+        Check(high.Y == 0, "never above the top " + high);
+        var side = MascotWindowLayout.KeepMostlyInside(new MascotRect(-400, 100, 300, 400), area);
+        Check(side.X == -150, "half may go past the side " + side);
+
+        Check(MascotWindowLayout.WidthForAspect(400, 0.45) == 180, "width from the aspect");
+        Check(MascotWindowLayout.WidthForAspect(400, 0.01) == 120 && MascotWindowLayout.WidthForAspect(400, 9) == 560, "aspect limits");
+        var wider = MascotWindowLayout.WithWidth(new MascotRect(100, 50, 200, 400), 300);
+        Check(wider.CenterX == 200 && wider.Width == 300 && wider.Y == 50, "around the center " + wider);
+        Check(MascotWindowLayout.FollowWidth(200, 260, 0.016) == 260, "grows at once");
+        double shrink = MascotWindowLayout.FollowWidth(260, 200, 0.016);
+        Check(shrink < 260 && shrink > 250, "shrinks slowly " + shrink);
+
+        string json = MascotWindowLayout.Serialize(new MascotRect(1, 2, 100, 300), 30, -120, -450);
+        MascotWindowLayout.ParsePan(json, out int px, out int py);
+        Check(px == -120 && py == -450 && MascotWindowLayout.ParseZoom(json) == 30, "pan round trips " + json);
+        MascotWindowLayout.ParsePan("{\"x\":1}", out px, out py);
+        Check(px == 0 && py == 0, "no pan in old files");
+    }
+
+    static void Framing()
+    {
+        Check(MascotWindowLayout.ZoomByWheel(0, 120) == MascotWindowLayout.ZoomStep, "one notch up is one step closer");
+        Check(MascotWindowLayout.ZoomByWheel(0, -120) == 0, "not farther than full body");
+        Check(MascotWindowLayout.ZoomByWheel(95, 240) == MascotWindowLayout.MaxZoom, "not closer than the face");
+
+        var rect = new MascotRect(10, 20, MascotWindowLayout.WidthFor(400), 400);
+        string json = MascotWindowLayout.Serialize(rect, 40);
+        Check(MascotWindowLayout.ParseZoom(json) == 40 && MascotWindowLayout.TryParse(json, out MascotRect read) && read.Equals(rect),
+            "zoom round trips with the box " + json);
+        Check(MascotWindowLayout.ParseZoom("{\"version\":1,\"x\":1,\"y\":2,\"height\":300}") == 0, "old files are full body");
+        Check(MascotWindowLayout.ParseZoom("{\"zoom\":900}") == MascotWindowLayout.MaxZoom, "clamped");
+
+        Check(Math.Abs(MascotWindowLayout.FramedHeight(1.6, 0.4, 0) - 1.6) < 1e-9, "0 = full body");
+        Check(Math.Abs(MascotWindowLayout.FramedHeight(1.6, 0.4, 100) - 0.4) < 1e-9, "100 = face");
+        // Even steps: every notch scales the framed height by the same ratio.
+        double r1 = MascotWindowLayout.FramedHeight(1.6, 0.4, 10) / MascotWindowLayout.FramedHeight(1.6, 0.4, 0);
+        double r2 = MascotWindowLayout.FramedHeight(1.6, 0.4, 100) / MascotWindowLayout.FramedHeight(1.6, 0.4, 90);
+        Check(Math.Abs(r1 - r2) < 1e-9, $"same ratio per step {r1} {r2}");
+        Check(MascotWindowLayout.FramedHeight(1.6, 2.0, 50) == 1.6, "a face taller than the body is ignored");
     }
 
     static void WindowFile()
