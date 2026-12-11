@@ -56,6 +56,9 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 | 窓 `window` | 115 × 13 × 180 | 2,056 | `Window_Frame`、`Window_LeafLeft` / `Right`（動く） | 仮作成済み（2026-12-11）。両開きで、部屋の内側へ開く |
 | ドア `door` | 144 × 124 × 234（外の短い廊下を含む） | 2,084 | `Door_Frame`、`Door_Leaf`（動く）、`Door_Outside` | 仮作成済み（2026-12-11）。外開き。開けたときに何もない空間が見えないよう、外に短い廊下を付けた |
 | カーテン `curtain` | 194 × 17 × 257 | 1,788 | `Curtain_Rail`、`Curtain_Left` / `Right`（動く） | 仮作成済み（2026-12-11）。閉じた形で作り、開けるときは外側の端へ縮める |
+| ナイトテーブル `nightstand` | 45 × 41 × 60 | 1,416 | `Nightstand`、`Nightstand_Drawer0` / `1` / `2`（動く） | 仮作成済み（2026-12-11）。引き出しは箱付きで、本体の開口から引き出せる |
+| ドレッサー `dresser` | 100 × 46 × 80 | 1,568 | `Dresser`、`Dresser_DoorLeft` / `Right`（動く） | 仮作成済み（2026-12-11）。両開きの扉、中に棚 1 枚 |
+| ベッド `bed` | 100 × 200 × 110 | 5,336 | `Bed`（枠とマットレス）、`Bed_Duvet`、`Bed_Pillow` | 仮作成済み（2026-12-11）。+X の長い辺に座れる（`FurnitureSeat`） |
 | ほかの家具 | | | | 未着手。寸法は `spec.py` にある |
 
 ## 動く部品
@@ -68,8 +71,10 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 | `Door_Leaf` | 右の縦の辺（部屋から見て。外側の面） | 縦の軸で 90° 回り、外へ開く |
 | `Curtain_Left` / `Right` | 外側の端 | 横方向に縮める（開けると幅 28%。窓の端まで） |
 | `Desk_HutchDoor` | 左の縦の辺（前の面） | 縦の軸で 100° 回る |
+| `Nightstand_Drawer0`〜`2` | （動かさない） | 前（−Z）へ 22 cm 滑る |
+| `Dresser_DoorLeft` / `Right` | 外側の縦の辺（前の面） | 縦の軸で 100° 回り、前へ開く |
 
-- 机の引き出しは、まだ前板だけなので動かしていません（引き出しの箱と、本体の開口が要る）。
+- 机の引き出しは、まだ前板だけなので動かしていません（引き出しの箱と、本体の開口が要る）。ナイトテーブルの作り方（`roomlib.drawer` と `carcass_with_openings`）で作り直せます。
 - `check_glb.py` は、部品の原点（ノードの移動）を足して大きさを計算します。回転や拡大縮小をしたノードがあれば知らせます（生成スクリプトは使わない）。
 
 - 部屋の原点は床の表面の中央です（`KEEP_ORIGIN`）。窓の壁が Unity の +Z 側、ドアの壁が −Z 側になります。

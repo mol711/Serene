@@ -25,6 +25,9 @@ public static class RoomModelPrefabs
         ("window", "RoomWindow", "", false),
         ("door", "RoomDoor", "", false),
         ("curtain", "RoomCurtain", "", false),
+        ("nightstand", "RoomNightstand", "room-nightstand", true),
+        ("dresser", "RoomDresser", "room-dresser", true),
+        ("bed", "RoomBed", "room-bed", true),
     };
 
     // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
@@ -39,6 +42,12 @@ public static class RoomModelPrefabs
         ("Curtain_Left", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
         ("Curtain_Right", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
         ("Desk_HutchDoor", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 100f, 0.8f, false, "hutch"),
+        // Drawers slide out toward the front (-Z) by most of their depth; doors swing toward the front.
+        ("Nightstand_Drawer0", FurnitureMovingPart.MotionKind.Slide, Vector3.back, 0.22f, 0.6f, false, ""),
+        ("Nightstand_Drawer1", FurnitureMovingPart.MotionKind.Slide, Vector3.back, 0.22f, 0.6f, false, ""),
+        ("Nightstand_Drawer2", FurnitureMovingPart.MotionKind.Slide, Vector3.back, 0.22f, 0.6f, false, ""),
+        ("Dresser_DoorLeft", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 100f, 0.9f, false, "dresser"),
+        ("Dresser_DoorRight", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, -100f, 0.9f, false, "dresser"),
     };
     internal const float CurtainOpenScale = (80f - 115f / 2f) / 80f;
 
@@ -65,6 +74,13 @@ public static class RoomModelPrefabs
     internal const float ChairHipsAboveSeat = 0.17f;
     internal static readonly Vector3 ChairFrontApproach = new Vector3(0f, 0f, -0.42f);
     internal static readonly Vector3[] ChairSideApproaches = { new Vector3(0.45f, 0f, 0f), new Vector3(-0.45f, 0f, 0f) };
+
+    // Bed seat: on the +X long side (the room side in the layout), facing +X. The mattress top is 50 cm; the
+    // hips sit 20 cm in from the mattress edge (x 0.445 m), a little toward the foot end, and 3 cm lower than
+    // on the chair because the mattress gives. Approach: 0.25 m outside the edge.
+    internal static readonly Vector3 BedHips = new Vector3(0.25f, 0.50f, -0.20f);
+    internal const float BedHipsAboveSeat = ChairHipsAboveSeat - 0.03f;
+    internal static readonly Vector3 BedApproach = new Vector3(0.75f, 0f, -0.20f);
 
     internal static string PrefabPath(string name) => $"{Folder}/{name}.prefab";
 
@@ -135,6 +151,17 @@ public static class RoomModelPrefabs
                     sides.arraySize = ChairSideApproaches.Length;
                     for (int s = 0; s < ChairSideApproaches.Length; s++)
                         sides.GetArrayElementAtIndex(s).vector3Value = ChairSideApproaches[s];
+                    seat.ApplyModifiedPropertiesWithoutUndo();
+                }
+
+                if (item == "bed")
+                {
+                    var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());
+                    seat.FindProperty("localHipsPosition").vector3Value = BedHips;
+                    seat.FindProperty("localApproachPosition").vector3Value = BedApproach;
+                    seat.FindProperty("localFacing").vector3Value = Vector3.right;
+                    seat.FindProperty("approachDistance").floatValue = 0f;
+                    seat.FindProperty("hipsHeightOffset").floatValue = BedHipsAboveSeat;
                     seat.ApplyModifiedPropertiesWithoutUndo();
                 }
 

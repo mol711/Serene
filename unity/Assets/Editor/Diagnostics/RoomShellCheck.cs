@@ -22,6 +22,9 @@ public static class RoomShellCheck
         ("RoomDesk", 355f, 27.5f, 0f),
         ("RoomChair", 355.5f, 92.5f, 180f),
         ("RoomBookshelf", 480f, 145f, 90f),
+        ("RoomNightstand", 132.5f, 20f, 0f),
+        ("RoomDresser", 220f, 277.5f, 180f),
+        ("RoomBed", 50f, 100f, 0f),
     };
 
     public static void Run()
@@ -68,7 +71,7 @@ public static class RoomShellCheck
 
         var parts = shell.GetComponentsInChildren<FurnitureMovingPart>(true);
         Debug.Log($"ROOM_SHELL moving parts: {string.Join(", ", parts.Select(p => $"{p.name} ({p.Kind}, group {p.Group})"))}");
-        Expect(parts.Length == 6, $"6 moving parts (window x2, door, curtain x2, desk hutch door), found {parts.Length}", failures);
+        Expect(parts.Length == 11, $"11 moving parts (window x2, door, curtain x2, desk hutch door, night table drawers x3, dresser doors x2), found {parts.Length}", failures);
 
         FurnitureMovingPart Part(string n) => parts.First(p => p.name == n);
         Bounds B(string n) => RendererBounds(Part(n).transform);
@@ -83,6 +86,8 @@ public static class RoomShellCheck
             ("window", RoomModelPrefabs.RoomPoint(150f, 150f, 260f), RoomModelPrefabs.RoomPoint(240f, 140f, 0f)),
             ("door", RoomModelPrefabs.RoomPoint(230f, 150f, 70f), RoomModelPrefabs.RoomPoint(342f, 100f, 300f)),
             ("desk", RoomModelPrefabs.RoomPoint(250f, 140f, 200f), RoomModelPrefabs.RoomPoint(355f, 90f, 10f)),
+            ("bed", RoomModelPrefabs.RoomPoint(260f, 160f, 180f), RoomModelPrefabs.RoomPoint(90f, 50f, 40f)),
+            ("dresser", RoomModelPrefabs.RoomPoint(240f, 150f, 120f), RoomModelPrefabs.RoomPoint(220f, 50f, 285f)),
         };
 
         foreach (var (label, openness) in new[] { ("closed", 0f), ("half", 0.5f), ("open", 1f) })
@@ -110,6 +115,15 @@ public static class RoomShellCheck
                        "open curtains clear the window opening", failures);
                 Expect(leafL.min.z > 1.5f - 0.6f && leafR.min.z > 1.5f - 0.6f, "open window leaves stay within 60 cm of the wall", failures);
                 Expect(!leafL.Intersects(left) && !leafR.Intersects(right), "open window leaves do not touch the open curtains", failures);
+                // Drawers come out of the night table's front (room z 40 = shell z 1.10) and keep inside the room.
+                for (int k = 0; k < 3; k++)
+                {
+                    Bounds d = B($"Nightstand_Drawer{k}");
+                    Expect(d.min.z < 1.10f - 0.15f && d.max.z > 1.10f - 0.05f, $"night table drawer {k} slides out of the front (z {Cm(d.min.z)}..{Cm(d.max.z)})", failures);
+                }
+                // Dresser doors swing toward the room (its front is at room z 255 = shell z -1.05) and stay off the floor.
+                Bounds dl = B("Dresser_DoorLeft"), dr = B("Dresser_DoorRight");
+                Expect(dl.max.z > -1.05f + 0.25f && dr.max.z > -1.05f + 0.25f && dl.min.y > 0.05f, "dresser doors swing open toward the room", failures);
                 // Corridor behind the door: 12 cm wall, then 110 cm deep.
                 Expect(door.max.z < -1.5f && door.min.z > -1.5f - 0.12f - 1.10f, "open door leaf swings outward into the corridor", failures);
             }

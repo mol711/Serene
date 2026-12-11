@@ -309,3 +309,53 @@ def beaded_rod(name, p0_cm, p1_cm, radius_cm, beads, mat=None):
     for i in range(beads * 2 + 1):
         profile.append((i / (beads * 2), radius_cm * (0.8 if i % 2 == 0 else 1.0)))
     return turned(name, p0_cm, p1_cm, profile, mat, segments=6)
+
+
+def drawer(name, width_cm, height_cm, depth_cm, front_center_cm, front_mat, box_mat, knob_mat=None,
+           front_t_cm=1.8, bevel_cm=0.3):
+    """A drawer that slides along -Y: a front whose face is at front_center y, and an open box behind it.
+
+    width/height are the front's size; the box is 1.2 cm narrower and 3 cm lower, depth_cm deep (behind the
+    front). Returns the parts (not joined) so the caller can add a pull and join them.
+    """
+    x, y, z = front_center_cm
+    box_w, box_h = width_cm - 1.2, height_cm - 3.0
+    by0 = y + front_t_cm                   # box starts behind the front
+    bz = z - height_cm / 2 + 1.2 + box_h / 2
+    parts = [
+        box(f"{name}Front", (width_cm, front_t_cm, height_cm), (x, y + front_t_cm / 2, z), front_mat, bevel_cm=bevel_cm),
+        box(f"{name}SideL", (1.0, depth_cm, box_h), (x - box_w / 2 + 0.5, by0 + depth_cm / 2, bz), box_mat),
+        box(f"{name}SideR", (1.0, depth_cm, box_h), (x + box_w / 2 - 0.5, by0 + depth_cm / 2, bz), box_mat),
+        box(f"{name}Back", (box_w - 2.0, 1.0, box_h), (x, by0 + depth_cm - 0.5, bz), box_mat),
+        box(f"{name}Bottom", (box_w - 2.0, depth_cm - 1.0, 0.8), (x, by0 + (depth_cm - 1.0) / 2, bz - box_h / 2 + 0.4), box_mat),
+    ]
+    if knob_mat is not None:
+        parts.append(turned(f"{name}Knob", (x, y, z), (x, y - 2.2, z), [(0, 0.5), (0.45, 0.5), (0.65, 1.3), (1, 1.1)],
+                            knob_mat, 10))
+    return parts
+
+
+def carcass_with_openings(prefix, width_cm, depth_cm, z0_cm, z1_cm, rows_cm, mat, side_t=2.0, rail_t=2.0, back_t=1.0):
+    """Cabinet body between z0 and z1 whose front is open where drawers or doors go.
+
+    rows_cm: list of (z_bottom, z_top) openings, bottom to top. Sides, back, a bottom board and the front
+    rails between the openings; the openings are clear so drawers slide out and doors show the inside.
+    """
+    hw, hd = width_cm / 2, depth_cm / 2
+    zc, h = (z0_cm + z1_cm) / 2, z1_cm - z0_cm
+    parts = [
+        box(f"{prefix}SideL", (side_t, depth_cm, h), (-hw + side_t / 2, 0, zc), mat),
+        box(f"{prefix}SideR", (side_t, depth_cm, h), (hw - side_t / 2, 0, zc), mat),
+        box(f"{prefix}Back", (width_cm - 2 * side_t, back_t, h), (0, hd - back_t / 2, zc), mat),
+        box(f"{prefix}Floor", (width_cm - 2 * side_t, depth_cm - back_t, rail_t), (0, -back_t / 2, z0_cm + rail_t / 2), mat),
+    ]
+    inner = width_cm - 2 * side_t
+    # Rails fill the front between consecutive openings (and under the top).
+    tops = [z0_cm + rail_t] + [r[1] for r in rows_cm]
+    bottoms = [r[0] for r in rows_cm] + [z1_cm]
+    for k, (lo, hi) in enumerate(zip(tops, bottoms)):
+        if hi - lo > 0.05:
+            parts.append(box(f"{prefix}Rail{k}", (inner, 3.0, hi - lo), (0, -hd + 1.5, (lo + hi) / 2), mat))
+            # Runner board behind each rail, so the drawer above has something to sit on.
+            parts.append(box(f"{prefix}Runner{k}", (inner, depth_cm - back_t - 3.0, 1.0), (0, -hd + 3.0 + (depth_cm - back_t - 3.0) / 2, hi - 0.5), mat))
+    return parts
