@@ -66,6 +66,7 @@ internal sealed class ChatTurnController
     private readonly Func<string, CancellationToken, Task<(DialogueReplyPayload Reply, string PersonaId)>> sendDialogueAsync;
     private readonly Func<bool> isAgentReady;
     private readonly Func<bool> hasPendingPersonaSwitch;
+    private readonly Func<string?>? currentAgentPersonaId;
     private readonly List<(string Text, ChatDisplayMessage Bubble)> queuedMessages = new();
     private ChatStrings strings;
     private string? pendingPersonaId;
@@ -76,11 +77,13 @@ internal sealed class ChatTurnController
         Func<bool>? hasPendingPersonaSwitch = null,
         ChatStrings? strings = null,
         string initialPersonaId = PersonaStore.DefaultPersonaId,
-        string? initialAssistantDisplayName = null)
+        string? initialAssistantDisplayName = null,
+        Func<string?>? currentAgentPersonaId = null)
     {
         this.sendDialogueAsync = sendDialogueAsync ?? throw new ArgumentNullException(nameof(sendDialogueAsync));
         this.isAgentReady = isAgentReady ?? throw new ArgumentNullException(nameof(isAgentReady));
         this.hasPendingPersonaSwitch = hasPendingPersonaSwitch ?? (() => false);
+        this.currentAgentPersonaId = currentAgentPersonaId;
         this.strings = strings ?? ChatStrings.Default;
         ActivePersonaId = string.IsNullOrWhiteSpace(initialPersonaId)
             ? PersonaStore.DefaultPersonaId
@@ -360,7 +363,11 @@ internal sealed class ChatTurnController
                 LastFailedTextRestoredToInput = false;
                 ActiveError = null;
 
-                if (!string.IsNullOrEmpty(pendingPersonaId) || hasPendingPersonaSwitch())
+                // The Agent-side switch (session.start) can finish before this continuation runs, which clears
+                // hasPendingPersonaSwitch(); the Agent persona differing from the reply's persona covers that case.
+                if (!string.IsNullOrEmpty(pendingPersonaId) ||
+                    hasPendingPersonaSwitch() ||
+                    AgentPersonaDiffersFrom(replyPersonaId))
                 {
                     DiscardQueue();
                     break;
@@ -433,6 +440,13 @@ internal sealed class ChatTurnController
                 PersonaSwitchDeferred?.Invoke(nextPersonaId, appendedReplyForPreviousPersona);
             }
         }
+    }
+
+    private bool AgentPersonaDiffersFrom(string replyPersonaId)
+    {
+        string? agentPersonaId = currentAgentPersonaId?.Invoke();
+        return !string.IsNullOrEmpty(agentPersonaId) &&
+            !string.Equals(agentPersonaId, replyPersonaId, StringComparison.Ordinal);
     }
 
     private void InsertBeforeFirstQueuedBubble(ChatDisplayMessage bubble)

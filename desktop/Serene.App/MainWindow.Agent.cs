@@ -38,7 +38,8 @@ public partial class MainWindow
             hasPendingPersonaSwitch: () => agentCoordinator.HasPendingPersonaSwitch,
             strings: chatStrings,
             initialPersonaId: activePersonaId,
-            initialAssistantDisplayName: assistantDisplayName);
+            initialAssistantDisplayName: assistantDisplayName,
+            currentAgentPersonaId: () => agentCoordinator.CurrentPersonaId);
 
         dialogueController.StateChanged += SyncDialogueUiState;
         dialogueController.TurnStarted += HandleDialogueTurnStarted;
