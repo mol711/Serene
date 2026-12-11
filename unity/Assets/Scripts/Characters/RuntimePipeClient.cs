@@ -473,7 +473,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void ExecuteChairAction(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args, CharacterAction seatedAction)
     {
-        if (actions == null || furniture == null || furniture.IsLoadingLayout || !actions.CanStartChairActions(seatedAction))
+        // Mascot mode does not draw the room, so walking to a chair is not offered.
+        if (MascotRuntime.IsActive || actions == null || furniture == null || furniture.IsLoadingLayout ||
+            !actions.CanStartChairActions(seatedAction))
         {
             bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
             return;

@@ -10,6 +10,9 @@ public sealed partial class FurnitureEditController
 {
     private void Update()
     {
+        // Mascot mode shows only the character: no furniture editing.
+        if (MascotRuntime.IsActive) return;
+
         if (isLoadingLayout || isImportingFurniture)
         {
             ClearFurnitureClicks();
