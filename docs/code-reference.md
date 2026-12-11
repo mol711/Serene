@@ -58,7 +58,8 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 | `RequestRendererStop` | サービスへの終了要求を行い、結果を画面へ表示する。 |
 | `TryResumeRenderer` | ロック解除後などに保留中の描画アプリを再起動する。 |
 | `CanStartRenderer` | 3D を起動してよいか。ロック中、Serene が管理する 3D が動いている、3D が通信でつながっている（Unity Editor の Play や、引き継げなかった 3D）、壁紙の操作中は起動しない（同じ通信路を使うため）。 |
-| `TryAdoptRunningRenderer` | Serene が落ちたあとも動いている 3D（解決した exe と同じフルパスのプロセス）を、起動時に引き継ぐ。引き継いだ 3D にも「3Dを終了」・終了の流れ・PC ロック時の停止が届く。 |
+| `TryAdoptRunningRenderer` | Serene が落ちたあとも動いている 3D（解決した exe と同じフルパスのプロセス）を、起動時に引き継ぐ。引き継いだ 3D にも「3Dを終了」・終了の流れ・PC ロック時の停止が届く。起動時のコマンドライン（`TryReadCommandLine`）から部屋かマスコットかを読み、設定と違う・読めないときは、その場で設定のモードで起動し直す。 |
+| `RestartRendererInCurrentMode` | 3D を止めて、設定のモードで起動し直す（表示モードの変更、引き継いだ 3D のモード違い）。止まった直後に通信路がまだ閉じていなければ、閉じた時点（`ShowRuntimeLink`）で起動する。 |
 
 ## desktop/Serene.App/MainWindow.Resident.cs
 

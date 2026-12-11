@@ -10,7 +10,41 @@ static class RendererIdleTests
     {
         ("r3 frame rate is 60 fps focused and 30 fps in the background", Sync(FrameRates)),
         ("r3 a running renderer is found by full path, taken over and stopped by the exit flow", TakeOverRunningRenderer),
+        ("r3 a taken-over renderer's mode is read from its command line; a different or unknown mode restarts it", Sync(AdoptedMode)),
+        ("r3 the command line of a running process is read", ReadCommandLine),
     };
+
+    static void AdoptedMode()
+    {
+        string mascotArgs = RendererLaunchArguments.For(true)!;
+        Check(RendererLaunchArguments.IsMascot($"\"C:\\Serene\\Serene Renderer.exe\" {mascotArgs}") == true, "mascot");
+        Check(RendererLaunchArguments.IsMascot("\"C:\\Serene\\Serene Renderer.exe\"") == false, "room has no arguments");
+        Check(RendererLaunchArguments.IsMascot("C:\\x\\r.exe -serene-mascot-old") == false, "a longer flag is not the flag");
+        Check(RendererLaunchArguments.IsMascot(null) is null, "unknown");
+
+        Check(!RendererLaunchArguments.NeedsModeRestart(true, mascotSetting: true));
+        Check(!RendererLaunchArguments.NeedsModeRestart(false, mascotSetting: false));
+        Check(RendererLaunchArguments.NeedsModeRestart(false, mascotSetting: true), "room running, mascot wanted");
+        Check(RendererLaunchArguments.NeedsModeRestart(true, mascotSetting: false), "mascot running, room wanted");
+        Check(RendererLaunchArguments.NeedsModeRestart(null, mascotSetting: false), "unknown restarts");
+    }
+
+    static async Task ReadCommandLine()
+    {
+        using Process ping = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "PING.EXE"), "-n 30 127.0.0.1")
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        try
+        {
+            await Task.Delay(200);
+            string? commandLine = RendererProcessService.TryReadCommandLine(ping);
+            Check(commandLine is not null && commandLine.Contains("-n 30 127.0.0.1"), $"read: {commandLine}");
+            Check(RendererLaunchArguments.IsMascot(commandLine) == false, "not mascot");
+        }
+        finally
+        {
+            if (!ping.HasExited) ping.Kill();
+        }
+    }
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
     static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }
