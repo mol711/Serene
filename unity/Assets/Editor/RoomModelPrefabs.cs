@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -28,7 +29,14 @@ public static class RoomModelPrefabs
         ("nightstand", "RoomNightstand", "room-nightstand", true),
         ("dresser", "RoomDresser", "room-dresser", true),
         ("bed", "RoomBed", "room-bed", true),
+        ("clock", "RoomClock", "", false),
+        ("painting", "RoomPainting", "", false),
+        ("rug", "RoomRug", "", false),
+        ("vase", "RoomVase", "", false),
     };
+
+    // The jug stands on the night table's top (60 cm), so it moves with the night table.
+    internal static readonly Vector3 VaseOnNightstand = new Vector3(0f, 0.60f, 0f);
 
     // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
     // Unity local axes of the model: front = -Z, room side of the window and door = -Z.
@@ -62,6 +70,9 @@ public static class RoomModelPrefabs
         ("RoomWindow", new Vector3(232.5f, 60f, 0f), 0f),
         ("RoomCurtain", new Vector3(232.5f, 0f, 0f), 0f),
         ("RoomDoor", new Vector3(342.5f, 0f, 300f), 180f),
+        ("RoomClock", new Vector3(435f, 140f, 0f), 0f),        // window wall, bottom at 140
+        ("RoomPainting", new Vector3(430f, 125f, 300f), 180f), // door wall, centre at 150
+        ("RoomRug", new Vector3(250f, 0f, 150f), 0f),
     };
     internal const string ShellName = "RoomShell";
 
@@ -154,6 +165,20 @@ public static class RoomModelPrefabs
                     seat.ApplyModifiedPropertiesWithoutUndo();
                 }
 
+                if (item == "clock")
+                {
+                    Transform Find(string n) => root.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
+                    root.AddComponent<FurnitureClock>().Configure(Find("Clock_HourHand"), Find("Clock_MinuteHand"), Find("Clock_Pendulum"));
+                }
+                if (item == "nightstand")
+                {
+                    var vase = AssetDatabase.LoadAssetAtPath<GameObject>($"{Folder}/RoomVase.glb");
+                    if (vase == null) throw new InvalidOperationException("vase GLB missing");
+                    var v = (GameObject)PrefabUtility.InstantiatePrefab(vase, root.transform);
+                    v.name = "Vase";
+                    v.transform.localPosition = VaseOnNightstand;
+                    v.transform.localRotation = Quaternion.identity;
+                }
                 if (item == "bed")
                 {
                     var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());

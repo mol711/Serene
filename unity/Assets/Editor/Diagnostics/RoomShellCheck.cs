@@ -129,6 +129,44 @@ public static class RoomShellCheck
             }
         }
         foreach (var p in parts) p.SetOpenImmediate(0f);
+
+        // Clock: hands at 3:00 and 10:10, pendulum at both ends of its swing.
+        var clock = shell.GetComponentInChildren<FurnitureClock>();
+        Expect(clock != null, "the room has a running clock", failures);
+        if (clock != null)
+        {
+            Transform hour = clock.transform.GetComponentsInChildren<Transform>().First(t => t.name == "Clock_HourHand");
+            Transform minute = clock.transform.GetComponentsInChildren<Transform>().First(t => t.name == "Clock_MinuteHand");
+            Transform bob = clock.transform.GetComponentsInChildren<Transform>().First(t => t.name == "Clock_Pendulum");
+            Vector3 clockFace = RoomModelPrefabs.RoomPoint(435f, 198f, 0f);
+            Vector3 viewer = RoomModelPrefabs.RoomPoint(435f, 170f, 120f);
+            Vector3 right = Vector3.Cross(Vector3.up, (clockFace - viewer).normalized);   // the viewer's right
+            clock.ShowTime(new DateTime(2026, 12, 11, 3, 0, 0), 0f);
+            Vector3 hourTip = HandDirection(hour);
+            Vector3 minuteTip = HandDirection(minute);
+            Debug.Log($"ROOM_SHELL clock 3:00: hour hand toward the viewer's right {Vector3.Dot(hourTip, right):F2}, minute hand up {Vector3.Dot(minuteTip, Vector3.up):F2}");
+            Expect(Vector3.Dot(hourTip, right) > 0.95f && Vector3.Dot(minuteTip, Vector3.up) > 0.95f, "clock at 3:00 shows the hour hand at 3 (clockwise) and the minute hand at 12", failures);
+            Render(output, "clock-0300.png", viewer, clockFace);
+            clock.ShowTime(new DateTime(2026, 12, 11, 10, 10, 0), 0.25f);   // a quarter period: the pendulum at one end
+            Bounds swingA = RendererBounds(bob);
+            Render(output, "clock-1010.png", viewer, clockFace);
+            clock.ShowTime(new DateTime(2026, 12, 11, 10, 10, 0), 0.75f);
+            Bounds swingB = RendererBounds(bob);
+            float travel = Mathf.Abs(swingA.center.x - swingB.center.x);
+            Debug.Log($"ROOM_SHELL clock pendulum: bob centre moves {travel * 100f:F1} cm side to side");
+            Expect(travel > 0.03f, "the pendulum swings", failures);
+            Bounds clockBox = RendererBounds(clock.transform.GetComponentsInChildren<Transform>().First(t => t.name == "Clock"));
+            Expect(swingA.min.x > clockBox.min.x + 0.03f && swingA.max.x < clockBox.max.x - 0.03f &&
+                   swingB.min.x > clockBox.min.x + 0.03f && swingB.max.x < clockBox.max.x - 0.03f, "the pendulum stays inside the case", failures);
+        }
+
+        // The jug stands on the night table.
+        var nightstand = shell.GetComponentsInChildren<Transform>().First(t => t.name.StartsWith("RoomNightstand"));
+        Transform vase = nightstand.Find("Vase");
+        Expect(vase != null && Mathf.Abs(RendererBounds(vase).min.y - 0.60f) < 0.01f, "the jug stands on the night table top", failures);
+        Render(output, "nightstand-vase.png", RoomModelPrefabs.RoomPoint(170f, 120f, 110f), RoomModelPrefabs.RoomPoint(132f, 70f, 20f));
+        Render(output, "painting.png", RoomModelPrefabs.RoomPoint(400f, 150f, 170f), RoomModelPrefabs.RoomPoint(430f, 150f, 300f));
+        Render(output, "room-wide.png", RoomModelPrefabs.RoomPoint(470f, 200f, 280f), RoomModelPrefabs.RoomPoint(150f, 60f, 40f));
         ShaderUtil.allowAsyncCompilation = asyncShaders;
 
         Debug.Log(failures.Count == 0 ? "ROOM_SHELL_OK" : "ROOM_SHELL_FAIL: " + string.Join("; ", failures));
@@ -150,6 +188,9 @@ public static class RoomShellCheck
         fill.intensity = 1.2f;
         fill.transform.position = RoomModelPrefabs.RoomPoint(330f, 180f, 240f);
     }
+
+    // Direction from a hand's pivot to its tip (the hands are modelled pointing up, along local +Y).
+    private static Vector3 HandDirection(Transform hand) => hand.TransformDirection(Vector3.up).normalized;
 
     private static Bounds RendererBounds(Transform t)
     {

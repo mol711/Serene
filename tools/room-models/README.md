@@ -59,6 +59,10 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 | ナイトテーブル `nightstand` | 45 × 41 × 60 | 1,416 | `Nightstand`、`Nightstand_Drawer0` / `1` / `2`（動く） | 仮作成済み（2026-12-11）。引き出しは箱付きで、本体の開口から引き出せる |
 | ドレッサー `dresser` | 100 × 46 × 80 | 1,568 | `Dresser`、`Dresser_DoorLeft` / `Right`（動く） | 仮作成済み（2026-12-11）。両開きの扉、中に棚 1 枚 |
 | ベッド `bed` | 100 × 200 × 110 | 5,336 | `Bed`（枠とマットレス）、`Bed_Duvet`、`Bed_Pillow` | 仮作成済み（2026-12-11）。+X の長い辺に座れる（`FurnitureSeat`） |
+| 振り子時計 `clock` | 40 × 19 × 80 | 1,636 | `Clock`、`Clock_HourHand` / `Clock_MinuteHand` / `Clock_Pendulum`（動く） | 仮作成済み（2026-12-11）。壁掛け。文字盤は目盛りだけ（数字や文字はない） |
+| 絵画 `painting` | 60 × 7 × 50 | 1,700 | `Painting` | 仮作成済み（2026-12-11）。絵は図形で作った仮の夜景（設定画の絵は、利用条件を確かめてから貼る） |
+| ラグ `rug` | 240 × 160 × 1 | 212 | `Rug` | 仮作成済み（2026-12-11）。模様は図形で作った仮のもの |
+| 花瓶 `vase` | 25 × 20 × 42 | 1,220 | `Vase` | 仮作成済み（2026-12-11）。ホーローの水差し。花束はまだない（Tripo 担当） |
 | ほかの家具 | | | | 未着手。寸法は `spec.py` にある |
 
 ## 動く部品
@@ -73,12 +77,14 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 | `Desk_HutchDoor` | 左の縦の辺（前の面） | 縦の軸で 100° 回る |
 | `Nightstand_Drawer0`〜`2` | （動かさない） | 前（−Z）へ 22 cm 滑る |
 | `Dresser_DoorLeft` / `Right` | 外側の縦の辺（前の面） | 縦の軸で 100° 回り、前へ開く |
+| `Clock_HourHand` / `Clock_MinuteHand` | 文字盤の中心 | `FurnitureClock` が、パソコンの時刻に合わせて回す（12 時の向きで作ってある） |
+| `Clock_Pendulum` | 吊り下げる点 | `FurnitureClock` が、左右に ±7°、周期 1 秒で振る |
 
 - 机の引き出しは、まだ前板だけなので動かしていません（引き出しの箱と、本体の開口が要る）。ナイトテーブルの作り方（`roomlib.drawer` と `carcass_with_openings`）で作り直せます。
 - `check_glb.py` は、部品の原点（ノードの移動）を足して大きさを計算します。回転や拡大縮小をしたノードがあれば知らせます（生成スクリプトは使わない）。
 
 - 部屋の原点は床の表面の中央です（`KEEP_ORIGIN`）。窓の壁が Unity の +Z 側、ドアの壁が −Z 側になります。
-- 窓・ドア・カーテンの原点は、開口（カーテンは窓）の中央の下端の、壁の内側の面です（`KEEP_ORIGIN`）。Unity の `RoomShell` Prefab が、部屋の外枠とこの 3 つを配置図どおりに組み合わせます。
+- 窓・ドア・カーテンの原点は、開口（カーテンは窓）の中央の下端の、壁の内側の面です（`KEEP_ORIGIN`）。Unity の `RoomShell` Prefab が、部屋の外枠とこの 3 つ、時計・絵画・ラグを配置図どおりに組み合わせます。花瓶はナイトテーブルの Prefab に載せてあります（ナイトテーブルと一緒に動く）。
 - `compose.py` を実行すると、配置図どおりに家具を部屋に置いた確認用の画像（`room-composed.png`）ができます。
 - 色だけで、木目などの質感はまだ貼っていません。
 - 2026-12-10 に Unity で確認しました（`unity/Assets/Editor/Diagnostics/RoomModelCheck.cs`）。大きさ・正面の向き・表示と、椅子に座る動作は合格です。椅子の前に机があると座りに行けなかったため、立ち位置を椅子の横（0.45 m）にした椅子の Prefab を作りました。GLB を Unity に入れて Prefab にするのは `unity/Assets/Editor/RoomModelPrefabs.cs`（メニュー `Serene > Room Models > Import GLBs and Build Prefabs`）です。Prefab はまだシーンの家具一覧に登録していません。

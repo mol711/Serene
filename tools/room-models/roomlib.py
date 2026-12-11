@@ -359,3 +359,18 @@ def carcass_with_openings(prefix, width_cm, depth_cm, z0_cm, z1_cm, rows_cm, mat
             # Runner board behind each rail, so the drawer above has something to sit on.
             parts.append(box(f"{prefix}Runner{k}", (inner, depth_cm - back_t - 3.0, 1.0), (0, -hd + 3.0 + (depth_cm - back_t - 3.0) / 2, hi - 0.5), mat))
     return parts
+
+
+def extruded_xz(name, profile_xz_cm, y0_cm, y1_cm, mat=None):
+    """Extrude a closed (x, z) polygon along Y from y0 to y1 (an arched crest seen from the front, for example)."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x * CM, y0_cm * CM, z * CM)) for x, z in profile_xz_cm]
+    b = [bm.verts.new((x * CM, y1_cm * CM, z * CM)) for x, z in profile_xz_cm]
+    n = len(a)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(list(reversed(a)))
+    bm.faces.new(b)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _object_from_bmesh(name, bm, mat)
