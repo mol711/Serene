@@ -18,7 +18,8 @@ Usage (uv):
     uv run --no-project --with numpy python -I tools/character-models/fix_armpit_weights.py IN.vrm OUT.vrm
 
 Run it on the original model, not on an already-fixed one (running twice moves the weights again).
-The original Mogana model is in git history (commit c1645b5).
+The original Mogana model (v0.11) is in git history (commit c1645b5). The bundled mogana.vrm is now the
+team's v0.15 (v0.14 skirt spring-bone fix + this armpit fix), which already has this fix: do not run it on that.
 """
 import json
 import struct
