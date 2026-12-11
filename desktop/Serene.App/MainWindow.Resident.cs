@@ -72,7 +72,9 @@ public partial class MainWindow
             else Activate();
         }
 
-        if (residentSettings.LaunchRendererOnStart) TryAutoStartRenderer();
+        // Take over a 3D left running by a crashed Serene before deciding to start one.
+        bool adopted = TryAdoptRunningRenderer();
+        if (!adopted && residentSettings.LaunchRendererOnStart) TryAutoStartRenderer();
     }
 
     private void ShowChatWindow() => ActivateFromOtherInstance();

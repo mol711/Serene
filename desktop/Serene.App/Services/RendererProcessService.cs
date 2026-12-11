@@ -2,6 +2,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Serene.Desktop;
 
@@ -31,7 +33,7 @@ internal sealed class RendererProcessService
         }
     }
 
-    public async Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
+    public Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
         var started = Process.Start(new ProcessStartInfo
@@ -41,21 +43,101 @@ internal sealed class RendererProcessService
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath))!,
             UseShellExecute = false
         }) ?? throw new InvalidOperationException("描画プロセスを開始できませんでした。");
-        process = started;
+        return SuperviseAsync(started, executablePath, onStarted);
+    }
+
+    // Takes over a renderer that is already running (left behind when Serene itself crashed), so that
+    // stop, exit and lock handling reach it and a second copy is not started.
+    public Task<RendererExit> AttachAsync(Process existing, string executablePath, Action onStarted)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");
+        return SuperviseAsync(existing, executablePath, onStarted);
+    }
+
+    // Finds a running process started from executablePath (same full path), or null.
+    public static Process? FindRunning(string executablePath)
+    {
+        string fullPath = Path.GetFullPath(executablePath);
+        Process? found = null;
+        foreach (Process candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(fullPath)))
+        {
+            bool match = false;
+            try
+            {
+                match = found is null && !candidate.HasExited &&
+                    string.Equals(candidate.MainModule?.FileName, fullPath, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Another user's process or one that just exited.
+            }
+            if (match) found = candidate;
+            else candidate.Dispose();
+        }
+        return found;
+    }
+
+    // The command line a running process was started with, or null when Windows does not give it
+    // (another user's process, or one that already exited).
+    public static string? TryReadCommandLine(Process target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        try
+        {
+            SafeProcessHandle handle = target.SafeHandle;
+            int status = NtQueryInformationProcess(handle, ProcessCommandLineInformation, IntPtr.Zero, 0, out int needed);
+            if (needed <= 0 || (status != StatusInfoLengthMismatch && status != StatusBufferTooSmall && status != 0)) return null;
+            IntPtr buffer = Marshal.AllocHGlobal(needed);
+            try
+            {
+                status = NtQueryInformationProcess(handle, ProcessCommandLineInformation, buffer, needed, out _);
+                if (status != 0) return null;
+                // The buffer starts with a UNICODE_STRING (Length in bytes, MaximumLength, pointer to the text).
+                int length = (ushort)Marshal.ReadInt16(buffer);
+                IntPtr text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
+                return text == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUni(text, length / 2);
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private const int ProcessCommandLineInformation = 60;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const int StatusBufferTooSmall = unchecked((int)0xC0000023);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass,
+        IntPtr information, int informationLength, out int returnLength);
+
+    private async Task<RendererExit> SuperviseAsync(Process target, string executablePath, Action onStarted)
+    {
+        process = target;
         ExecutablePath = executablePath;
         try
         {
             onStarted();
-            await started.WaitForExitAsync();
-            return new RendererExit(started.ExitCode, StopRequested);
+            await target.WaitForExitAsync();
+            return new RendererExit(ReadExitCode(target), StopRequested);
         }
         finally
         {
-            started.Dispose();
+            target.Dispose();
             process = null;
             ExecutablePath = null;
             StopRequested = false;
         }
+    }
+
+    // A process Serene did not start may not report its exit code; treat that as a normal exit (no crash restart).
+    private static int ReadExitCode(Process target)
+    {
+        try { return target.ExitCode; }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { return 0; }
     }
 
     // Asks the renderer to close and waits; when it does not exit in time, kills it with its child processes.
