@@ -19,6 +19,7 @@ using UnityEngine;
 //             -roomCheckOut <output dir> [-roomCheckQuit] [-roomCheckVideo] -logFile <log>
 // -roomCheckVideo also writes every frame of each sit + stand at a fixed 30 frames per game second to
 // <output dir>/video/<scenario>/f0000.png (Time.captureFramerate), to be joined into a video with ffmpeg.
+// -roomCheckFps N runs at a fixed N frames per game second without the video (frame-rate checks).
 // Log lines start with ROOM_CHECK. The final line is ROOM_CHECK_OK or ROOM_CHECK_FAIL.
 public static class RoomModelCheck
 {
@@ -29,6 +30,8 @@ public static class RoomModelCheck
     private const string ResultKey = "Serene.RoomModelCheck.Result";
     private const string VideoKey = "Serene.RoomModelCheck.Video";
     private const int VideoFps = 30;
+    // -roomCheckFps N: fixed game time per frame (1/N s) without the video, to check other frame rates.
+    private const string FpsKey = "Serene.RoomModelCheck.Fps";
     private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
     public static void Run()
@@ -44,6 +47,7 @@ public static class RoomModelCheck
               Arg("-roomCheckOut", Path.Combine(root, "artifacts", "room-check")),
               Array.IndexOf(args, "-roomCheckQuit") >= 0);
         SessionState.SetBool(VideoKey, Array.IndexOf(args, "-roomCheckVideo") >= 0);
+        SessionState.SetInt(FpsKey, int.TryParse(Arg("-roomCheckFps", "0"), out int fps) ? fps : 0);
     }
 
     [MenuItem("Serene/Check Room Models (Play)")]
@@ -52,6 +56,7 @@ public static class RoomModelCheck
         string root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
         Start(Path.Combine(root, "artifacts", "room-models"), Path.Combine(root, "artifacts", "room-check"), false);
         SessionState.SetBool(VideoKey, false);
+        SessionState.SetInt(FpsKey, 0);
     }
 
     private static void Start(string models, string output, bool quit)
@@ -97,6 +102,8 @@ public static class RoomModelCheck
         var failures = new List<string>();
         // Video: every player frame is 1/30 s of game time, however long the frame takes to render and save.
         if (SessionState.GetBool(VideoKey, false)) Time.captureFramerate = VideoFps;
+        else if (SessionState.GetInt(FpsKey, 0) > 0) Time.captureFramerate = SessionState.GetInt(FpsKey, 0);
+        if (Time.captureFramerate > 0) Debug.Log($"ROOM_CHECK fixed frame rate {Time.captureFramerate} fps (game time)");
         try
         {
             await Task.Delay(2000);
@@ -244,24 +251,75 @@ public static class RoomModelCheck
     // How far a foot travels over the floor while it is planted (ankle within 1 cm of its floor height),
     // summed over samples, for the frames where the body keeps one facing (within 3 degrees of `facing`): the
     // visible slide. A lifted foot (a step) and turning on the seat move the feet on purpose and are left out.
+    // How far a planted foot gets from the spot where it was put down (the visible slide). A foot counts as
+    // planted when its ankle is within 1 cm of the floor height, the body faces within 3 degrees of `facing`,
+    // and SeatedFootIK is not stepping that foot. The path length (every wobble added up) is logged too, but it
+    // grows with the number of samples, so it is not the pass/fail measure.
+    // Reads the feet in LateUpdate, after the animation and the foot IK of the frame: reading them from the
+    // check's async code can fall between moving the character and animating it, which looks like the feet
+    // lagging one frame behind.
+    private sealed class FootProbe : MonoBehaviour
+    {
+        public Animator Animator;
+        public readonly Vector3[] Feet = new Vector3[2];
+        public readonly Vector3[] Pins = new Vector3[2];
+        public string Mode = "None";
+        public int StepFoot = -1;
+
+        private void LateUpdate()
+        {
+            if (Animator == null) return;
+            Feet[0] = Animator.GetBoneTransform(HumanBodyBones.LeftFoot).position;
+            Feet[1] = Animator.GetBoneTransform(HumanBodyBones.RightFoot).position;
+            var ik = Animator.GetComponent<SeatedFootIK>();
+            Mode = ik != null ? Field(ik, "mode").ToString() : "None";
+            StepFoot = Mode == "Stepping" ? (int)Field(ik, "stepFoot") : -1;
+            if (ik != null) ((Vector3[])Field(ik, "pin")).CopyTo(Pins, 0);
+        }
+
+        public static FootProbe For(Animator animator)
+        {
+            var probe = animator.GetComponent<FootProbe>();
+            if (probe == null) { probe = animator.gameObject.AddComponent<FootProbe>(); probe.Animator = animator; }
+            return probe;
+        }
+    }
+
     private sealed class FootSkate
     {
+        private readonly Vector3?[] anchor = new Vector3?[2];
         private readonly Vector3?[] previous = new Vector3?[2];
-        private readonly float[] travel = new float[2];
-        public float Max => Mathf.Max(travel[0], travel[1]);
+        private readonly float[] away = new float[2];
+        private readonly float[] path = new float[2];
+        private float ikMiss;
+        public float Max => Mathf.Max(away[0], away[1]);
+        public float Path => Mathf.Max(path[0], path[1]);
         public int Samples { get; private set; }
         public string Trace { get; private set; } = "";
+        public string IkMiss { get; private set; } = "IK miss 0.0 cm";
 
         public void Sample(Animator animator, float floorY, float angle, float facing)
         {
+            var probe = FootProbe.For(animator);
+            string mode = probe.Mode;
+            int stepping = probe.StepFoot;
             for (int i = 0; i < 2; i++)
             {
-                Vector3 foot = animator.GetBoneTransform(i == 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot).position;
+                Vector3 foot = probe.Feet[i];
+                if (foot == Vector3.zero) continue;   // the probe has not run yet
                 float ankle = i == 0 ? animator.leftFeetBottomHeight : animator.rightFeetBottomHeight;
-                bool planted = foot.y < floorY + ankle + 0.01f && Mathf.Abs(angle - facing) <= 3f;
-                if (planted && previous[i].HasValue)
-                    travel[i] += Vector3.ProjectOnPlane(foot - previous[i].Value, Vector3.up).magnitude;
-                previous[i] = planted ? foot : (Vector3?)null;
+                bool planted = foot.y < floorY + ankle + 0.01f && Mathf.Abs(angle - facing) <= 3f && stepping != i;
+                if (!planted) { anchor[i] = previous[i] = null; continue; }
+                if (!anchor[i].HasValue) anchor[i] = foot;
+                away[i] = Mathf.Max(away[i], Vector3.ProjectOnPlane(foot - anchor[i].Value, Vector3.up).magnitude);
+                if (previous[i].HasValue) path[i] += Vector3.ProjectOnPlane(foot - previous[i].Value, Vector3.up).magnitude;
+                previous[i] = foot;
+                if (mode == "Pinned")
+                {
+                    Vector3 target = probe.Pins[i];
+                    float miss = Vector3.ProjectOnPlane(foot - target, Vector3.up).magnitude;
+                    if (miss > ikMiss) { ikMiss = miss; IkMiss = $"IK miss {miss * 100f:F1} cm"; }
+                }
             }
             Trace += $" {Max * 100f:F1}";
             Samples++;
@@ -361,9 +419,9 @@ public static class RoomModelCheck
         Expect(fromSide ? endAngle > 60f : endAngle < 20f,
             $"{label} stand-up: {(fromSide ? "turned to the side before standing" : "stood facing the front")} ({endAngle:F0} deg)", failures);
         Expect(offStand < 0.05f, $"{label} stand-up: back at the stand point", failures);
-        Debug.Log($"ROOM_CHECK {label} stand-up: feet moved {upSkate.Max * 100f:F1} cm over the floor while planted, stepping out and standing up " +
+        Debug.Log($"ROOM_CHECK {label} stand-up: planted feet got at most {upSkate.Max * 100f:F1} cm from where they were put down, stepping out and standing up " +
                   $"({upSkate.Samples} samples, turning on the seat left out)");
-        Expect(upSkate.Max < 0.04f, $"{label} stand-up: feet do not slide ({upSkate.Max * 100f:F1} cm)", failures);
+        Expect(upSkate.Max < 0.02f, $"{label} stand-up: feet do not slide ({upSkate.Max * 100f:F1} cm)", failures);
     }
 
     // Lets the character sit on `chair`, records the sitting motion (seq images), and measures:
@@ -431,9 +489,9 @@ public static class RoomModelCheck
         Expect(index == expectedApproach, $"{label}: approach {expectedApproach} was used (got {index})", failures);
         Debug.Log($"ROOM_CHECK {label}: body vs chair front when sitting down started {firstAngle:F0} deg, " +
                   $"largest {maxAngle:F0} deg (90 = back to the seat from a side, 0 = facing the front)");
-        Debug.Log($"ROOM_CHECK {label}: feet moved {sitSkate.Max * 100f:F1} cm over the floor while planted, sitting down and stepping in " +
-                  $"({sitSkate.Samples} samples, turning on the seat left out); per sample cm:{sitSkate.Trace}");
-        Expect(sitSkate.Max < 0.04f, $"{label}: feet do not slide while sitting down ({sitSkate.Max * 100f:F1} cm)", failures);
+        Debug.Log($"ROOM_CHECK {label}: planted feet got at most {sitSkate.Max * 100f:F1} cm from where they were put down, sitting down and stepping in " +
+                  $"({sitSkate.Samples} samples, turning on the seat left out); path {sitSkate.Path * 100f:F1} cm, {sitSkate.IkMiss}; per sample cm:{sitSkate.Trace}");
+        Expect(sitSkate.Max < 0.02f, $"{label}: feet do not slide while sitting down ({sitSkate.Max * 100f:F1} cm)", failures);
         if (expectedApproach > 0)
             Expect(firstAngle > 60f, $"{label}: sat down with the back to the seat ({firstAngle:F0} deg)", failures);
 
