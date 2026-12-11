@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+
+// Edit-mode check of the room shell prefab (RoomModelPrefabs.Build first): puts RoomShell and the furniture
+// prefabs at the spec layout in an empty scene, moves every FurnitureMovingPart closed / half / open,
+// measures where the parts end up and renders views of each state.
+//
+//   Unity.exe -batchmode -quit -projectPath unity -executeMethod RoomShellCheck.Run
+//             -roomCheckOut <dir> -logFile <log>
+// (no -nographics: the check renders images)
+public static class RoomShellCheck
+{
+    private static readonly (string Name, float X, float Z, float Yaw)[] Furniture =
+    {
+        ("RoomDesk", 355f, 27.5f, 0f),
+        ("RoomChair", 355.5f, 92.5f, 180f),
+        ("RoomBookshelf", 480f, 145f, 90f),
+    };
+
+    public static void Run()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-roomCheckOut");
+        string root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+        string output = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(root, "artifacts", "room-check");
+        int failures = Check(Path.Combine(output, "shell"));
+        if (Application.isBatchMode) EditorApplication.Exit(failures == 0 ? 0 : 1);
+    }
+
+    [MenuItem("Serene/Room Models/Check Room Shell (moving parts)")]
+    public static void RunFromMenu()
+    {
+        string root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+        Check(Path.Combine(root, "artifacts", "room-check", "shell"));
+    }
+
+    private static int Check(string output)
+    {
+        Directory.CreateDirectory(output);
+        var failures = new List<string>();
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        var shellPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomModelPrefabs.PrefabPath(RoomModelPrefabs.ShellName));
+        Require(shellPrefab != null, "RoomShell prefab missing: run RoomModelPrefabs.Build first");
+        var shell = (GameObject)PrefabUtility.InstantiatePrefab(shellPrefab);
+        foreach (var (name, x, z, yaw) in Furniture)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomModelPrefabs.PrefabPath(name));
+            Require(prefab != null, "prefab missing: " + name);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, shell.transform);
+            go.transform.localPosition = RoomModelPrefabs.RoomPoint(x, 0f, z);
+            go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+        AddLights();
+
+        // Compile every shader now: the first render otherwise draws with the placeholder shader.
+        bool asyncShaders = ShaderUtil.allowAsyncCompilation;
+        ShaderUtil.allowAsyncCompilation = false;
+        Render(output, "warmup.png", Vector3.up, Vector3.forward);
+        File.Delete(Path.Combine(output, "warmup.png"));
+
+        var parts = shell.GetComponentsInChildren<FurnitureMovingPart>(true);
+        Debug.Log($"ROOM_SHELL moving parts: {string.Join(", ", parts.Select(p => $"{p.name} ({p.Kind}, group {p.Group})"))}");
+        Expect(parts.Length == 6, $"6 moving parts (window x2, door, curtain x2, desk hutch door), found {parts.Length}", failures);
+
+        FurnitureMovingPart Part(string n) => parts.First(p => p.name == n);
+        Bounds B(string n) => RendererBounds(Part(n).transform);
+
+        // Room shell local metres: window wall interior face at z = +1.5, door wall interior face at z = -1.5.
+        float windowLeftEdge = RoomModelPrefabs.RoomPoint(175f, 0f, 0f).x;
+        float windowRightEdge = RoomModelPrefabs.RoomPoint(290f, 0f, 0f).x;
+        float windowCentre = (windowLeftEdge + windowRightEdge) / 2f;
+
+        var views = new (string Name, Vector3 From, Vector3 At)[]
+        {
+            ("window", RoomModelPrefabs.RoomPoint(150f, 150f, 260f), RoomModelPrefabs.RoomPoint(240f, 140f, 0f)),
+            ("door", RoomModelPrefabs.RoomPoint(230f, 150f, 70f), RoomModelPrefabs.RoomPoint(342f, 100f, 300f)),
+            ("desk", RoomModelPrefabs.RoomPoint(250f, 140f, 200f), RoomModelPrefabs.RoomPoint(355f, 90f, 10f)),
+        };
+
+        foreach (var (label, openness) in new[] { ("closed", 0f), ("half", 0.5f), ("open", 1f) })
+        {
+            foreach (var p in parts) p.SetOpenImmediate(openness);
+            Physics.SyncTransforms();
+            foreach (var v in views) Render(output, $"{v.Name}-{label}.png", v.From, v.At);
+
+            Bounds left = B("Curtain_Left"), right = B("Curtain_Right");
+            Bounds leafL = B("Window_LeafLeft"), leafR = B("Window_LeafRight"), door = B("Door_Leaf");
+            Debug.Log($"ROOM_SHELL {label}: curtains x {Cm(left.min.x)}..{Cm(left.max.x)} and {Cm(right.min.x)}..{Cm(right.max.x)} " +
+                      $"(window {Cm(windowLeftEdge)}..{Cm(windowRightEdge)}); window leaves z {Cm(leafL.min.z)}..{Cm(leafL.max.z)} / " +
+                      $"{Cm(leafR.min.z)}..{Cm(leafR.max.z)}; door leaf z {Cm(door.min.z)}..{Cm(door.max.z)} x {Cm(door.min.x)}..{Cm(door.max.x)}");
+            if (openness == 0f)
+            {
+                Expect(Mathf.Abs(left.max.x - windowCentre) < 0.02f && Mathf.Abs(right.min.x - windowCentre) < 0.02f,
+                       "closed curtains meet at the window centre", failures);
+                Expect(leafL.max.z > 1.49f && leafR.max.z > 1.49f && leafL.min.z > 1.45f, "closed window leaves sit in the wall", failures);
+                // The leaf sits 7.5-11.5 cm into the 12 cm wall; its lever handles stand 5.5 cm out of both faces.
+                Expect(door.min.z > -1.70f && door.max.z < -1.50f, "closed door leaf sits in the door opening (levers stand out)", failures);
+            }
+            if (openness == 1f)
+            {
+                Expect(left.max.x <= windowLeftEdge + 0.01f && right.min.x >= windowRightEdge - 0.01f,
+                       "open curtains clear the window opening", failures);
+                Expect(leafL.min.z > 1.5f - 0.6f && leafR.min.z > 1.5f - 0.6f, "open window leaves stay within 60 cm of the wall", failures);
+                Expect(!leafL.Intersects(left) && !leafR.Intersects(right), "open window leaves do not touch the open curtains", failures);
+                // Corridor behind the door: 12 cm wall, then 110 cm deep.
+                Expect(door.max.z < -1.5f && door.min.z > -1.5f - 0.12f - 1.10f, "open door leaf swings outward into the corridor", failures);
+            }
+        }
+        foreach (var p in parts) p.SetOpenImmediate(0f);
+        ShaderUtil.allowAsyncCompilation = asyncShaders;
+
+        Debug.Log(failures.Count == 0 ? "ROOM_SHELL_OK" : "ROOM_SHELL_FAIL: " + string.Join("; ", failures));
+        return failures.Count;
+    }
+
+    private static void AddLights()
+    {
+        RenderSettings.ambientMode = AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.55f, 0.52f, 0.55f);
+        var key = new GameObject("CheckLight").AddComponent<Light>();
+        key.type = LightType.Point;
+        key.range = 8f;
+        key.intensity = 2.5f;
+        key.transform.position = RoomModelPrefabs.RoomPoint(250f, 230f, 150f);
+        var fill = new GameObject("CheckFill").AddComponent<Light>();
+        fill.type = LightType.Point;
+        fill.range = 6f;
+        fill.intensity = 1.2f;
+        fill.transform.position = RoomModelPrefabs.RoomPoint(330f, 180f, 240f);
+    }
+
+    private static Bounds RendererBounds(Transform t)
+    {
+        var renderers = t.GetComponentsInChildren<Renderer>();
+        Bounds b = renderers[0].bounds;
+        foreach (var r in renderers) b.Encapsulate(r.bounds);
+        return b;
+    }
+
+    private static void Render(string output, string file, Vector3 from, Vector3 at)
+    {
+        var go = new GameObject("ShellCheckCamera");
+        var cam = go.AddComponent<Camera>();
+        cam.fieldOfView = 60f;
+        cam.nearClipPlane = 0.05f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.62f, 0.75f, 0.86f);
+        cam.transform.position = from;
+        cam.transform.LookAt(at);
+        var rt = new RenderTexture(960, 600, 24);
+        cam.targetTexture = rt;
+        cam.Render();
+        RenderTexture previous = RenderTexture.active;
+        RenderTexture.active = rt;
+        var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+        tex.Apply();
+        RenderTexture.active = previous;
+        File.WriteAllBytes(Path.Combine(output, file), tex.EncodeToPNG());
+        cam.targetTexture = null;
+        UnityEngine.Object.DestroyImmediate(go);
+        UnityEngine.Object.DestroyImmediate(rt);
+        UnityEngine.Object.DestroyImmediate(tex);
+    }
+
+    private static string Cm(float metres) => $"{metres * 100f:F1}";
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static void Expect(bool condition, string message, List<string> failures)
+    {
+        Debug.Log((condition ? "ROOM_SHELL pass: " : "ROOM_SHELL FAIL: ") + message);
+        if (!condition) failures.Add(message);
+    }
+}

@@ -33,8 +33,14 @@ def read_glb(path):
 
 
 def positions(doc, binary):
+    """Vertex positions of every mesh node, moved by the node's translation (moving parts keep their pivot
+    as a translation; the generators never rotate or scale nodes)."""
     pts = []
-    for mesh in doc.get("meshes", []):
+    for node in doc.get("nodes", []):
+        if "mesh" not in node:
+            continue
+        tx, ty, tz = node.get("translation", (0.0, 0.0, 0.0))
+        mesh = doc["meshes"][node["mesh"]]
         for prim in mesh["primitives"]:
             acc = doc["accessors"][prim["attributes"]["POSITION"]]
             view = doc["bufferViews"][acc["bufferView"]]
@@ -42,7 +48,8 @@ def positions(doc, binary):
             stride = view.get("byteStride", size * 3)
             base = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
             for i in range(acc["count"]):
-                pts.append(struct.unpack_from("<3" + fmt, binary, base + i * stride))
+                x, y, z = struct.unpack_from("<3" + fmt, binary, base + i * stride)
+                pts.append((x + tx, y + ty, z + tz))
     return pts
 
 
@@ -61,7 +68,10 @@ def main(path):
     tris = sum(doc["accessors"][prim["indices"]]["count"] // 3
                for m in doc.get("meshes", []) for prim in m["primitives"] if "indices" in prim)
     print(f"file: {path}")
-    print(f"nodes with a transform: {len(moved)} (0 expected)")
+    turned = [n.get("name") for n in moved if any(k in n for k in ("rotation", "scale", "matrix"))]
+    pivots = [n.get("name") for n in moved if n.get("name") not in turned]
+    print(f"moving parts with a pivot (translation only): {pivots or 'none'}")
+    print(f"nodes rotated or scaled: {turned or 'none'} (none expected)")
     print(f"Unity size cm (x width, y height, z depth): {size_cm}")
     print(f"Unity bounds min y: {lo[1]:.4f} (0 expected = origin at the feet)")
     print(f"Unity centre x/z: {(lo[0] + hi[0]) / 2:.4f} / {(lo[2] + hi[2]) / 2:.4f} (0 expected)")

@@ -1,13 +1,14 @@
 """Writing desk with a hutch. Front (the side you sit at) is Blender -Y; the hutch is at the back (+Y).
 
 Separate objects: the desk body, two big drawers, eight small hutch drawers, the hutch door and the
-desk-top accessories, so drawers can be animated later.
+desk-top accessories. The drawers slide out along -Y from where they are; the hutch door has its origin on
+its hinge (left edge, front face).
 """
 import math
 
 from mathutils import Matrix
 
-from roomlib import (beaded_rod, box, extruded_profile, join, material, sphere, swept, turned)
+from roomlib import (beaded_rod, box, extruded_profile, join, material, set_pivot, sphere, swept, turned)
 from spec import DESK as D, PALETTE
 
 NAME = "Desk"
@@ -126,7 +127,9 @@ def build():
     oval = turned("DoorOval", (0, hy0, hb + 13), (0, hy0 - 0.4, hb + 13), [(0, 4.2), (1, 3.6)], wood_dark, 16)
     oval.data.transform(Matrix.Translation((0, 0, (hb + 13) * 0.01)) @ Matrix.Diagonal((0.8, 1.0, 1.35, 1.0))
                         @ Matrix.Translation((0, 0, -(hb + 13) * 0.01)))
-    parts.append(join("Desk_HutchDoor", [door, oval, _knob("DoorKnob", 5.5, hy0, hb + 12, brass, 0.45)]))
+    hutch_door = join("Desk_HutchDoor", [door, oval, _knob("DoorKnob", 5.5, hy0, hb + 12, brass, 0.45)])
+    # Hinged on the left edge (the knob is on the right), on its front face.
+    parts.append(set_pivot(hutch_door, (-(door_w - 1.2) / 2, hy0, hb)))
 
     # Desk-top accessories (one object).
     acc = []

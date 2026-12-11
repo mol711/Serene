@@ -25,7 +25,8 @@ def reset_scene():
     scene.unit_settings.scale_length = 1.0
 
 
-def material(name, rgb_hex, roughness=0.5, metallic=0.0):
+def material(name, rgb_hex, roughness=0.5, metallic=0.0, alpha=1.0):
+    """Blender's default (no backface culling) exports as glTF doubleSided, which thin cloth relies on."""
     mat = bpy.data.materials.get(name)
     if mat is not None:
         return mat
@@ -38,6 +39,11 @@ def material(name, rgb_hex, roughness=0.5, metallic=0.0):
         bsdf.inputs["Base Color"].default_value = (*linear, 1.0)
         bsdf.inputs["Roughness"].default_value = roughness
         bsdf.inputs["Metallic"].default_value = metallic
+        if alpha < 1.0:
+            bsdf.inputs["Alpha"].default_value = alpha
+    if alpha < 1.0:
+        mat.diffuse_color = (*linear, alpha)
+        mat.surface_render_method = "BLENDED"   # exported as glTF alphaMode BLEND
     return mat
 
 
@@ -175,14 +181,32 @@ def join(name, objects):
     return obj
 
 
+def set_pivot(obj, pivot_cm):
+    """Put the object's origin at pivot_cm (a hinge line, for example) without moving its geometry.
+
+    Moving parts keep this origin in the GLB, so Unity rotates or scales them around it.
+    """
+    p = Vector(pivot_cm) * CM
+    obj.data.transform(Matrix.Translation(-p))
+    obj.location = p
+    obj["pivot"] = True
+    bpy.context.view_layer.update()
+    return obj
+
+
 def origin_to_bottom_center(objects):
     """Move the given objects together so the bottom centre of their bounds sits at the origin."""
+    bpy.context.view_layer.update()
     pts = [o.matrix_world @ Vector(c) for o in objects for c in o.bound_box]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     shift = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
     for o in objects:
-        o.data.transform(Matrix.Translation(-shift))
+        if o.get("pivot"):
+            o.location -= shift          # keep the pivot where it is on the part
+        else:
+            o.data.transform(Matrix.Translation(-shift))
+    bpy.context.view_layer.update()
     return hi - lo
 
 
@@ -192,6 +216,9 @@ def report(objects):
                    max(p.y for p in pts) - min(p.y for p in pts),
                    max(p.z for p in pts) - min(p.z for p in pts)))
     tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objects)
+    pivots = {o.name: [round(v / CM, 1) for v in o.location] for o in objects if o.get("pivot")}
+    if pivots:
+        return {"size_cm": [round(v / CM, 1) for v in size], "triangles": tris, "pivots_cm": pivots}
     return {"size_cm": [round(v / CM, 1) for v in size], "triangles": tris}
 
 

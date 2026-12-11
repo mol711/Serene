@@ -124,8 +124,58 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: -5685779711755601605, guid: 05b5806a4b978e840a0c92dc8beef7ee, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 841859413060114574}
+    - targetCorrespondingSourceObject: {fileID: -5685779711755601605, guid: 05b5806a4b978e840a0c92dc8beef7ee, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7010775527235391604}
   m_SourcePrefab: {fileID: 7446590082972375451, guid: 05b5806a4b978e840a0c92dc8beef7ee, type: 3}
+--- !u!1 &6989861917132757389 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -5685779711755601605, guid: 05b5806a4b978e840a0c92dc8beef7ee, type: 3}
+  m_PrefabInstance: {fileID: 5771634618853073078}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &841859413060114574
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6989861917132757389}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ea078fbbcc5e67d41b319d7ef7d1c2da, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FurnitureMovingPart
+  kind: 0
+  localAxis: {x: 0, y: 1, z: 0}
+  amount: 100
+  seconds: 0.8
+  startOpen: 0
+  group: hutch
+--- !u!65 &7010775527235391604
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6989861917132757389}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 0.148, y: 0.24000001, z: 0.022}
+  m_Center: {x: 0.074, y: 0.125, z: 0.0009999946}
 --- !u!4 &7919159283778240228 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 4467138112451190354, guid: 05b5806a4b978e840a0c92dc8beef7ee, type: 3}

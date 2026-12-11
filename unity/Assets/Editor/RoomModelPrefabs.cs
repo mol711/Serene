@@ -14,12 +14,47 @@ public static class RoomModelPrefabs
 {
     internal const string Folder = "Assets/3Dmodels/Team/Room";
 
-    internal static readonly (string Item, string Name, string ModelId)[] Items =
+    // Editable: the user can move it (EditableFurniture and a selection collider). The room shell, the window,
+    // the door and the curtains are part of the room and stay where RoomShell puts them.
+    internal static readonly (string Item, string Name, string ModelId, bool Editable)[] Items =
     {
-        ("chair", "RoomChair", "room-chair"),
-        ("desk", "RoomDesk", "room-desk"),
-        ("bookshelf", "RoomBookshelf", "room-bookshelf"),
+        ("chair", "RoomChair", "room-chair", true),
+        ("desk", "RoomDesk", "room-desk", true),
+        ("bookshelf", "RoomBookshelf", "room-bookshelf", true),
+        ("room", "RoomShellModel", "", false),
+        ("window", "RoomWindow", "", false),
+        ("door", "RoomDoor", "", false),
+        ("curtain", "RoomCurtain", "", false),
     };
+
+    // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
+    // Unity local axes of the model: front = -Z, room side of the window and door = -Z.
+    // Hinge angles: + turns a part's +X edge toward -Z (Quaternion.AngleAxis around +Y).
+    internal static readonly (string Node, FurnitureMovingPart.MotionKind Kind, Vector3 Axis, float Amount, float Seconds, bool StartOpen, string Group)[] MovingParts =
+    {
+        ("Window_LeafLeft", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 90f, 1.2f, false, "window"),     // opens into the room
+        ("Window_LeafRight", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, -90f, 1.2f, false, "window"),
+        ("Door_Leaf", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 90f, 1.4f, false, "door"),             // opens outward
+        // Curtains: modelled closed; open = gathered to the window edge (OPEN_SCALE in curtain.py).
+        ("Curtain_Left", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
+        ("Curtain_Right", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
+        ("Desk_HutchDoor", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 100f, 0.8f, false, "hutch"),
+    };
+    internal const float CurtainOpenScale = (80f - 115f / 2f) / 80f;
+
+    // Room layout (spec, room cm: x to the right along the window wall, z toward the door wall) to the room
+    // shell's local metres: the shell's origin is the floor centre, the window wall is +Z.
+    internal static Vector3 RoomPoint(float xCm, float yCm, float zCm) => new Vector3((xCm - 250f) / 100f, yCm / 100f, (150f - zCm) / 100f);
+
+    // Parts of RoomShell: model, room position (cm) and yaw (0 = the model's front faces the door, -Z).
+    internal static readonly (string Name, Vector3 RoomCm, float Yaw)[] ShellParts =
+    {
+        ("RoomShellModel", new Vector3(250f, 0f, 150f), 0f),
+        ("RoomWindow", new Vector3(232.5f, 60f, 0f), 0f),
+        ("RoomCurtain", new Vector3(232.5f, 0f, 0f), 0f),
+        ("RoomDoor", new Vector3(342.5f, 0f, 300f), 180f),
+    };
+    internal const string ShellName = "RoomShell";
 
     // Chair seat (local, metres; front = -Z). Front approach: 0.42 m in front of the centre (chair half depth
     // 0.225 m + character radius 0.18 m + margin). Side approaches, tried only when the front is blocked:
@@ -52,7 +87,7 @@ public static class RoomModelPrefabs
     {
         string folderOnDisk = Path.Combine(Path.GetDirectoryName(Application.dataPath), Folder);
         Directory.CreateDirectory(folderOnDisk);
-        foreach (var (item, name, _) in Items)
+        foreach (var (item, name, _, _) in Items)
         {
             string from = Path.Combine(source, item + ".glb");
             if (!File.Exists(from)) throw new FileNotFoundException("Build the models first (tools/room-models/build.py).", from);
@@ -60,7 +95,7 @@ public static class RoomModelPrefabs
         }
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-        foreach (var (item, name, modelId) in Items)
+        foreach (var (item, name, modelId, editable) in Items)
         {
             string glb = $"{Folder}/{name}.glb";
             AssetDatabase.ImportAsset(glb, ImportAssetOptions.ForceUpdate);
@@ -75,14 +110,18 @@ public static class RoomModelPrefabs
                 instance.transform.localRotation = Quaternion.identity;
 
                 Bounds bounds = LocalBounds(root.transform);
-                var box = root.AddComponent<BoxCollider>();
-                box.center = bounds.center;
-                box.size = bounds.size;
+                if (editable)
+                {
+                    var box = root.AddComponent<BoxCollider>();
+                    box.center = bounds.center;
+                    box.size = bounds.size;
 
-                var furniture = root.AddComponent<EditableFurniture>();
-                var so = new SerializedObject(furniture);
-                so.FindProperty("modelId").stringValue = modelId;
-                so.ApplyModifiedPropertiesWithoutUndo();
+                    var furniture = root.AddComponent<EditableFurniture>();
+                    var so = new SerializedObject(furniture);
+                    so.FindProperty("modelId").stringValue = modelId;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
+                int moving = AddMovingParts(root.transform);
 
                 if (item == "chair")
                 {
@@ -100,15 +139,63 @@ public static class RoomModelPrefabs
                 }
 
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath(name));
-                Debug.Log($"ROOM_PREFAB {name}: size {bounds.size * 100f} cm, model id {modelId}");
+                Debug.Log($"ROOM_PREFAB {name}: size {bounds.size * 100f} cm, model id {(editable ? modelId : "(part of the room)")}, moving parts {moving}");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(root);
             }
         }
+        BuildShell();
         AssetDatabase.SaveAssets();
         Debug.Log("ROOM_PREFAB_OK");
+    }
+
+    private static int AddMovingParts(Transform root)
+    {
+        int count = 0;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            foreach (var p in MovingParts)
+            {
+                if (t.name != p.Node) continue;
+                var part = t.gameObject.AddComponent<FurnitureMovingPart>();
+                part.Configure(p.Kind, p.Axis, p.Amount, p.Seconds, p.StartOpen, p.Group);
+                // A collider on the part, so a click on the leaf or curtain can find it later.
+                var mesh = t.GetComponent<MeshFilter>();
+                if (mesh != null && mesh.sharedMesh != null)
+                {
+                    var c = t.gameObject.AddComponent<BoxCollider>();
+                    c.center = mesh.sharedMesh.bounds.center;
+                    c.size = mesh.sharedMesh.bounds.size;
+                }
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // RoomShell: the room shell with its window, curtains and door at the spec layout, as one prefab.
+    private static void BuildShell()
+    {
+        var root = new GameObject(ShellName);
+        try
+        {
+            foreach (var (name, cm, yaw) in ShellParts)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath(name));
+                if (prefab == null) throw new InvalidOperationException("missing prefab " + name);
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
+                go.transform.localPosition = RoomPoint(cm.x, cm.y, cm.z);
+                go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            }
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabPath(ShellName));
+            Debug.Log($"ROOM_PREFAB {ShellName}: {ShellParts.Length} parts");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+        }
     }
 
     private static Bounds LocalBounds(Transform root)

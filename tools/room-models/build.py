@@ -23,7 +23,7 @@ from mathutils import Vector  # noqa: E402
 
 import roomlib  # noqa: E402
 
-ITEMS = ["chair", "desk", "bookshelf", "room"]
+ITEMS = ["chair", "desk", "bookshelf", "room", "window", "door", "curtain"]
 
 
 def render_preview(objects, path):

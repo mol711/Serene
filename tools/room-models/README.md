@@ -45,17 +45,35 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 
 家具を足すときは `items/` にファイルを作り、`build.py` の `ITEMS` に名前を足します。
 
-## 現状（2026-12-10）
+## 現状（2026-12-11）
 
 | 家具 | 大きさ（W × D × H cm） | 三角形 | 別の部品（GLB 内のオブジェクト） | 状態 |
 |---|---|---|---|---|
 | 椅子 `chair` | 45 × 45 × 85 | 1,912 | `Chair` | 仮作成済み |
 | 作業机 `desk` | 111 × 56 × 110（取っ手と脚の張り出しを含む） | 8,112 | `Desk`、`Desk_DrawerLeft` / `Right`、`Desk_SmallDrawer*`（8 つ）、`Desk_HutchDoor`、`Desk_Accessories` | 仮作成済み。脚の彫刻と縄目の飾りは簡単な形 |
 | 本棚 `bookshelf` | 190 × 40 × 240 | 6,156 | `Bookshelf`、`Bookshelf_Books` | 仮作成済み。本の並びは乱数（シード固定）で毎回同じ |
-| 部屋の外枠 `room` | 内寸 500 × 300 × 270（壁の厚み 12 を含めると 524 × 324） | 3,156 | `Room_Floor`、`Room_Wall_Window` / `Door` / `Left` / `Right`、`Room_Ceiling` | 仮作成済み。窓とドアは開口だけ（建具は未作成） |
+| 部屋の外枠 `room` | 内寸 500 × 300 × 270（壁の厚み 12 を含めると 524 × 324） | 3,156 | `Room_Floor`、`Room_Wall_Window` / `Door` / `Left` / `Right`、`Room_Ceiling` | 仮作成済み。窓とドアの開口に、下の窓・ドアをはめる |
+| 窓 `window` | 115 × 13 × 180 | 2,056 | `Window_Frame`、`Window_LeafLeft` / `Right`（動く） | 仮作成済み（2026-12-11）。両開きで、部屋の内側へ開く |
+| ドア `door` | 144 × 124 × 234（外の短い廊下を含む） | 2,084 | `Door_Frame`、`Door_Leaf`（動く）、`Door_Outside` | 仮作成済み（2026-12-11）。外開き。開けたときに何もない空間が見えないよう、外に短い廊下を付けた |
+| カーテン `curtain` | 194 × 17 × 257 | 1,788 | `Curtain_Rail`、`Curtain_Left` / `Right`（動く） | 仮作成済み（2026-12-11）。閉じた形で作り、開けるときは外側の端へ縮める |
 | ほかの家具 | | | | 未着手。寸法は `spec.py` にある |
 
+## 動く部品
+
+動く部品は、GLB の中で別のオブジェクトにし、原点を回る軸や縮む先の端に置きます（`roomlib.set_pivot`）。Unity では `RoomModelPrefabs` が、部品の名前ごとに `FurnitureMovingPart`（開く・閉じる）を付けます。
+
+| 部品 | 原点 | Unity での動き |
+|---|---|---|
+| `Window_LeafLeft` / `Right` | 外側の縦の辺（部屋側の面） | 縦の軸で 90° 回り、部屋の内側へ開く |
+| `Door_Leaf` | 右の縦の辺（部屋から見て。外側の面） | 縦の軸で 90° 回り、外へ開く |
+| `Curtain_Left` / `Right` | 外側の端 | 横方向に縮める（開けると幅 28%。窓の端まで） |
+| `Desk_HutchDoor` | 左の縦の辺（前の面） | 縦の軸で 100° 回る |
+
+- 机の引き出しは、まだ前板だけなので動かしていません（引き出しの箱と、本体の開口が要る）。
+- `check_glb.py` は、部品の原点（ノードの移動）を足して大きさを計算します。回転や拡大縮小をしたノードがあれば知らせます（生成スクリプトは使わない）。
+
 - 部屋の原点は床の表面の中央です（`KEEP_ORIGIN`）。窓の壁が Unity の +Z 側、ドアの壁が −Z 側になります。
+- 窓・ドア・カーテンの原点は、開口（カーテンは窓）の中央の下端の、壁の内側の面です（`KEEP_ORIGIN`）。Unity の `RoomShell` Prefab が、部屋の外枠とこの 3 つを配置図どおりに組み合わせます。
 - `compose.py` を実行すると、配置図どおりに家具を部屋に置いた確認用の画像（`room-composed.png`）ができます。
 - 色だけで、木目などの質感はまだ貼っていません。
 - 2026-12-10 に Unity で確認しました（`unity/Assets/Editor/Diagnostics/RoomModelCheck.cs`）。大きさ・正面の向き・表示と、椅子に座る動作は合格です。椅子の前に机があると座りに行けなかったため、立ち位置を椅子の横（0.45 m）にした椅子の Prefab を作りました。GLB を Unity に入れて Prefab にするのは `unity/Assets/Editor/RoomModelPrefabs.cs`（メニュー `Serene > Room Models > Import GLBs and Build Prefabs`）です。Prefab はまだシーンの家具一覧に登録していません。
