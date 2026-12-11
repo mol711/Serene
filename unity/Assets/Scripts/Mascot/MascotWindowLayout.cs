@@ -58,7 +58,7 @@ namespace Serene.Mascot
             height = ClampHeight(height, workArea);
             int width = WidthFor(height);
             var resized = new MascotRect(current.CenterX - width / 2, current.Bottom - height, width, height);
-            return KeepInside(resized, workArea);
+            return KeepMostlyInside(resized, workArea);
         }
 
         // Wheel notches: positive enlarges. 120 is one notch (WHEEL_DELTA).
@@ -69,6 +69,40 @@ namespace Serene.Mascot
             int height = (int)Math.Round(current.Height * Math.Pow(WheelStep, notches));
             if (height == current.Height) height += Math.Sign(wheelDelta);
             return Resize(current, height, workArea);
+        }
+
+        // The box may hang off the screen: down to a quarter of it still on the screen at the bottom (legs below the
+        // taskbar, or only the upper body peeking up), half of it at the sides; never above the top.
+        public const double MinVisibleBelow = 0.25;
+        public const double MinVisibleSide = 0.5;
+
+        public static MascotRect KeepMostlyInside(MascotRect rect, MascotRect area)
+        {
+            int minX = area.X - (int)Math.Round(rect.Width * (1 - MinVisibleSide));
+            int maxX = area.Right - (int)Math.Round(rect.Width * MinVisibleSide);
+            int maxY = area.Bottom - (int)Math.Round(rect.Height * MinVisibleBelow);
+            int x = Math.Max(minX, Math.Min(rect.X, maxX));
+            int y = Math.Max(area.Y, Math.Min(rect.Y, maxY));
+            return new MascotRect(x, y, rect.Width, rect.Height);
+        }
+
+        // The box's width follows what is drawn (full body is narrow, a face close-up is wider, a wave needs room);
+        // it changes around the center.
+        public const double MinAspect = 0.3;
+        public const double MaxAspect = 1.4;
+
+        public static int WidthForAspect(int height, double aspect) =>
+            Math.Max(1, (int)Math.Round(height * Math.Max(MinAspect, Math.Min(MaxAspect, aspect))));
+
+        public static MascotRect WithWidth(MascotRect rect, int width) =>
+            new MascotRect(rect.CenterX - width / 2, rect.Y, width, rect.Height);
+
+        // Grows at once so nothing is cut, shrinks slowly so it does not flicker.
+        public static double FollowWidth(double current, double target, double deltaSeconds)
+        {
+            if (target >= current) return target;
+            double t = 1 - Math.Exp(-3.0 * Math.Max(0, deltaSeconds));
+            return current + (target - current) * t;
         }
 
         // The box stays fully on the monitor (the window cannot draw outside itself).
@@ -96,10 +130,57 @@ namespace Serene.Mascot
             y = 1f - (box.Bottom - window.Y) / h;
         }
 
-        public static string Serialize(MascotRect rect) =>
-            string.Format(CultureInfo.InvariantCulture, "{{\"version\":1,\"x\":{0},\"y\":{1},\"height\":{2}}}", rect.X, rect.Y, rect.Height);
+        public static string Serialize(MascotRect rect) => Serialize(rect, 0);
+
+        public static string Serialize(MascotRect rect, int zoom) => Serialize(rect, zoom, 0, 0);
+
+        // panX/panY: Ctrl + drag offset of the framing, in millimeters (right / up).
+        public static string Serialize(MascotRect rect, int zoom, int panX, int panY) =>
+            string.Format(CultureInfo.InvariantCulture,
+                "{{\"version\":1,\"x\":{0},\"y\":{1},\"height\":{2},\"zoom\":{3},\"panX\":{4},\"panY\":{5}}}",
+                rect.X, rect.Y, rect.Height, ClampZoom(zoom), panX, panY);
+
+        static readonly Regex PanField = new Regex("\"(panX|panY)\"\\s*:\\s*(-?\\d{1,7})", RegexOptions.CultureInvariant);
+
+        public static void ParsePan(string json, out int panX, out int panY)
+        {
+            panX = panY = 0;
+            if (string.IsNullOrWhiteSpace(json)) return;
+            foreach (Match match in PanField.Matches(json))
+            {
+                int value = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (match.Groups[1].Value == "panX") panX = value; else panY = value;
+            }
+        }
 
         static readonly Regex Field = new Regex("\"(x|y|height)\"\\s*:\\s*(-?\\d{1,7})", RegexOptions.CultureInvariant);
+        static readonly Regex ZoomField = new Regex("\"zoom\"\\s*:\\s*(-?\\d{1,7})", RegexOptions.CultureInvariant);
+
+        // Framing: 0 = full body, 100 = face. Ctrl + wheel changes it by ZoomStep per notch.
+        public const int MaxZoom = 100;
+        public const int ZoomStep = 10;
+        public static int ClampZoom(int zoom) => Math.Max(0, Math.Min(MaxZoom, zoom));
+
+        // Wheel up (positive) moves closer.
+        public static int ZoomByWheel(int zoom, int wheelDelta) => ClampZoom(zoom + wheelDelta * ZoomStep / 120);
+
+        // Files from before framing existed have no zoom: full body.
+        public static int ParseZoom(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return 0;
+            Match match = ZoomField.Match(json);
+            return match.Success ? ClampZoom(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)) : 0;
+        }
+
+        // Height of the framed part of the body. Interpolated on a log scale, so each wheel notch feels like the same
+        // step closer (a straight line would crawl at first and jump at the face).
+        public static double FramedHeight(double fullHeight, double faceHeight, int zoom)
+        {
+            if (fullHeight <= 0) return fullHeight;
+            if (faceHeight <= 0 || faceHeight >= fullHeight) return fullHeight;
+            double t = ClampZoom(zoom) / (double)MaxZoom;
+            return fullHeight * Math.Pow(faceHeight / fullHeight, t);
+        }
 
         // Returns false for missing or broken files; the caller then uses Default.
         public static bool TryParse(string json, out MascotRect rect)
@@ -127,8 +208,97 @@ namespace Serene.Mascot
         {
             int height = ClampHeight(saved.Height, area);
             var rect = new MascotRect(saved.X, saved.Y + saved.Height - height, WidthFor(height), height);
-            return KeepInside(rect, area);
+            // Still on this monitor: it may hang off the edge as it was saved. From a monitor that is gone: fully on.
+            bool onThisMonitor = rect.CenterX >= area.X && rect.CenterX < area.Right && rect.Y >= area.Y && rect.Y < area.Bottom;
+            return onThisMonitor ? KeepMostlyInside(rect, area) : KeepInside(rect, area);
         }
+
+        // A full-screen app (video, game, slides) on the mascot's monitor: its window covers the whole monitor.
+        // A maximized window leaves the taskbar uncovered, so it does not count.
+        public static bool CoversMonitor(MascotRect other, MascotRect monitor) =>
+            other.Width > 0 && other.Height > 0 &&
+            other.X <= monitor.X && other.Y <= monitor.Y && other.Right >= monitor.Right && other.Bottom >= monitor.Bottom;
+
+        // Monitors in reading order (left to right, then top to bottom). Returns the index after the one containing
+        // the point, wrapping around; -1 when there is no other monitor.
+        public static int NextMonitor(System.Collections.Generic.IList<MascotRect> monitors, int x, int y)
+        {
+            if (monitors == null || monitors.Count < 2) return -1;
+            var order = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < monitors.Count; i++) order.Add(i);
+            order.Sort((a, b) => monitors[a].X != monitors[b].X ? monitors[a].X.CompareTo(monitors[b].X) : monitors[a].Y.CompareTo(monitors[b].Y));
+            int current = 0;
+            for (int i = 0; i < order.Count; i++)
+            {
+                MascotRect m = monitors[order[i]];
+                if (x >= m.X && x < m.Right && y >= m.Y && y < m.Bottom) { current = i; break; }
+            }
+            return order[(current + 1) % order.Count];
+        }
+
+        // Moving to another monitor keeps the box at the same relative place in the work area and the same size
+        // (fitted if that monitor is smaller).
+        public static MascotRect MoveToArea(MascotRect box, MascotRect fromArea, MascotRect toArea)
+        {
+            int height = ClampHeight(box.Height, toArea);
+            int width = WidthFor(height);
+            double fx = fromArea.Width > box.Width ? (box.X - fromArea.X) / (double)(fromArea.Width - box.Width) : 1.0;
+            double fy = fromArea.Height > box.Height ? (box.Y - fromArea.Y) / (double)(fromArea.Height - box.Height) : 1.0;
+            fx = Math.Max(0, Math.Min(1, fx));
+            fy = Math.Max(0, Math.Min(1, fy));
+            int x = toArea.X + (int)Math.Round(fx * Math.Max(0, toArea.Width - width));
+            int y = toArea.Y + (int)Math.Round(fy * Math.Max(0, toArea.Height - height));
+            return KeepInside(new MascotRect(x, y, width, height), toArea);
+        }
+
+        // Sitting on an edge: dropping the character with its hips this close to the top edge of a window or the
+        // taskbar makes it sit there.
+        public const int SeatSnapDistance = 48;
+
+        // Finds the edge to sit on for hips at (x, y). windowsTopDown: visible windows from the top of the z-order
+        // down; a window's top edge counts only where no window above it covers it, and not at the top of the
+        // monitor (a maximized window). The taskbar counts when it is at the bottom of the monitor.
+        // Returns the window index, TaskbarSeat for the taskbar, or NoSeat.
+        public const int NoSeat = -1;
+        public const int TaskbarSeat = -2;
+
+        public static int FindSeatEdge(int x, int y, System.Collections.Generic.IList<MascotRect> windowsTopDown,
+            MascotRect monitor, MascotRect workArea, out int edgeY)
+        {
+            edgeY = 0;
+            int best = NoSeat;
+            int bestDistance = SeatSnapDistance + 1;
+            if (workArea.Bottom < monitor.Bottom)
+            {
+                int d = Math.Abs(workArea.Bottom - y);
+                if (d < bestDistance && x >= monitor.X && x < monitor.Right) { best = TaskbarSeat; bestDistance = d; edgeY = workArea.Bottom; }
+            }
+            if (windowsTopDown == null) return best;
+            for (int i = 0; i < windowsTopDown.Count; i++)
+            {
+                MascotRect w = windowsTopDown[i];
+                if (x < w.X || x >= w.Right || w.Y <= monitor.Y + 4 || w.Y >= workArea.Bottom) continue;
+                int d = Math.Abs(w.Y - y);
+                if (d >= bestDistance) continue;
+                bool covered = false;
+                for (int j = 0; j < i && !covered; j++)
+                {
+                    MascotRect above = windowsTopDown[j];
+                    covered = x >= above.X && x < above.Right && w.Y + 4 >= above.Y && w.Y + 4 < above.Bottom;
+                }
+                if (covered) continue;
+                best = i;
+                bestDistance = d;
+                edgeY = w.Y;
+            }
+            return best;
+        }
+
+        // Falling asleep: no keyboard or mouse input for this long.
+        public const double DefaultSleepAfterSeconds = 300;
+
+        public static bool ShouldSleep(double idleSeconds, double sleepAfterSeconds, bool busy) =>
+            !busy && sleepAfterSeconds > 0 && idleSeconds >= sleepAfterSeconds;
 
         // A press becomes a drag once the cursor moves this far (physical pixels).
         public const int DragThreshold = 4;

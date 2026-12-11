@@ -79,6 +79,30 @@ internal static class MascotWindowNative
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr hWnd, string name, IntPtr data);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint Size; public uint Time; }
+    private const int DWMWA_CLOAKED = 14;
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, ref RECT rect, IntPtr data);
+
+    private const uint WM_HOTKEY = 0x0312;
+    private const uint MOD_ALT = 0x0001;
+    private const uint MOD_CONTROL = 0x0002;
+    private const uint MOD_NOREPEAT = 0x4000;
+    private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+    private const int QUNS_PRESENTATION_MODE = 4;
+    public const int MoveMonitorHotKeyId = 0x5301;
+    // Ctrl + Alt + M: move the character to the next monitor.
+    public const uint MoveMonitorKey = 0x4D;
+    public const string HiddenProp = "Serene.Mascot.Hidden";
+    private static int hotKeyPresses;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct DWM_BLURBEHIND
@@ -105,6 +129,8 @@ internal static class MascotWindowNative
     private static IntPtr previousWndProc;
     private static WndProc wndProcDelegate; // kept alive while the window is subclassed
     private static int wheelDelta;
+    private static int zoomDelta;
+    private const long MK_CONTROL = 0x0008;
 
     public static IntPtr FindOwnWindow()
     {
@@ -188,6 +214,9 @@ internal static class MascotWindowNative
 
     public static bool IsLeftButtonDown() => (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 
+    private const int VK_CONTROL = 0x11;
+    public static bool IsControlDown() => (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+
     // The monitor nearest to the point: its whole rectangle and its work area (without the taskbar).
     public static void MonitorAt(int x, int y, out MascotRect monitorRect, out MascotRect workArea)
     {
@@ -211,8 +240,97 @@ internal static class MascotWindowNative
         SetProp(hWnd, BoxPropHeight, new IntPtr(box.Height));
     }
 
+    // True while another app fills the mascot's monitor (full-screen video, game, slides). The desktop itself,
+    // the taskbar and the mascot window do not count.
+    public static bool FullScreenAppOn(IntPtr own, MascotRect monitor)
+    {
+        if (SHQueryUserNotificationState(out int state) == 0 &&
+            (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)) return true;
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero || foreground == own) return false;
+        var name = new StringBuilder(64);
+        GetClassName(foreground, name, name.Capacity);
+        switch (name.ToString())
+        {
+            case "Progman":
+            case "WorkerW":
+            case "Shell_TrayWnd":
+            case "Shell_SecondaryTrayWnd":
+                return false;
+        }
+        return MascotWindowLayout.CoversMonitor(GetRect(foreground), monitor);
+    }
+
+    // Hidden = fully transparent layer and click-through; the bubble reads the property and hides too.
+    public static void SetHidden(IntPtr hWnd, bool hidden)
+    {
+        SetLayeredWindowAttributes(hWnd, 0, hidden ? (byte)0 : (byte)255, LWA_ALPHA);
+        SetProp(hWnd, HiddenProp, new IntPtr(hidden ? 1 : 0));
+    }
+
+    public static System.Collections.Generic.List<MascotRect> Monitors()
+    {
+        var list = new System.Collections.Generic.List<MascotRect>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr hdc, ref RECT r, IntPtr data) =>
+        {
+            list.Add(new MascotRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    // Windows a character could sit on, top of the z-order first: visible, not minimized or cloaked (other virtual
+    // desktops, suspended apps), not tool windows (the bubble, palettes), not the desktop or taskbar, not our own.
+    public static void SeatableWindows(IntPtr own, System.Collections.Generic.List<IntPtr> handles,
+        System.Collections.Generic.List<MascotRect> rects)
+    {
+        handles.Clear();
+        rects.Clear();
+        var name = new StringBuilder(64);
+        EnumWindows((hWnd, _) =>
+        {
+            if (hWnd == own || !IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+            if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            long ex = GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64();
+            if ((ex & WS_EX_TOOLWINDOW) != 0 || (ex & WS_EX_NOACTIVATE) != 0) return true;
+            name.Length = 0;
+            GetClassName(hWnd, name, name.Capacity);
+            string cls = name.ToString();
+            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
+            MascotRect r = GetRect(hWnd);
+            if (r.Width < 120 || r.Height < 60) return true;
+            handles.Add(hWnd);
+            rects.Add(r);
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    // Still there and where: false when closed, hidden or minimized.
+    public static bool TryGetSeatWindow(IntPtr hWnd, out MascotRect rect)
+    {
+        rect = default;
+        if (hWnd == IntPtr.Zero || !IsWindowVisible(hWnd) || IsIconic(hWnd)) return false;
+        rect = GetRect(hWnd);
+        return rect.Width > 0;
+    }
+
+    public static double IdleSeconds()
+    {
+        var info = new LASTINPUTINFO { Size = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return 0;
+        return unchecked((uint)Environment.TickCount - info.Time) / 1000.0;
+    }
+
+    public static bool RegisterMoveMonitorHotKey(IntPtr hWnd) =>
+        RegisterHotKey(hWnd, MoveMonitorHotKeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, MoveMonitorKey);
+
+    public static int TakeHotKeyPresses() => Interlocked.Exchange(ref hotKeyPresses, 0);
+
     // Wheel notches received since the last call (the window gets wheel input while the cursor is on the character).
     public static int TakeWheelDelta() => Interlocked.Exchange(ref wheelDelta, 0);
+
+    // Wheel notches with Ctrl held (framing: closer / farther).
+    public static int TakeZoomDelta() => Interlocked.Exchange(ref zoomDelta, 0);
 
     private static void Subclass(IntPtr hWnd)
     {
@@ -224,6 +342,7 @@ internal static class MascotWindowNative
     public static void Unsubclass(IntPtr hWnd)
     {
         if (previousWndProc == IntPtr.Zero) return;
+        UnregisterHotKey(hWnd, MoveMonitorHotKeyId);
         SetWindowLongPtr(hWnd, GWLP_WNDPROC, previousWndProc);
         previousWndProc = IntPtr.Zero;
     }
@@ -231,10 +350,17 @@ internal static class MascotWindowNative
     [AOT.MonoPInvokeCallback(typeof(WndProc))]
     private static IntPtr HookedWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (msg == WM_HOTKEY && wParam.ToInt64() == MoveMonitorHotKeyId)
+        {
+            Interlocked.Increment(ref hotKeyPresses);
+            return IntPtr.Zero;
+        }
         if (msg == WM_MOUSEWHEEL)
         {
             short delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-            Interlocked.Add(ref wheelDelta, delta);
+            bool control = (wParam.ToInt64() & MK_CONTROL) != 0;
+            if (control) Interlocked.Add(ref zoomDelta, delta);
+            else Interlocked.Add(ref wheelDelta, delta);
         }
         return CallWindowProc(previousWndProc, hWnd, msg, wParam, lParam);
     }

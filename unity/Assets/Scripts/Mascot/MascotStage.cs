@@ -1,9 +1,11 @@
 using System.Collections;
 using System.Text;
+using Serene.Mascot;
 using Serene.Shared.Contract;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UniVRM10;
 
 // What mascot mode draws: only the character, framed full-body by its own camera on a transparent background.
 // The room keeps running (layout, pipe, furniture) but is not drawn; the room camera and screen UI are turned off.
@@ -42,8 +44,14 @@ public sealed class MascotStage : MonoBehaviour
     private Vector3 smoothedCenter;
     private float smoothedHeight;
     private bool framed;
+    private float standingFullHeight;
 
     public Camera Camera => mascotCamera;
+
+    // Framing, 0 = full body, 1 = face (MascotWindow sets it from Ctrl + wheel). The framed height follows it smoothly.
+    public float Zoom { get; set; }
+    // Face framing: from the shoulders to the top of the head.
+    private const float FaceBelowNeck = 0.7f;
 
     private void Awake()
     {
@@ -125,7 +133,92 @@ public sealed class MascotStage : MonoBehaviour
         RenderSettings.ambientIntensity = 1f;
     }
 
-    public void SetViewport(Rect viewport) => mascotCamera.rect = viewport;
+    // The box can hang off the screen (below the taskbar): the camera draws only the part on the screen, with the
+    // projection of the whole box cut to that part, so nothing is squeezed.
+    private Rect fullViewport = new Rect(0f, 0f, 1f, 1f);
+
+    public void SetViewport(Rect full)
+    {
+        fullViewport = full;
+        float x0 = Mathf.Max(0f, full.xMin), y0 = Mathf.Max(0f, full.yMin);
+        float x1 = Mathf.Min(1f, full.xMax), y1 = Mathf.Min(1f, full.yMax);
+        if (x1 <= x0 || y1 <= y0 || full.width <= 0f || full.height <= 0f) return;
+        mascotCamera.rect = Rect.MinMaxRect(x0, y0, x1, y1);
+        bool cropped = x0 > full.xMin || y0 > full.yMin || x1 < full.xMax || y1 < full.yMax;
+        if (!cropped)
+        {
+            mascotCamera.ResetProjectionMatrix();
+            return;
+        }
+        float near = mascotCamera.nearClipPlane;
+        float t = near * Mathf.Tan(mascotCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float aspect = full.width * Screen.width / Mathf.Max(1f, full.height * Screen.height);
+        float r = t * aspect;
+        float u0 = (x0 - full.xMin) / full.width, u1 = (x1 - full.xMin) / full.width;
+        float v0 = (y0 - full.yMin) / full.height, v1 = (y1 - full.yMin) / full.height;
+        mascotCamera.projectionMatrix = Matrix4x4.Frustum(-r + 2f * r * u0, -r + 2f * r * u1,
+            -t + 2f * t * v0, -t + 2f * t * v1, near, mascotCamera.farClipPlane);
+    }
+
+    // Viewport point of the cropped camera -> fraction of the whole box (0..1, bottom to top).
+    private float BoxFractionY(float croppedViewportY)
+    {
+        Rect shown = mascotCamera.rect;
+        float screenY = shown.yMin + croppedViewportY * shown.height;
+        return fullViewport.height > 0f ? (screenY - fullViewport.yMin) / fullViewport.height : croppedViewportY;
+    }
+
+    // Ctrl + drag offset of the framing in meters (x: right, y: up). Clamped to the body every frame.
+    public Vector2 Pan { get; set; }
+
+    public void PanByPixels(int dxPixels, int dyPixels, int boxHeightPixels)
+    {
+        if (!framed || boxHeightPixels <= 0) return;
+        float metersPerPixel = smoothedHeight * FrameMargin / boxHeightPixels;
+        // The picture follows the cursor: the camera moves the other way.
+        Pan += new Vector2(-dxPixels * metersPerPixel, dyPixels * metersPerPixel);
+    }
+
+    // Width / height the box needs for what is drawn now: the bones in the framed height, with room for the hair
+    // around the head and for hands, skirt and shoes around the others.
+    public float DesiredAspect { get; private set; } = MascotWindowLayout.WidthRatio;
+    private const float HeadTopRatio = 0.17f;
+    private const float TopMargin = 0.03f;
+    private const float HeadRoom = 0.11f;
+    private const float LimbRoom = 0.05f;
+    private const float SideMargin = 1.12f;
+    private static readonly HumanBodyBones[] WidthBones =
+    {
+        HumanBodyBones.Hips, HumanBodyBones.Chest, HumanBodyBones.Neck,
+        HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+        HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightHand,
+        HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+        HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+    };
+
+    private float MeasureAspect(float feetY, float top, float bodyHeight)
+    {
+        if (animator == null || !animator.isHuman) return MascotWindowLayout.WidthRatio;
+        Vector3 c = mascotCamera.transform.position - viewDirection * Vector3.Dot(mascotCamera.transform.position - smoothedCenter, viewDirection);
+        Vector3 right = mascotCamera.transform.right;
+        float frameHalf = smoothedHeight * FrameMargin * 0.5f;
+        float bottomY = c.y - frameHalf, topY = c.y + frameHalf;
+        float half = 0f;
+        foreach (HumanBodyBones bone in WidthBones)
+        {
+            Transform t = animator.GetBoneTransform(bone);
+            if (t == null || t.position.y < bottomY - bodyHeight * LimbRoom || t.position.y > topY + bodyHeight * LimbRoom) continue;
+            half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(t.position - c, right)) + bodyHeight * LimbRoom);
+        }
+        Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+        if (head != null && head.position.y > bottomY - bodyHeight * HeadRoom)
+            half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(head.position - c, right)) + bodyHeight * HeadRoom);
+        if (half <= 0f) return MascotWindowLayout.WidthRatio;
+        return 2f * half * SideMargin / (smoothedHeight * FrameMargin);
+    }
+
+    // Off while a full-screen app is in front: the clear camera keeps the window transparent, the character is not drawn.
+    public void SetVisible(bool visible) => mascotCamera.enabled = visible;
 
     // One log line a few seconds after start: cameras and the alpha of a background and a box pixel.
     private IEnumerator LogDiagnostics()
@@ -161,6 +254,25 @@ public sealed class MascotStage : MonoBehaviour
             if (c.a > 0 && c.a < 250) partial++;
             if (Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > c.a + 8) brighter++;
         }
+        // Drawn extent inside the box (rows/columns from the top-left) and the bones, to tune the framing.
+        int minX = bw, maxX = -1, minRow = bh, maxRow = -1;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i].a == 0) continue;
+            int px = i % bw, row = bh - 1 - i / bw;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (row < minRow) minRow = row;
+            if (row > maxRow) maxRow = row;
+        }
+        log.Append($" | drawnExtent x={minX}..{maxX} rows={minRow}..{maxRow} of {bw}x{bh}");
+        if (actions != null && animator != null && animator.isHuman)
+        {
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            var b = new Bounds(actions.transform.position, Vector3.zero);
+            foreach (Renderer rr in actions.GetComponentsInChildren<Renderer>()) b.Encapsulate(rr.bounds);
+            log.Append($" | feetY={actions.transform.position.y:F3} headY={(head != null ? head.position.y : 0f):F3} boundsMin={b.min} boundsMax={b.max}");
+        }
         Destroy(area);
         log.Append($" | boxPixels={pixels.Length} drawn={drawn} glow={glow} partial={partial} brighter={brighter}");
         Debug.Log(log.ToString());
@@ -185,6 +297,7 @@ public sealed class MascotStage : MonoBehaviour
                 foreach (MonoBehaviour component in actions.GetComponents<MonoBehaviour>())
                     if (component is ICharacterExpressionTarget target) { expressions = target; break; }
             framed = false;
+            vrm = null;
             if (actions != null) { PlaceOnStage(actions.transform); SoftenRimLight(actions.transform); }
         }
         if (actions != null)
@@ -290,12 +403,41 @@ public sealed class MascotStage : MonoBehaviour
         Vector3 feet = root.position;
         Transform head = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
         Transform hips = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
-        // Top of the head is a little above the head bone.
+        // Top of the head (with the hair) is about 17% of the head bone height above it (measured with Shino),
+        // plus a margin that does not shrink when zooming in, so the hair is not cut.
+        Transform neck = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
         float headY = head != null ? head.position.y : feet.y + 1.5f;
-        float top = headY + (headY - feet.y) * 0.12f;
-        float height = Mathf.Max(0.3f, top - feet.y);
-        Vector3 axis = hips != null ? new Vector3(hips.position.x, 0f, hips.position.z) : new Vector3(feet.x, 0f, feet.z);
-        Vector3 center = new Vector3(axis.x, feet.y + height * 0.5f, axis.z);
+        float top = headY + (headY - feet.y) * HeadTopRatio;
+        top += (top - feet.y) * TopMargin;
+        float fullHeight = Mathf.Max(0.3f, top - feet.y);
+        // Sitting lowers the head; framing the sitting body would draw the character bigger. Keep the standing
+        // height while sitting (except when zoomed toward the face), so the size on the screen does not change.
+        float headTop = top;
+        if (IsSitting && standingFullHeight > 0f)
+        {
+            fullHeight = standingFullHeight;
+            top = Mathf.Lerp(feet.y + standingFullHeight, headTop, Mathf.Clamp01(Zoom));
+        }
+        else if (actions.CurrentAction == CharacterAction.Idle)
+        {
+            standingFullHeight = fullHeight;
+        }
+        float neckY = neck != null ? neck.position.y : headY - fullHeight * 0.05f;
+        float faceHeight = (headTop - neckY) * (1f + FaceBelowNeck);
+        int zoomStep = Mathf.RoundToInt(Mathf.Clamp01(Zoom) * MascotWindowLayout.MaxZoom);
+        float height = Mathf.Max(0.1f, (float)MascotWindowLayout.FramedHeight(fullHeight, faceHeight, zoomStep));
+        // The top of the head stays near the top of the box while zooming; the bottom edge rises.
+        Vector3 hipsAxis = hips != null ? new Vector3(hips.position.x, 0f, hips.position.z) : new Vector3(feet.x, 0f, feet.z);
+        Vector3 headAxis = head != null ? new Vector3(head.position.x, 0f, head.position.z) : hipsAxis;
+        Vector3 axis = Vector3.Lerp(hipsAxis, headAxis, Mathf.Clamp01(Zoom));
+        Vector3 center = new Vector3(axis.x, top - height * 0.5f, axis.z);
+
+        // Ctrl + drag: look at another part. The frame stays on the body (between the feet and the top of the head,
+        // and within half a body height to the sides).
+        Vector3 right = framed ? mascotCamera.transform.right : Vector3.right;
+        float maxDown = Mathf.Max(0f, (top - feet.y) - height);
+        Pan = new Vector2(Mathf.Clamp(Pan.x, -fullHeight * 0.5f, fullHeight * 0.5f), Mathf.Clamp(Pan.y, -maxDown, 0f));
+        center += right * Pan.x + Vector3.up * Pan.y;
 
         if (!framed)
         {
@@ -318,11 +460,82 @@ public sealed class MascotStage : MonoBehaviour
         float distance = smoothedHeight * FrameMargin * 0.5f / Mathf.Tan(halfFov);
         mascotCamera.transform.position = smoothedCenter + viewDirection * distance;
         mascotCamera.transform.rotation = Quaternion.LookRotation(-viewDirection, Vector3.up);
+        DesiredAspect = MeasureAspect(feet.y, top, fullHeight);
         // From the viewer's side: the light turns with the camera, so it always comes from in front of the screen.
         keyLight.transform.rotation = mascotCamera.transform.rotation * Quaternion.Euler(KeyLightPitch, KeyLightYaw, 0f);
+        UpdateDoze();
     }
 
     // Clicking the character: a smile and the next gesture (gestures only start from standing idle).
+    // --- Drag, sitting on edges, dozing -------------------------------------------------------------------------
+
+    // The box moved on the screen by (dx, dy) pixels: move the character (and the camera with it) by the same amount
+    // in the world. The picture does not change, but the hair and skirt springs feel the motion and sway.
+    public void Nudge(int dxPixels, int dyPixels, int boxHeightPixels)
+    {
+        if (actions == null || !framed || boxHeightPixels <= 0 || (dxPixels == 0 && dyPixels == 0)) return;
+        float metersPerPixel = smoothedHeight * FrameMargin / boxHeightPixels;
+        // Sideways only: moving the character up and down fought the code that keeps it on the floor and made the
+        // picture shake (seen when zoomed in).
+        if (dxPixels == 0) return;
+        Vector3 delta = mascotCamera.transform.right * dxPixels * metersPerPixel;
+        actions.transform.position += delta;
+        smoothedCenter += delta;
+    }
+
+    public bool IsSitting => actions != null && actions.CurrentAction == CharacterAction.Sitting;
+
+    public bool Sit() => actions != null && (IsSitting || actions.TrySetAction(CharacterAction.Sitting));
+
+    public void Stand()
+    {
+        if (IsSitting) actions.TrySetAction(CharacterAction.Idle);
+    }
+
+    // Where the hips are drawn, as a fraction of the box height from its top (0 = top, 1 = bottom).
+    public bool TryGetHipsFromTop(out float fraction)
+    {
+        fraction = 0f;
+        Transform hips = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+        if (hips == null || !framed) return false;
+        Vector3 viewport = mascotCamera.WorldToViewportPoint(hips.position);
+        fraction = 1f - BoxFractionY(viewport.y);
+        return viewport.z > 0f;
+    }
+
+    // Dozing: the eyes close and the head drops a little, breathing slowly. Any input wakes the character.
+    private const float DozeHeadAngle = 16f;
+    private const float DozeBreathAngle = 2.5f;
+    private const float DozeFadeSeconds = 1.5f;
+    private bool sleeping;
+    private float sleepAmount;
+    private Vrm10Instance vrm;
+    public bool IsSleeping => sleeping;
+
+    public void SetSleeping(bool value)
+    {
+        if (sleeping == value) return;
+        sleeping = value;
+        Debug.Log(value ? "[Mascot] dozing off" : "[Mascot] awake");
+    }
+
+    private void UpdateDoze()
+    {
+        float target = sleeping ? 1f : 0f;
+        float previous = sleepAmount;
+        sleepAmount = Mathf.MoveTowards(sleepAmount, target, Time.unscaledDeltaTime / DozeFadeSeconds);
+        if (actions == null || (previous <= 0f && sleepAmount <= 0f)) return;
+        if (vrm == null) vrm = actions.GetComponentInChildren<Vrm10Instance>();
+        // Only while dozing or waking up: other expressions keep the blink weight otherwise.
+        if (vrm != null && vrm.Runtime != null && vrm.Runtime.Expression != null)
+            vrm.Runtime.Expression.SetWeight(ExpressionKey.Blink, sleepAmount);
+        if (sleepAmount <= 0f) return;
+        Transform neck = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
+        if (neck == null) return;
+        float breath = Mathf.Sin(Time.unscaledTime * 0.9f) * DozeBreathAngle;
+        neck.rotation = Quaternion.AngleAxis((DozeHeadAngle + breath) * sleepAmount, actions.transform.right) * neck.rotation;
+    }
+
     public void React()
     {
         if (actions == null) return;
