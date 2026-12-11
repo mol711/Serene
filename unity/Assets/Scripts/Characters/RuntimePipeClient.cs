@@ -385,6 +385,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ModelSet:
                 ExecuteModelSet(message, command, args);
                 return;
+            case CommandVerbs.MascotMoveDisplay:
+                // Only the mascot window can move between monitors; with one monitor there is nowhere to go.
+                MascotWindow window = MascotRuntime.IsActive ? MascotWindow.Current : null;
+                if (window == null || !window.MoveToNextMonitor())
+                {
+                    Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+                    return;
+                }
+                Result(message, command, ResultStatus.Accepted, null);
+                Result(message, command, ResultStatus.Completed, null);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
