@@ -297,6 +297,30 @@ public static class RoomModelCheck
         public readonly Vector3[] Pins = new Vector3[2];
         public string Mode = "None";
         public int StepFoot = -1;
+        // Since the last Take(): was the foot ever the stepping foot, and how high did it get. The check samples
+        // every 0.1 s and renders images in between, so a whole step can fit between two samples; without this
+        // a foot lifted and put down elsewhere would look like a planted foot that slid.
+        private readonly bool[] steppedSince = new bool[2];
+        private readonly float[] highestSince = { float.MinValue, float.MinValue };
+        // How far the body turned (degrees, summed over frames) since the last TakeTurn(): feet move on purpose
+        // while she turns on the seat, and a sample can land just before the turn ends.
+        private float turnedSince;
+        private float lastYaw = float.NaN;
+
+        public (bool Stepped, float Highest) Take(int i)
+        {
+            var r = (steppedSince[i], highestSince[i]);
+            steppedSince[i] = false;
+            highestSince[i] = float.MinValue;
+            return r;
+        }
+
+        public float TakeTurn()
+        {
+            float r = turnedSince;
+            turnedSince = 0f;
+            return r;
+        }
 
         private void LateUpdate()
         {
@@ -307,6 +331,14 @@ public static class RoomModelCheck
             Mode = ik != null ? Field(ik, "mode").ToString() : "None";
             StepFoot = Mode == "Stepping" ? (int)Field(ik, "stepFoot") : -1;
             if (ik != null) ((Vector3[])Field(ik, "pin")).CopyTo(Pins, 0);
+            float yaw = Animator.transform.eulerAngles.y;
+            if (!float.IsNaN(lastYaw)) turnedSince += Mathf.Abs(Mathf.DeltaAngle(lastYaw, yaw));
+            lastYaw = yaw;
+            for (int i = 0; i < 2; i++)
+            {
+                if (StepFoot == i) steppedSince[i] = true;
+                highestSince[i] = Mathf.Max(highestSince[i], Feet[i].y);
+            }
         }
 
         public static FootProbe For(Animator animator)
@@ -335,12 +367,17 @@ public static class RoomModelCheck
             var probe = FootProbe.For(animator);
             string mode = probe.Mode;
             int stepping = probe.StepFoot;
+            bool turned = probe.TakeTurn() > 1f;
             for (int i = 0; i < 2; i++)
             {
                 Vector3 foot = probe.Feet[i];
                 if (foot == Vector3.zero) continue;   // the probe has not run yet
                 float ankle = i == 0 ? animator.leftFeetBottomHeight : animator.rightFeetBottomHeight;
+                var (stepped, highest) = probe.Take(i);
                 bool planted = foot.y < floorY + ankle + 0.01f && Mathf.Abs(angle - facing) <= 3f && stepping != i;
+                // Lifted or stepped at any frame since the last sample: a new placement, not a slide.
+                // Turning on the seat since the last sample: the feet are being turned with her, not slid.
+                if (planted && (stepped || turned || highest >= floorY + ankle + 0.01f)) anchor[i] = previous[i] = null;
                 if (!planted) { anchor[i] = previous[i] = null; continue; }
                 if (!anchor[i].HasValue) anchor[i] = foot;
                 away[i] = Mathf.Max(away[i], Vector3.ProjectOnPlane(foot - anchor[i].Value, Vector3.up).magnitude);
@@ -484,7 +521,7 @@ public static class RoomModelCheck
             $"{label} stand-up: {(fromSide ? "turned to the side before standing" : "stood facing the front")} ({endAngle:F0} deg)", failures);
         Expect(offStand < 0.05f, $"{label} stand-up: back at the stand point", failures);
         Debug.Log($"ROOM_CHECK {label} stand-up: planted feet got at most {upSkate.Max * 100f:F1} cm from where they were put down, stepping out and standing up " +
-                  $"({upSkate.Samples} samples, turning on the seat left out)");
+                  $"({upSkate.Samples} samples, turning on the seat left out); per sample cm:{upSkate.Trace}");
         Expect(upSkate.Max < 0.02f, $"{label} stand-up: feet do not slide ({upSkate.Max * 100f:F1} cm)", failures);
     }
 
