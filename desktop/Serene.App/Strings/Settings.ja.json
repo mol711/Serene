@@ -136,6 +136,8 @@
   "residentCloseToTray": "閉じるボタンでタスクトレイにしまう",
   "residentCloseToTrayHint": "オフにすると、閉じるボタンで Serene を終了します。オンのときは、タスクトレイのアイコンを右クリックして「Serene を終了」を選びます。",
   "residentLaunchRenderer": "Serene の起動時に 3D も起動する",
+  "residentMascotMode": "マスコット表示（キャラクターだけをデスクトップの最前面に出す）",
+  "residentMascotModeHint": "部屋は表示しません。キャラクターをドラッグで移動、ホイールで拡大・縮小、クリックで反応します。返答は吹き出しでも表示します。3D の起動中に切り替えると 3D を起動し直します。",
   "residentAutostartFailed": "Windows の起動設定を変更できませんでした。",
   "residentSaveFailed": "設定を保存できませんでした。",
   "residentSaved": "保存しました。",

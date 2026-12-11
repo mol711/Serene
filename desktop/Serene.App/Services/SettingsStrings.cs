@@ -152,6 +152,8 @@ internal sealed record SettingsStrings
     public string ResidentCloseToTray { get; init; } = "閉じるボタンでタスクトレイにしまう";
     public string ResidentCloseToTrayHint { get; init; } = "オフにすると、閉じるボタンで Serene を終了します。オンのときは、タスクトレイのアイコンを右クリックして「Serene を終了」を選びます。";
     public string ResidentLaunchRenderer { get; init; } = "Serene の起動時に 3D も起動する";
+    public string ResidentMascotMode { get; init; } = "マスコット表示（キャラクターだけをデスクトップの最前面に出す）";
+    public string ResidentMascotModeHint { get; init; } = "部屋は表示しません。キャラクターをドラッグで移動、ホイールで拡大・縮小、クリックで反応します。返答は吹き出しでも表示します。3D の起動中に切り替えると 3D を起動し直します。";
     public string ResidentAutostartFailed { get; init; } = "Windows の起動設定を変更できませんでした。";
     public string ResidentSaveFailed { get; init; } = "設定を保存できませんでした。";
     public string ResidentSaved { get; init; } = "保存しました。";
@@ -460,6 +462,8 @@ internal sealed record SettingsStrings
                 ResidentCloseToTray = ReadString(obj, "residentCloseToTray", Default.ResidentCloseToTray),
                 ResidentCloseToTrayHint = ReadString(obj, "residentCloseToTrayHint", Default.ResidentCloseToTrayHint),
                 ResidentLaunchRenderer = ReadString(obj, "residentLaunchRenderer", Default.ResidentLaunchRenderer),
+                ResidentMascotMode = ReadString(obj, "residentMascotMode", Default.ResidentMascotMode),
+                ResidentMascotModeHint = ReadString(obj, "residentMascotModeHint", Default.ResidentMascotModeHint),
                 ResidentAutostartFailed = ReadString(obj, "residentAutostartFailed", Default.ResidentAutostartFailed),
                 ResidentSaveFailed = ReadString(obj, "residentSaveFailed", Default.ResidentSaveFailed),
                 ResidentSaved = ReadString(obj, "residentSaved", Default.ResidentSaved),

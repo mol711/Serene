@@ -45,6 +45,21 @@
                           Unchecked="ResidentOption_Changed" />
         </Border>
 
+        <Border Style="{StaticResource SettingsDevCardStyle}">
+            <StackPanel>
+                <CheckBox x:Name="MascotModeCheckBox"
+                          AutomationProperties.AutomationId="MascotModeCheckBox"
+                          FontSize="{StaticResource SettingsBodyFontSize}"
+                          Foreground="{StaticResource SettingsValueTextBrush}"
+                          Checked="ResidentOption_Changed"
+                          Unchecked="ResidentOption_Changed" />
+                <TextBlock x:Name="MascotModeHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
+            </StackPanel>
+        </Border>
+
         <TextBlock x:Name="ResultText"
                    AutomationProperties.AutomationId="ResidentResultText"
                    Style="{StaticResource SettingsMutedTextStyle}"

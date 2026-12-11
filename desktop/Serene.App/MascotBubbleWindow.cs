@@ -1,0 +1,170 @@
+#nullable enable
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Serene.Desktop;
+
+// Speech bubble next to the mascot (mascot mode only). Transparent, topmost, never takes focus,
+// and clicks go through it. It follows the character box while visible. The full reply stays in the chat window.
+internal sealed class MascotBubbleWindow : Window
+{
+    public const int MaxCharacters = 140;
+    private static readonly TimeSpan FollowInterval = TimeSpan.FromMilliseconds(100);
+
+    private readonly Func<IntPtr> mascotWindow;
+    private readonly TextBlock text;
+    private readonly DispatcherTimer followTimer;
+    private readonly DispatcherTimer hideTimer;
+    private IntPtr hwnd;
+
+    public MascotBubbleWindow(Func<IntPtr> mascotWindow)
+    {
+        this.mascotWindow = mascotWindow;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        Focusable = false;
+
+        text = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 280,
+            FontSize = 14,
+            LineHeight = 21,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22))
+        };
+        var bubble = new Border
+        {
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xD6, 0xD6, 0xD6)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(14, 10, 14, 10),
+            Child = text,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 1, Opacity = 0.18 }
+        };
+        Content = new Border { Padding = new Thickness(8), Child = bubble };
+
+        followTimer = new DispatcherTimer { Interval = FollowInterval };
+        followTimer.Tick += (_, _) => Follow();
+        hideTimer = new DispatcherTimer();
+        hideTimer.Tick += (_, _) => HideBubble();
+        SizeChanged += (_, _) => Follow();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        hwnd = new WindowInteropHelper(this).Handle;
+        long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));
+    }
+
+    // duration null: stays until replaced or hidden (the "thinking" bubble).
+    public void ShowText(string message, TimeSpan? duration)
+    {
+        string shown = message.Length > MaxCharacters ? message[..MaxCharacters] + "…" : message;
+        text.Text = shown;
+        hideTimer.Stop();
+        if (duration is TimeSpan d)
+        {
+            hideTimer.Interval = d;
+            hideTimer.Start();
+        }
+        if (!IsVisible) Show();
+        followTimer.Start();
+        Follow();
+    }
+
+    public void HideBubble()
+    {
+        hideTimer.Stop();
+        followTimer.Stop();
+        if (IsVisible) Hide();
+    }
+
+    private void Follow()
+    {
+        if (hwnd == IntPtr.Zero || !IsVisible) return;
+        IntPtr target = mascotWindow();
+        if (target == IntPtr.Zero || !TryGetCharacterBox(target, out PixelRect mascot))
+        {
+            HideBubble();
+            return;
+        }
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        int width = (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX);
+        int height = (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY);
+        PixelRect place = MascotBubblePlacement.Place(mascot, width, height, WorkAreaOf(target));
+        // Physical pixels; topmost again so the bubble stays above the (also topmost) mascot.
+        SetWindowPos(hwnd, HWND_TOPMOST, place.X, place.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    // The renderer's window covers the monitor; it publishes where the character is drawn as window properties
+    // (MascotWindowNative.PublishBox in Unity). An older renderer without them: the window itself.
+    private static bool TryGetCharacterBox(IntPtr window, out PixelRect box)
+    {
+        IntPtr width = GetProp(window, "Serene.Mascot.Width");
+        IntPtr height = GetProp(window, "Serene.Mascot.Height");
+        if (width != IntPtr.Zero && height != IntPtr.Zero)
+        {
+            box = new PixelRect((int)GetProp(window, "Serene.Mascot.X").ToInt64(), (int)GetProp(window, "Serene.Mascot.Y").ToInt64(),
+                (int)width.ToInt64(), (int)height.ToInt64());
+            return true;
+        }
+        if (!GetWindowRect(window, out RECT r))
+        {
+            box = default;
+            return false;
+        }
+        box = new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        return true;
+    }
+
+    private static PixelRect WorkAreaOf(IntPtr window)
+    {
+        var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
+        IntPtr monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if (!GetMonitorInfo(monitor, ref info)) return new PixelRect(0, 0, 1920, 1080);
+        RECT w = info.Work;
+        return new PixelRect(w.Left, w.Top, w.Right - w.Left, w.Bottom - w.Top);
+    }
+
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TRANSPARENT = 0x20;
+    private const long WS_EX_TOOLWINDOW = 0x80;
+    private const long WS_EX_NOACTIVATE = 0x08000000;
+    private const uint SWP_NOSIZE = 0x1;
+    private const uint SWP_NOACTIVATE = 0x10;
+    private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int Size;
+        public RECT Monitor;
+        public RECT Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hWnd, string name);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+}

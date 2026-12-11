@@ -37,11 +37,13 @@ public partial class MainWindow
         bool restartScheduled = false;
         try
         {
+            bool mascot = residentSettings.MascotMode;
             RendererExit exit = await renderer.RunAsync(executablePath, () =>
             {
                 rendererStatusText = settingsStrings.DevRendererRunning;
+                mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
-            });
+            }, RendererLaunchArguments.For(mascot));
             sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
             rendererStatusText = exit.ExitCode == 0
                 ? settingsStrings.DevRendererStopped
@@ -60,6 +62,7 @@ public partial class MainWindow
         }
         finally
         {
+            mascotBubble?.SetMascotRunning(false);
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
@@ -156,6 +159,14 @@ public partial class MainWindow
         if (!CanStartRenderer || resumeRendererPath is not string path) return;
         resumeRendererPath = null;
         _ = RunRendererAsync(path);
+    }
+
+    // Room and mascot are the same exe with different arguments: stop it and start it again in the new mode.
+    private void RestartRendererForModeChange()
+    {
+        if (renderer.ExecutablePath is not string path) return;
+        sessionLog.Append($"Display mode changed (mascot {residentSettings.MascotMode}); restarting the renderer.");
+        if (RequestRendererStop()) resumeRendererPath = path;
     }
 
     private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !wallpaperRequested && !wallpaperApplied;
