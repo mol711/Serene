@@ -142,6 +142,9 @@ public sealed class MascotWindow : MonoBehaviour
     {
         if (hWnd == IntPtr.Zero) return;
 
+        WatchForStalls();
+        MascotWindowNative.PollInput(!clickThrough);
+
         if (MascotWindowNative.TakeHotKeyPresses() > 0) MoveToNextMonitor();
 
         if (Time.unscaledTime >= nextFullScreenCheck)
@@ -398,9 +401,18 @@ public sealed class MascotWindow : MonoBehaviour
         }
     }
 
+    // Diagnostics for "not responding": a long gap between frames (the main loop stopped).
+    private const float StallFrameSeconds = 2f;
+
+    private void WatchForStalls()
+    {
+        if (Time.frameCount > 30 && Time.unscaledDeltaTime >= StallFrameSeconds)
+            Debug.Log($"[Mascot] frame stalled for {Time.unscaledDeltaTime:0.0} s ({DateTime.Now:HH:mm:ss})");
+    }
+
     private void OnDestroy()
     {
-        if (hWnd != IntPtr.Zero) MascotWindowNative.Unsubclass(hWnd);
+        if (hWnd != IntPtr.Zero) MascotWindowNative.ReleaseHotKey(hWnd);
         if (probe != null) Destroy(probe);
     }
 #endif

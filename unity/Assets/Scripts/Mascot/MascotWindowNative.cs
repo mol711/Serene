@@ -12,7 +12,6 @@ internal static class MascotWindowNative
 {
     private const int GWL_STYLE = -16;
     private const int GWL_EXSTYLE = -20;
-    private const int GWLP_WNDPROC = -4;
 
     private const long WS_POPUP = 0x80000000L;
     private const long WS_VISIBLE = 0x10000000L;
@@ -56,7 +55,6 @@ internal static class MascotWindowNative
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-    private delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
@@ -72,7 +70,6 @@ internal static class MascotWindowNative
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-    [DllImport("user32.dll")] private static extern IntPtr CallWindowProc(IntPtr previous, IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS margins);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(IntPtr hWnd, ref DWM_BLURBEHIND blur);
@@ -126,11 +123,10 @@ internal static class MascotWindowNative
     public const string BoxPropWidth = "Serene.Mascot.Width";
     public const string BoxPropHeight = "Serene.Mascot.Height";
 
-    private static IntPtr previousWndProc;
-    private static WndProc wndProcDelegate; // kept alive while the window is subclassed
     private static int wheelDelta;
     private static int zoomDelta;
-    private const long MK_CONTROL = 0x0008;
+    private const int VK_MENU = 0x12;
+    private const float WheelDelta = 120f;
 
     public static IntPtr FindOwnWindow()
     {
@@ -175,7 +171,9 @@ internal static class MascotWindowNative
         SetWindowPos(hWnd, HWND_TOPMOST, rect.X, rect.Y, rect.Width, rect.Height,
             SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         ShowWindow(hWnd, SW_SHOWNOACTIVATE);
-        Subclass(hWnd);
+        // A window that never takes focus still gets mouse input from the Input System.
+        UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior =
+            UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
     }
 
     public static void SetClickThrough(IntPtr hWnd, bool clickThrough)
@@ -324,45 +322,41 @@ internal static class MascotWindowNative
     public static bool RegisterMoveMonitorHotKey(IntPtr hWnd) =>
         RegisterHotKey(hWnd, MoveMonitorHotKeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, MoveMonitorKey);
 
-    public static int TakeHotKeyPresses() => Interlocked.Exchange(ref hotKeyPresses, 0);
+    // Input is polled once a frame, never through a C# window procedure: a managed callback in the
+    // window's message chain crashed the player on exit (0xC0000005 after the scripting runtime shut down),
+    // even when the subclass was removed first.
+    private static bool hotKeyWasDown;
+    private static float scrollRemainder;
 
-    // Wheel notches received since the last call (the window gets wheel input while the cursor is on the character).
-    public static int TakeWheelDelta() => Interlocked.Exchange(ref wheelDelta, 0);
-
-    // Wheel notches with Ctrl held (framing: closer / farther).
-    public static int TakeZoomDelta() => Interlocked.Exchange(ref zoomDelta, 0);
-
-    private static void Subclass(IntPtr hWnd)
+    // Call once a frame. overCharacter: the cursor is on the character (the window is taking clicks).
+    public static void PollInput(bool overCharacter)
     {
-        if (previousWndProc != IntPtr.Zero) return;
-        wndProcDelegate = HookedWndProc;
-        previousWndProc = SetWindowLongPtr(hWnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(wndProcDelegate));
+        bool hotKeyDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+            && (GetAsyncKeyState((int)MoveMonitorKey) & 0x8000) != 0;
+        if (hotKeyDown && !hotKeyWasDown) hotKeyPresses++;
+        hotKeyWasDown = hotKeyDown;
+
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        float y = mouse != null ? mouse.scroll.ReadValue().y : 0f;
+        if (!overCharacter || y == 0f) { scrollRemainder = 0f; return; }
+        // Windows reports 120 per wheel notch; some Input System versions report 1 per notch.
+        float units = Math.Abs(y) >= 30f ? y : y * WheelDelta;
+        scrollRemainder += units;
+        int delta = (int)scrollRemainder;
+        scrollRemainder -= delta;
+        if (delta == 0) return;
+        if (IsControlDown()) zoomDelta += delta;
+        else wheelDelta += delta;
     }
 
-    public static void Unsubclass(IntPtr hWnd)
-    {
-        if (previousWndProc == IntPtr.Zero) return;
-        UnregisterHotKey(hWnd, MoveMonitorHotKeyId);
-        SetWindowLongPtr(hWnd, GWLP_WNDPROC, previousWndProc);
-        previousWndProc = IntPtr.Zero;
-    }
+    public static int TakeHotKeyPresses() { int n = hotKeyPresses; hotKeyPresses = 0; return n; }
 
-    [AOT.MonoPInvokeCallback(typeof(WndProc))]
-    private static IntPtr HookedWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        if (msg == WM_HOTKEY && wParam.ToInt64() == MoveMonitorHotKeyId)
-        {
-            Interlocked.Increment(ref hotKeyPresses);
-            return IntPtr.Zero;
-        }
-        if (msg == WM_MOUSEWHEEL)
-        {
-            short delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-            bool control = (wParam.ToInt64() & MK_CONTROL) != 0;
-            if (control) Interlocked.Add(ref zoomDelta, delta);
-            else Interlocked.Add(ref wheelDelta, delta);
-        }
-        return CallWindowProc(previousWndProc, hWnd, msg, wParam, lParam);
-    }
+    // Wheel units (120 per notch) received since the last call while the cursor was on the character.
+    public static int TakeWheelDelta() { int n = wheelDelta; wheelDelta = 0; return n; }
+
+    // Wheel units with Ctrl held (framing: closer / farther).
+    public static int TakeZoomDelta() { int n = zoomDelta; zoomDelta = 0; return n; }
+
+    public static void ReleaseHotKey(IntPtr hWnd) => UnregisterHotKey(hWnd, MoveMonitorHotKeyId);
 }
 #endif
