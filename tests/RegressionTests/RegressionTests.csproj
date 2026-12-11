@@ -32,6 +32,7 @@
     <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
     <Compile Include="../../desktop/Serene.App/Services/LivelyWallpaperService.cs" Link="LivelyWallpaperService.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/UiStallDetector.cs" Link="UiStallDetector.cs" />
     <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
     <Compile Include="../../desktop/Serene.App/Services/PermissionManager.cs" Link="PermissionManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />

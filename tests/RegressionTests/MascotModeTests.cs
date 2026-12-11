@@ -22,6 +22,7 @@ static class MascotModeTests
         ("move_display intent: in the AI schema and prompt, allowed, and sent to the renderer as mascot.move_display", Sync(MoveDisplayIntent)),
         ("mascot sits on the nearest uncovered window top or the taskbar, and dozes only after the idle time", Sync(SeatAndSleep)),
         ("mascot box may hang below the screen, its width follows the drawing, and the Ctrl + drag offset is saved", Sync(BoxFollowsDrawing)),
+        ("UI stall detector reports a 5 s silence once and the recovery once", Sync(UiStall)),
         ("mascot framing zooms from full body to face with Ctrl + wheel, evenly and within limits", Sync(Framing)),
         ("mascot bubble goes above the character, below when there is no room, inside the work area", Sync(BubblePlacement)),
         ("mascot bubble display time grows with the text and is capped", Sync(BubbleDuration)),
@@ -284,5 +285,17 @@ static class MascotModeTests
         SettingsStrings s = SettingsStrings.LoadDefault();
         Check(s.ResidentMascotMode == SettingsStrings.Default.ResidentMascotMode && s.ResidentMascotMode.Length > 0, "label in JSON");
         Check(s.ResidentMascotModeHint == SettingsStrings.Default.ResidentMascotModeHint && s.ResidentMascotModeHint.Length > 0, "hint in JSON");
+    }
+
+    static void UiStall()
+    {
+        var d = new UiStallDetector(5000);
+        Check(d.Observe(1000, 2000) is null, "1 s of silence is not a stall");
+        string? stalled = d.Observe(1000, 6500);
+        Check(stalled is not null && stalled.Contains("5500 ms") && d.IsStalled, "5.5 s of silence is a stall");
+        Check(d.Observe(1000, 9000) is null, "a stall is reported once");
+        string? back = d.Observe(9500, 9600);
+        Check(back is not null && back.Contains("8500 ms") && !d.IsStalled, "recovery reports how long the UI was silent");
+        Check(d.Observe(10500, 10600) is null, "no line while responding");
     }
 }
