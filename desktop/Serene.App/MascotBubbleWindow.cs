@@ -96,7 +96,9 @@ internal sealed class MascotBubbleWindow : Window
     {
         if (hwnd == IntPtr.Zero || !IsVisible) return;
         IntPtr target = mascotWindow();
-        if (target == IntPtr.Zero || !TryGetCharacterBox(target, out PixelRect mascot))
+        // Hidden while a full-screen app is in front (MascotWindowNative.SetHidden): the bubble goes too.
+        if (target == IntPtr.Zero || GetProp(target, "Serene.Mascot.Hidden") != IntPtr.Zero ||
+            !TryGetCharacterBox(target, out PixelRect mascot))
         {
             HideBubble();
             return;
