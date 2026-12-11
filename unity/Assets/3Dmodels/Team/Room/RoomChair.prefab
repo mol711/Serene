@@ -54,8 +54,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.45, y: 0.85121536, z: 0.45}
-  m_Center: {x: 0, y: 0.42560768, z: 0}
+  m_Size: {x: 0.45, y: 0.8513782, z: 0.45}
+  m_Center: {x: 0, y: 0.4256891, z: 0}
 --- !u!114 &5440119347332185475
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -82,11 +82,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7cd8a90690d746dc83ac2b752d1a4d1a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FurnitureSeat
-  localHipsPosition: {x: 0, y: 0.45, z: 0.03}
-  localApproachPosition: {x: 0.45, y: 0, z: 0}
+  localHipsPosition: {x: 0, y: 0.4, z: 0.03}
+  localApproachPosition: {x: 0, y: 0, z: -0.42}
   localFacing: {x: 0, y: 0, z: -1}
-  hipsHeightOffset: 0.09
+  hipsHeightOffset: 0.17
   approachDistance: 0
+  localSideApproaches:
+  - {x: 0.45, y: 0, z: 0}
+  - {x: -0.45, y: 0, z: 0}
 --- !u!1001 &7202921545384148481
 PrefabInstance:
   m_ObjectHideFlags: 0

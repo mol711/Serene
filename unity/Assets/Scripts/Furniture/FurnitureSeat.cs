@@ -9,6 +9,21 @@ public sealed class FurnitureSeat : MonoBehaviour
     [SerializeField] private Vector3 localFacing = Vector3.back;
     [SerializeField] private float hipsHeightOffset = 0.09f;
     [SerializeField, Min(0f)] private float approachDistance = 0.26f;
+    // Extra standing points (local, used as given) tried in order only when the front approach cannot be
+    // reached, e.g. beside a chair whose front is under a desk.
+    [SerializeField] private Vector3[] localSideApproaches = System.Array.Empty<Vector3>();
+
+    // 0 is the front approach from TryGetPose; 1.. are the side approaches.
+    public int ApproachCount => 1 + (localSideApproaches?.Length ?? 0);
+
+    public bool TryGetApproach(int index, out Vector3 approach)
+    {
+        approach = default;
+        if (index == 0) return TryGetPose(out _, out approach, out _);
+        if (localSideApproaches == null || index < 0 || index > localSideApproaches.Length) return false;
+        approach = transform.TransformPoint(localSideApproaches[index - 1]);
+        return IsFinite(approach);
+    }
 
     public bool TryGetPose(out Vector3 hips, out Vector3 approach, out Vector3 facing)
     {

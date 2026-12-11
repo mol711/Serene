@@ -483,6 +483,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         var candidates = new List<SeatCandidate>(activeFurniture.Count);
         var chairById = new Dictionary<string, EditableFurniture>(StringComparer.Ordinal);
         var poseById = new Dictionary<string, SeatPose>(StringComparer.Ordinal);
+        var seatById = new Dictionary<string, FurnitureSeat>(StringComparer.Ordinal);
         Vector3 startPosition = actions.PathStartPosition;
         string currentSeatId = actions.SeatFurnitureId;
 
@@ -500,6 +501,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 hasValidPose = true;
                 distanceSq = (approach - startPosition).sqrMagnitude;
                 poseById.Add(item.FurnitureId, new SeatPose(hips, approach, forward));
+                seatById.Add(item.FurnitureId, seat);
             }
             bool occupied = item.FurnitureId == currentSeatId;
 
@@ -511,7 +513,10 @@ public sealed class RuntimePipeClient : MonoBehaviour
         bool CanReach(string id)
         {
             if (!poseById.TryGetValue(id, out SeatPose pose)) return false;
-            if (!actions.TryFindPathFromStart(pose.Approach, activeFurniture, out Vector3[] corners)) return false;
+            // Front first, then the seat's side approaches (only when the front is blocked).
+            if (!actions.TryFindSeatApproachFromStart(seatById[id], activeFurniture, out Vector3 approach,
+                    out Vector3[] corners)) return false;
+            poseById[id] = new SeatPose(pose.Hips, approach, pose.Forward);
             matchedCorners = corners;
             return true;
         }

@@ -5,7 +5,7 @@ using UnityEngine;
 
 // Copies the generated room GLBs (tools/room-models) into Assets/3Dmodels/Team/Room and builds furniture
 // prefabs from them: EditableFurniture, a selection BoxCollider from the mesh bounds, and for the chair a
-// FurnitureSeat that approaches from the side, so the chair still works when a desk stands in front of it.
+// FurnitureSeat that is approached from the front, or from a side when the front is blocked (a desk in front).
 // The prefabs are not registered in the scene; add them to the furniture catalog when the room is adopted.
 //
 //   Unity.exe -batchmode -nographics -quit -projectPath unity -executeMethod RoomModelPrefabs.Build
@@ -21,10 +21,15 @@ public static class RoomModelPrefabs
         ("bookshelf", "RoomBookshelf", "room-bookshelf"),
     };
 
-    // Chair seat (local, metres; front = -Z). The approach point is beside the chair (+X side), outside the
-    // chair (half width 0.225 m) plus the character radius (0.18 m), so a desk in front does not block it.
-    internal static readonly Vector3 ChairHips = new Vector3(0f, 0.45f, 0.03f);
-    internal static readonly Vector3 ChairSideApproach = new Vector3(0.45f, 0f, 0f);
+    // Chair seat (local, metres; front = -Z). Front approach: 0.42 m in front of the centre (chair half depth
+    // 0.225 m + character radius 0.18 m + margin). Side approaches, tried only when the front is blocked:
+    // 0.45 m to either side (half width 0.225 m + radius 0.18 m + margin).
+    internal static readonly Vector3 ChairHips = new Vector3(0f, 0.40f, 0.03f);   // seat top 40 cm
+    // Hips bone height above the seat: Mogana's hips bone is 17.5 cm above the underside of her body when
+    // seated (Unity check 2026-12-10); 17 cm lets the body press into the seat by 0.5 cm instead of sinking.
+    internal const float ChairHipsAboveSeat = 0.17f;
+    internal static readonly Vector3 ChairFrontApproach = new Vector3(0f, 0f, -0.42f);
+    internal static readonly Vector3[] ChairSideApproaches = { new Vector3(0.45f, 0f, 0f), new Vector3(-0.45f, 0f, 0f) };
 
     internal static string PrefabPath(string name) => $"{Folder}/{name}.prefab";
 
@@ -83,9 +88,14 @@ public static class RoomModelPrefabs
                 {
                     var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());
                     seat.FindProperty("localHipsPosition").vector3Value = ChairHips;
-                    seat.FindProperty("localApproachPosition").vector3Value = ChairSideApproach;
+                    seat.FindProperty("localApproachPosition").vector3Value = ChairFrontApproach;
                     seat.FindProperty("localFacing").vector3Value = Vector3.back;
                     seat.FindProperty("approachDistance").floatValue = 0f;
+                    seat.FindProperty("hipsHeightOffset").floatValue = ChairHipsAboveSeat;
+                    var sides = seat.FindProperty("localSideApproaches");
+                    sides.arraySize = ChairSideApproaches.Length;
+                    for (int s = 0; s < ChairSideApproaches.Length; s++)
+                        sides.GetArrayElementAtIndex(s).vector3Value = ChairSideApproaches[s];
                     seat.ApplyModifiedPropertiesWithoutUndo();
                 }
 
