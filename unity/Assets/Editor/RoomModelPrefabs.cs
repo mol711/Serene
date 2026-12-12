@@ -33,10 +33,17 @@ public static class RoomModelPrefabs
         ("painting", "RoomPainting", "", false),
         ("rug", "RoomRug", "", false),
         ("vase", "RoomVase", "", false),
+        ("gramophone", "RoomGramophone", "", false),
+        ("wall_shelf", "RoomWallShelf", "", false),
+        ("ceiling_lamp", "RoomCeilingLamp", "", false),
     };
 
-    // The jug stands on the night table's top (60 cm), so it moves with the night table.
-    internal static readonly Vector3 VaseOnNightstand = new Vector3(0f, 0.60f, 0f);
+    // The gramophone stands in the bookshelf's display compartment (tools/room-models bookshelf.display_anchor:
+    // bay centre x 22.6 cm, compartment floor 73.1 cm), so it moves with the bookshelf.
+    internal static readonly Vector3 GramophoneInBookshelf = new Vector3(0.226f, 0.731f, 0f);
+    // The jug with its flowers stands, at 60 %, at the right end of the wall shelf's lowest board (2.5 cm).
+    internal static readonly Vector3 VaseOnWallShelf = new Vector3(0.22f, 0.025f, -0.11f);
+    internal const float VaseOnWallShelfScale = 0.6f;
 
     // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
     // Unity local axes of the model: front = -Z, room side of the window and door = -Z.
@@ -49,7 +56,7 @@ public static class RoomModelPrefabs
         // Curtains: modelled closed; open = gathered to the window edge (OPEN_SCALE in curtain.py).
         ("Curtain_Left", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
         ("Curtain_Right", FurnitureMovingPart.MotionKind.Gather, Vector3.right, CurtainOpenScale, 1.6f, true, "curtain"),
-        ("Desk_HutchDoor", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 100f, 0.8f, false, "hutch"),
+        ("Desk_HutchDoor", FurnitureMovingPart.MotionKind.Hinge, Vector3.up, 100f, 0.8f, false, "hutch"),   // only on a desk built with a hutch
         // Drawers slide out toward the front (-Z) by most of their depth; doors swing toward the front.
         ("Nightstand_Drawer0", FurnitureMovingPart.MotionKind.Slide, Vector3.back, 0.22f, 0.6f, false, ""),
         ("Nightstand_Drawer1", FurnitureMovingPart.MotionKind.Slide, Vector3.back, 0.22f, 0.6f, false, ""),
@@ -64,16 +71,23 @@ public static class RoomModelPrefabs
     internal static Vector3 RoomPoint(float xCm, float yCm, float zCm) => new Vector3((xCm - 250f) / 100f, yCm / 100f, (150f - zCm) / 100f);
 
     // Parts of RoomShell: model, room position (cm) and yaw (0 = the model's front faces the door, -Z).
+    // The sketch layout (2026-12-13): the camera stands by the door wall and looks at the back wall (z = 0, the
+    // old window wall) with the clock and the painting; the window and curtains are on the right wall (yaw 90:
+    // the front faces -x), out of view; the wall shelf is on the left wall (yaw -90: the front faces +x).
     internal static readonly (string Name, Vector3 RoomCm, float Yaw)[] ShellParts =
     {
         ("RoomShellModel", new Vector3(250f, 0f, 150f), 0f),
-        ("RoomWindow", new Vector3(232.5f, 60f, 0f), 0f),
-        ("RoomCurtain", new Vector3(232.5f, 0f, 0f), 0f),
+        ("RoomWindow", new Vector3(500f, 60f, WindowCentreZ), 90f),
+        ("RoomCurtain", new Vector3(500f, 0f, WindowCentreZ), 90f),
         ("RoomDoor", new Vector3(342.5f, 0f, 300f), 180f),
-        ("RoomClock", new Vector3(435f, 140f, 0f), 0f),        // window wall, bottom at 140
-        ("RoomPainting", new Vector3(430f, 125f, 300f), 180f), // door wall, centre at 150
-        ("RoomRug", new Vector3(250f, 0f, 150f), 0f),
+        ("RoomClock", new Vector3(350f, 140f, 0f), 0f),        // back wall, bottom at 140
+        ("RoomPainting", new Vector3(272f, 125f, 0f), 0f),     // back wall, centre at 150
+        ("RoomRug", new Vector3(250f, 0f, 110f), 0f),
+        ("RoomWallShelf", new Vector3(0f, 100f, 62f), -90f),   // left wall, above the chair rail
+        ("RoomCeilingLamp", new Vector3(250f, 270f, 80f), 0f),
     };
+    // Window opening on the right wall: room z 115-230 (tools/room-models/items/room.py WINDOW_OPENING).
+    internal const float WindowCentreZ = 172.5f;
     internal const string ShellName = "RoomShell";
 
     // Chair seat (local, metres; front = -Z). Front approach: 0.42 m in front of the centre (chair half depth
@@ -86,12 +100,13 @@ public static class RoomModelPrefabs
     internal static readonly Vector3 ChairFrontApproach = new Vector3(0f, 0f, -0.42f);
     internal static readonly Vector3[] ChairSideApproaches = { new Vector3(0.45f, 0f, 0f), new Vector3(-0.45f, 0f, 0f) };
 
-    // Bed seat: on the +X long side (the room side in the layout), facing +X. The mattress top is 50 cm; the
-    // hips sit 20 cm in from the mattress edge (x 0.445 m), a little toward the foot end, and 3 cm lower than
-    // on the chair because the mattress gives. Approach: 0.25 m outside the edge.
-    internal static readonly Vector3 BedHips = new Vector3(0.25f, 0.50f, -0.20f);
+    // Bed seat: on the -X long side, facing -X. In the sketch layout the bed stands along the left wall with its
+    // head by the camera (yaw 180), so -X is the room side. The mattress top is 50 cm; the hips sit 20 cm in
+    // from the mattress edge (x 0.445 m), a little toward the foot end, and 3 cm lower than on the chair because
+    // the mattress gives. Approach: 0.25 m outside the edge.
+    internal static readonly Vector3 BedHips = new Vector3(-0.25f, 0.50f, -0.20f);
     internal const float BedHipsAboveSeat = ChairHipsAboveSeat - 0.03f;
-    internal static readonly Vector3 BedApproach = new Vector3(0.75f, 0f, -0.20f);
+    internal static readonly Vector3 BedApproach = new Vector3(-0.75f, 0f, -0.20f);
 
     internal static string PrefabPath(string name) => $"{Folder}/{name}.prefab";
 
@@ -170,21 +185,14 @@ public static class RoomModelPrefabs
                     Transform Find(string n) => root.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
                     root.AddComponent<FurnitureClock>().Configure(Find("Clock_HourHand"), Find("Clock_MinuteHand"), Find("Clock_Pendulum"));
                 }
-                if (item == "nightstand")
-                {
-                    var vase = AssetDatabase.LoadAssetAtPath<GameObject>($"{Folder}/RoomVase.glb");
-                    if (vase == null) throw new InvalidOperationException("vase GLB missing");
-                    var v = (GameObject)PrefabUtility.InstantiatePrefab(vase, root.transform);
-                    v.name = "Vase";
-                    v.transform.localPosition = VaseOnNightstand;
-                    v.transform.localRotation = Quaternion.identity;
-                }
+                if (item == "bookshelf") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneInBookshelf, 1f);
+                if (item == "wall_shelf") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnWallShelf, VaseOnWallShelfScale);
                 if (item == "bed")
                 {
                     var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());
                     seat.FindProperty("localHipsPosition").vector3Value = BedHips;
                     seat.FindProperty("localApproachPosition").vector3Value = BedApproach;
-                    seat.FindProperty("localFacing").vector3Value = Vector3.right;
+                    seat.FindProperty("localFacing").vector3Value = Vector3.left;
                     seat.FindProperty("approachDistance").floatValue = 0f;
                     seat.FindProperty("hipsHeightOffset").floatValue = BedHipsAboveSeat;
                     seat.ApplyModifiedPropertiesWithoutUndo();
@@ -201,6 +209,19 @@ public static class RoomModelPrefabs
         BuildShell();
         AssetDatabase.SaveAssets();
         Debug.Log("ROOM_PREFAB_OK");
+    }
+
+    // Another item's GLB as a child of this prefab (it moves with it). The GLBs are all copied before any
+    // prefab is built, so the order of Items does not matter.
+    private static void AddChildModel(Transform parent, string glbName, string childName, Vector3 localPosition, float scale)
+    {
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{Folder}/{glbName}.glb");
+        if (model == null) throw new InvalidOperationException(glbName + " GLB missing");
+        var child = (GameObject)PrefabUtility.InstantiatePrefab(model, parent);
+        child.name = childName;
+        child.transform.localPosition = localPosition;
+        child.transform.localRotation = Quaternion.identity;
+        child.transform.localScale = Vector3.one * scale;
     }
 
     private static int AddMovingParts(Transform root)

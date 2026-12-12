@@ -32,6 +32,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 2556666749962427733}
+  - {fileID: 4573619545770602285}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!65 &3752480426307277074
@@ -69,6 +70,68 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EditableFurniture
   furnitureId: 
   modelId: room-bookshelf
+--- !u!1001 &182031626043371903
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 1079944523921996459}
+    m_Modifications:
+    - target: {fileID: -9202605092671148497, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_Name
+      value: Gramophone
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.226
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.731
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 7446590082972375451, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+--- !u!4 &4573619545770602285 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4467138112451190354, guid: 1790f119c9305c74bbc6451a4cc1b7a4, type: 3}
+  m_PrefabInstance: {fileID: 182031626043371903}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &2199283491979592455
 PrefabInstance:
   m_ObjectHideFlags: 0
