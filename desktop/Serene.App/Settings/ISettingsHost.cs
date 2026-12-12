@@ -85,6 +85,9 @@ internal interface ISettingsHost
     Task<ModelOperationResult> RemoveVrmModelAsync(string modelId, CancellationToken cancellationToken = default);
     Task<ModelOperationResult> SelectModelAsync(string modelId, CancellationToken cancellationToken = default);
     ModelOperationResult SetModelPersona(string modelId, string personaId);
+    // An added VRM's own app icon, from a picture file; clearing goes back to its persona's icon.
+    ModelOperationResult SetVrmModelIcon(string modelId, string picturePath);
+    ModelOperationResult ClearVrmModelIcon(string modelId);
     void OpenPersonasFolder(Window owner);
 
     ResidentViewState GetResidentState();

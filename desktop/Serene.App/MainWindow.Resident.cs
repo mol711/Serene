@@ -62,6 +62,7 @@ public partial class MainWindow
             sessionLog.Append($"Could not create the tray icon ({ex.GetType().Name}).");
             trayIcon = null;
         }
+        InitializeCharacterIcon();
 
         if (StartHidden)
         {
