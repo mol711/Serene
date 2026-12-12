@@ -37,10 +37,10 @@ internal sealed class RoomTemplate
         PlayerPrefs.Save();
     }
 
-    // "room2": the classic room (2026-12-11). Layouts and camera views saved for the earlier temporary room
-    // ("phase1-*.json") would put furniture and the camera in the wrong places, so the new room keeps its own
-    // files. The old files are left where they are.
-    public string SettingsFile(string kind) => $"room2-{kind}{FileSuffix}.json";
+    // "room3": the classic room in the designer's sketch layout (2026-12-13). Layouts and camera views saved
+    // for earlier rooms ("phase1-*.json", the first classic layout "room2-*.json") would put furniture and the
+    // camera in the wrong places, so each layout keeps its own files. The old files are left where they are.
+    public string SettingsFile(string kind) => $"room3-{kind}{FileSuffix}.json";
 
     public void ApplyDefaults(Camera camera)
     {

@@ -126,13 +126,15 @@ public static class RoomModelCheck
                 Debug.Log($"ROOM_CHECK size {f.name}: {Cm(box.size)} cm, renderers {f.GetComponentsInChildren<Renderer>(true).Length}");
             }
             Expect(Near(chair.GetComponent<BoxCollider>().size, new Vector3(0.45f, 0.851f, 0.45f), 0.01f), "chair size", failures);
-            Expect(Near(desk.GetComponent<BoxCollider>().size.y, 1.099f, 0.01f), "desk height", failures);
+            // No hutch since the sketch layout: the quill in its pot is the tallest thing on the desk (108 cm).
+            Expect(Near(desk.GetComponent<BoxCollider>().size.y, 1.08f, 0.01f), "desk height", failures);
             Expect(Near(shelf.GetComponent<BoxCollider>().size, new Vector3(1.90f, 2.40f, 0.40f), 0.01f), "bookshelf size", failures);
 
             stage = "front direction";
-            // The desk hutch (the tall part) must be at the back (+Z) and the chair back rest at +Z.
+            // The chair back rest must be at the back (+Z), and so must the quill (the tallest thing on the desk,
+            // standing at its back right, away from the sitter).
             Expect(TallPartZ(chair) > 0.1f, $"chair back rest at +Z (got {TallPartZ(chair):F2})", failures);
-            Expect(TallPartZ(desk) > 0.1f, $"desk hutch at +Z (got {TallPartZ(desk):F2})", failures);
+            Expect(TallPartZ(desk) > 0.1f, $"desk quill at +Z (got {TallPartZ(desk):F2})", failures);
 
             stage = "clear the test area";
             // The spawn point sits beside the scene's own desk and chair, which would block the side of the new
@@ -178,9 +180,10 @@ public static class RoomModelCheck
                     chair2.transform.rotation * Quaternion.Euler(0f, 180f, 0f));
                 Physics.SyncTransforms();
                 await Task.Delay(100);
-                for (int i = 1; i < seat2.ApproachCount && !placed; i++)
-                    placed = seat2.TryGetApproach(i, out Vector3 side) &&
-                             (bool)Method(actions, "TryFindPathFromStart").Invoke(actions, new object[] { side, active, null });
+                // The scenario expects the right side (approach 1), so the place must leave it reachable (next to a
+                // wall, the character would rightly take the left side instead).
+                placed = seat2.TryGetApproach(1, out Vector3 side) &&
+                         (bool)Method(actions, "TryFindPathFromStart").Invoke(actions, new object[] { side, active, null });
                 if (placed)
                 {
                     Debug.Log($"ROOM_CHECK side scenario: chair 2 at spawn offset {offset} (m)");
@@ -246,16 +249,19 @@ public static class RoomModelCheck
             room.transform.position = origin;
             foreach (Transform child in room.GetComponentsInChildren<Transform>(true))
                 if (child.name.StartsWith("Room_Ceiling")) child.gameObject.SetActive(false);
-            Place(Clone(desk), origin, 355f, 27.5f, 0f);
-            Place(Clone(chair), origin, 355.5f, 92.5f, 180f);
-            Place(Clone(shelf), origin, 480f, 145f, 90f);
+            foreach (var (prefab, _, x, z, yaw) in RoomSceneSetup.Furniture)
+            {
+                if (prefab == "RoomDesk") Place(Clone(desk), origin, x, z, yaw);
+                if (prefab == "RoomChair") Place(Clone(chair), origin, x, z, yaw);
+                if (prefab == "RoomBookshelf") Place(Clone(shelf), origin, x, z, yaw);
+            }
             var light = new GameObject("RoomCheckLight").AddComponent<Light>();
             light.type = LightType.Point;
             light.range = 8f;
             light.intensity = 3f;
             light.transform.position = origin + new Vector3(0f, 2.4f, 0f);
             await Task.Delay(300);
-            RenderView(output, "5-room-layout.png", origin + RoomPoint(430f, 285f, 1.7f), origin + RoomPoint(300f, 40f, 0.9f));
+            RenderView(output, "5-room-layout.png", origin + RoomPoint(150f, 292f, 1.12f), origin + RoomPoint(160f, 0f, 0.75f));
             RenderView(output, "6-room-wide.png", origin + RoomPoint(250f, 299f, 2.6f), origin + RoomPoint(250f, 0f, 0.8f), 70f);
 
             if (failures.Count == 0)

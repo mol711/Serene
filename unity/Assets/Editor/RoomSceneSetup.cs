@@ -6,26 +6,38 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 // Puts the classic room (RoomModelPrefabs) into the demo scene in place of the temporary Kenney room:
-// the room shell at the world origin, the room furniture at the spec layout as the scene's initial furniture,
+// the room shell at the world origin, the room furniture at the layout as the scene's initial furniture,
 // the shark chair moved into a free corner, the character, the spawn point and the camera inside the room,
 // and a ceiling light. Safe to run again: it finds what it made by name and replaces it.
 //
-//   Unity.exe -batchmode -nographics -quit -projectPath unity -executeMethod RoomSceneSetup.Apply -logFile <log>
+// Layout: the designer's sketch (2026-12-13). The camera stands by the door wall, a little left of the room's
+// middle, and looks straight at the back wall: the bookshelf (with the gramophone), the painting and the clock
+// on the back wall, the wall shelf with flowers on the left wall, the bed along the left wall in the
+// foreground, and the desk just in front of the camera with the chair on its far side, so Mogana sits facing
+// the camera and works at the laptop. The window (right wall), the door (behind the camera), the dresser and
+// the night table stay out of view (the dresser on the right wall, the night table by the bed's head).
+//
 public static class RoomSceneSetup
 {
     private const string ShellName = "RoomShell";
     private const string LightName = "RoomCeilingLight";
 
-    // Initial furniture: prefab, furniture id, room position (cm) and yaw (spec layout).
-    private static readonly (string Prefab, string Id, float X, float Z, float Yaw)[] Furniture =
+    // Initial furniture: prefab, furniture id, room position (cm) and yaw. Yaw 0 = the model's front faces the
+    // door wall (room +z); the chair's sitter faces its front, the desk's drawers are on its front.
+    internal static readonly (string Prefab, string Id, float X, float Z, float Yaw)[] Furniture =
     {
-        ("RoomDesk", "room-desk-01", 355f, 27.5f, 0f),
-        ("RoomChair", "room-chair-01", 355.5f, 92.5f, 180f),
-        ("RoomBookshelf", "room-bookshelf-01", 480f, 145f, 90f),
-        ("RoomBed", "room-bed-01", 50f, 100f, 0f),
-        ("RoomNightstand", "room-nightstand-01", 132.5f, 20f, 0f),
-        ("RoomDresser", "room-dresser-01", 220f, 277.5f, 180f),
+        ("RoomDesk", "room-desk-01", 180f, 212.5f, 180f),         // drawers toward the chair (back wall side)
+        ("RoomChair", "room-chair-01", 180.5f, 147.5f, 0f),       // sitter faces the desk and the camera
+        ("RoomBookshelf", "room-bookshelf-01", 115f, 20f, 0f),
+        ("RoomBed", "room-bed-01", 50f, 200f, 180f),              // head by the door wall, foot toward the back
+        ("RoomNightstand", "room-nightstand-01", 127.5f, 280f, 180f),
+        ("RoomDresser", "room-dresser-01", 477.5f, 52f, 90f),       // right wall, between the corner and the window
     };
+
+    // Camera (room cm) and its vertical field of view.
+    internal static readonly Vector3 CameraFrom = new Vector3(150f, 112f, 292f);
+    internal static readonly Vector3 CameraAt = new Vector3(160f, 75f, 0f);
+    internal const float CameraFieldOfView = 60f;
 
     // Old temporary room objects (scene roots) that the new room replaces.
     private static readonly string[] OldRoots = { "Room", "Desk" };
@@ -84,11 +96,11 @@ public static class RoomSceneSetup
             itemSo.ApplyModifiedPropertiesWithoutUndo();
             placed.Add(item);
         }
-        // The shark chair stays (the team's furniture): the free corner between the dresser and the bookshelf.
+        // The shark chair stays (the team's furniture): the free corner by the door and the right wall, out of view.
         var shark = Root("SharkChair");
         if (shark != null)
         {
-            shark.transform.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(425f, 0f, 262f), Quaternion.Euler(0f, 210f, 0f));
+            shark.transform.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(450f, 0f, 255f), Quaternion.Euler(0f, 210f, 0f));
             placed.Add(shark.GetComponent<EditableFurniture>());
         }
         var save = controllerSo.FindProperty("furnitureToSave");
@@ -108,37 +120,40 @@ public static class RoomSceneSetup
                 AssetDatabase.LoadAssetAtPath<EditableFurniture>(RoomModelPrefabs.PrefabPath(entries[i].Name));
         }
 
-        // 5. Spawn point for added furniture: the open floor on the rug, in front of the dresser.
+        // 5. Spawn point for added furniture: the open floor on the rug, right of the chair.
         var spawn = (Transform)controllerSo.FindProperty("furnitureSpawnPoint").objectReferenceValue;
-        if (spawn != null) spawn.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(250f, 0f, 190f), Quaternion.identity);
+        if (spawn != null) spawn.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(320f, 0f, 120f), Quaternion.identity);
 
         controllerSo.ApplyModifiedPropertiesWithoutUndo();
         actionsSo.ApplyModifiedPropertiesWithoutUndo();
 
-        // 6. The character stands on the rug, facing the camera side of the room.
+        // 6. The character stands on the rug between the bookshelf and the chair, turned a little toward the
+        //    camera side of the room.
         Transform character = actions.transform;
-        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(260f, 0f, 150f), Quaternion.Euler(0f, 160f, 0f));
+        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(300f, 0f, 90f), Quaternion.Euler(0f, 200f, 0f));
 
-        // 7. Camera in the corner by the door and the bookshelf, looking across the room toward the window and bed.
+        // 7. Camera by the door wall, looking straight at the back wall over the desk (the sketch's view).
         var camera = (Camera)controllerSo.FindProperty("roomCamera").objectReferenceValue;
         if (camera != null)
         {
-            camera.transform.position = RoomModelPrefabs.RoomPoint(440f, 175f, 285f);
-            camera.transform.LookAt(RoomModelPrefabs.RoomPoint(200f, 70f, 60f));
+            camera.transform.position = RoomModelPrefabs.RoomPoint(CameraFrom.x, CameraFrom.y, CameraFrom.z);
+            camera.transform.LookAt(RoomModelPrefabs.RoomPoint(CameraAt.x, CameraAt.y, CameraAt.z));
+            camera.fieldOfView = CameraFieldOfView;
             camera.nearClipPlane = 0.05f;
         }
 
-        // 8. Light: the sun comes in through the window only (the walls and ceiling cast shadows), at a low angle
-        //    so it lays a patch on the floor; a warm ceiling light and the ambient light fill the room.
+        // 8. Light: the sun comes in through the window on the right wall only (the walls and ceiling cast
+        //    shadows), at a low angle so it lays a patch on the floor; a warm light at the ceiling lamp and the
+        //    ambient light fill the room.
         var sun = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
-        if (sun != null) sun.transform.rotation = Quaternion.Euler(32f, 200f, 0f);   // from the window side (+Z), slightly from the right
+        if (sun != null) sun.transform.rotation = Quaternion.Euler(30f, 255f, 0f);   // from the window side (+X), a little from the back
         var lamp = new GameObject(LightName).AddComponent<Light>();
         lamp.type = LightType.Point;
         lamp.color = new Color(1f, 0.9f, 0.78f);
         lamp.range = 7f;
         lamp.intensity = 3f;
         lamp.shadows = LightShadows.Soft;
-        lamp.transform.position = RoomModelPrefabs.RoomPoint(250f, 245f, 150f);
+        lamp.transform.position = RoomModelPrefabs.RoomPoint(250f, 205f, 80f);   // among the lamp's lanterns
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
