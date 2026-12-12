@@ -123,6 +123,7 @@ public partial class MainWindow
             AgentStatus.Text = chatStrings.FormatPersonaSwitched(assistantDisplayName);
 
         NotifyStatusChanged();
+        if (characterIconApplied) RefreshCharacterIcon();
     }
 
     private void HandleModelGenerateCompleted(ModelError? error)

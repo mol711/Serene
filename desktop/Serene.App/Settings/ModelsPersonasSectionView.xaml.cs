@@ -131,6 +131,36 @@ public partial class ModelsPersonasSectionView : UserControl
             if (TryFindResource("SettingsButtonGapMargin") is Thickness deleteMargin)
                 deleteBtn.Margin = deleteMargin;
             deleteBtn.Click += async (_, _) => await DeleteModelWithConfirmAsync(row);
+
+            // Added VRMs may have their own app icon (bundled ones use their persona's icon).
+            var iconBtn = new Button
+            {
+                Content = s.ModelsIconButton,
+                ToolTip = s.ModelsIconTooltip,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (TryFindResource("ChatSecondaryButtonStyle") is Style iconStyle)
+                iconBtn.Style = iconStyle;
+            if (TryFindResource("SettingsButtonGapMargin") is Thickness iconMargin)
+                iconBtn.Margin = iconMargin;
+            iconBtn.Click += (_, _) => ChooseModelIcon(row);
+            rightPanel.Children.Add(iconBtn);
+
+            if (row.HasIcon)
+            {
+                var clearIconBtn = new Button
+                {
+                    Content = s.ModelsIconClearButton,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                if (TryFindResource("ChatSecondaryButtonStyle") is Style clearStyle)
+                    clearIconBtn.Style = clearStyle;
+                if (TryFindResource("SettingsButtonGapMargin") is Thickness clearMargin)
+                    clearIconBtn.Margin = clearMargin;
+                clearIconBtn.Click += (_, _) => ClearModelIcon(row);
+                rightPanel.Children.Add(clearIconBtn);
+            }
+
             rightPanel.Children.Add(deleteBtn);
         }
 
@@ -285,6 +315,37 @@ public partial class ModelsPersonasSectionView : UserControl
             isBusy = false;
             Refresh(force: true);
         }
+    }
+
+    private void ChooseModelIcon(ModelRosterRowView row)
+    {
+        if (row.Bundled || RejectIfBusy()) return;
+        HideActionError();
+
+        SettingsStrings s = host.SettingsStrings;
+        var fileDialog = new OpenFileDialog
+        {
+            Title = s.ModelsIconDialogTitle,
+            Filter = s.ModelsIconDialogFilter
+        };
+        if (fileDialog.ShowDialog(Window.GetWindow(this)) != true)
+            return;
+
+        ModelOperationResult result = host.SetVrmModelIcon(row.ModelId, fileDialog.FileName);
+        if (!result.Succeeded)
+            ShowActionError(s.FormatModelOperationError(result));
+        Refresh(force: true);
+    }
+
+    private void ClearModelIcon(ModelRosterRowView row)
+    {
+        if (row.Bundled || RejectIfBusy()) return;
+        HideActionError();
+
+        ModelOperationResult result = host.ClearVrmModelIcon(row.ModelId);
+        if (!result.Succeeded)
+            ShowActionError(host.SettingsStrings.FormatModelOperationError(result));
+        Refresh(force: true);
     }
 
     private async Task DeleteModelWithConfirmAsync(ModelRosterRowView row)

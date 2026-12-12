@@ -13,6 +13,7 @@
 |---|---|
 | `%LOCALAPPDATA%\Serene\settings.json` | どの人格を使うかを指定する設定ファイル |
 | `%LOCALAPPDATA%\Serene\personas\<人格ID>\persona.json` | その人格の名前・性格・傾向を書くファイル |
+| `%LOCALAPPDATA%\Serene\personas\<人格ID>\icon.ico` | その人格を選んでいる間のアプリのアイコン（なくてもよい）。同梱の人格のアイコン（`Assets\Personas\<人格ID>\icon.ico`）より優先する。16〜256 px を含む .ico にする。追加した VRM に設定画面でアイコンを指定した場合は、そのモデルの表示中はそちらを使う |
 | `%LOCALAPPDATA%\Serene\personas\<人格ID>\conversations.json` | その人格との会話履歴（アプリが自動保存します。手では書き換えません） |
 
 既定の人格 ID は **`mogana`**（もがな）です。アプリには 2 つ目の見本として **`shino`**（シノ）も同梱されています。

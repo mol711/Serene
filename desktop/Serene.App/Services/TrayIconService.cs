@@ -22,8 +22,8 @@ internal sealed class TrayIconService : IDisposable
 
     private readonly Forms.NotifyIcon notifyIcon;
     private readonly Forms.ContextMenuStrip menu;
-    private readonly Icon icon;
-    private readonly bool ownsIcon;
+    private Icon icon;
+    private bool ownsIcon;
     private bool disposed;
 
     public TrayIconService(SettingsStrings strings, Func<TrayMenuState> getState, TrayActions actions)
@@ -71,6 +71,19 @@ internal sealed class TrayIconService : IDisposable
         notifyIcon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info);
     }
 
+    // Swaps in the character's icon (an .ico path); null goes back to the app's own icon.
+    public void SetIcon(string? iconPath)
+    {
+        if (disposed) return;
+        (Icon next, bool owned) = iconPath is null ? LoadIcon() : LoadIconFile(iconPath);
+        Icon previous = icon;
+        bool ownedPrevious = ownsIcon;
+        notifyIcon.Icon = next;
+        icon = next;
+        ownsIcon = owned;
+        if (ownedPrevious) previous.Dispose();
+    }
+
     public void Dispose()
     {
         if (disposed) return;
@@ -91,5 +104,13 @@ internal sealed class TrayIconService : IDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or System.ComponentModel.Win32Exception) { }
         return (SystemIcons.Application, false);
+    }
+
+    // The size the notification area draws (16 px at 100 %, larger with display scaling).
+    private static (Icon Icon, bool Owned) LoadIconFile(string path)
+    {
+        try { return (new Icon(path, Forms.SystemInformation.SmallIconSize), true); }
+        catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException) { }
+        return LoadIcon();
     }
 }
