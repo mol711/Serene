@@ -26,6 +26,8 @@
 - 切り替え時には、元のキャラクターの `Animator` の Controller（`ShinoAnimator.controller`）、`CharacterActionController`、`CharacterExpressionController`、`RuntimePipeClient`、および家具編集側（`FurnitureEditController`）の参照が自動で引き継がれます。
 - 表情は `Assets/Resources/Serene/ExpressionMap.asset` を通じて、標準表情の `happy` / `angry` / `sad` / `relaxed` / `surprised` と `neutral` を使います（[メッセージ契約](message-contract.md) §6、[ジェスチャーと表情の差し替えガイド](gesture-and-expression-guide.md)）。
 - 3D モデルごとに人格を割り当てるため、名簿の `modelId` には固有の ID（小文字の半角英数字とハイフン `-`）を付けます。本体は既定の対応表（`mogana` → `mogana`、`sendagaya-shino` → `shino`）を持ち、`settings.json` の `modelPersonas` で上書きや追加ができます。
+- アプリのアイコン（タスクトレイと、ウィンドウのタイトルバー・タスクバー）は、選んでいる AI の人格のアイコンになります。人格のアイコンは、人格のフォルダーの `icon.ico` です（[人格の差し替えガイド](persona-customization.md)）。同梱の人格でアイコンがあるのは `mogana` だけで、`shino` は既定のアイコンです。
+- 設定画面の「モデルと人格」で追加した VRM には、「アイコン」ボタンで画像（PNG・JPEG・BMP・GIF・ICO、20 MB まで）を指定できます。そのモデルを表示している間は、人格のアイコンよりこちらを優先します。画像は 16〜256 px の .ico に変換して `%LOCALAPPDATA%\Serene\characters\<modelId>.ico` に保存します。正方形でない画像は、切らずに透明の余白を付けます。「アイコンを外す」で人格のアイコンに戻り、モデルを削除するとアイコンも消えます。
 - 切り替え後は、キー `1`〜`7`、家具編集、AI の「座って」「手を振って」、笑顔（表情）が動くか確認してください。身長や足元位置が変わると、椅子に座る位置がずれることがあるため、必要に応じて椅子の着席位置（`FurnitureSeat`）を確認・調整してください。
 
 素材ごとに制作元・作者・ライセンス・配布条件を記録します。ローカル検証用購入素材をそのままチームのソースへ追加しないでください。既存同梱物の情報は [素材一覧](../licenses/THIRD_PARTY.md) にあります。

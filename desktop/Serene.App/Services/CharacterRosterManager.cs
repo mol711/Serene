@@ -19,6 +19,7 @@ internal enum ModelOperationErrorKind
     InvalidPersonaId,
     FileCopyFailed,
     SaveFailed,
+    InvalidIcon,
     ModelSwitchFailed
 }
 
@@ -40,7 +41,8 @@ internal sealed record ModelRosterRowView(
     bool IsRadioSelected,
     string EffectivePersonaId,
     bool ShowUnityStoppedNote,
-    string? FailureReason);
+    string? FailureReason,
+    bool HasIcon = false);
 
 internal sealed record ModelsPersonasViewState(
     bool UnityConnected,
@@ -274,7 +276,8 @@ internal sealed class CharacterRosterManager : IDisposable
                 IsRadioSelected: unityConnected ? isActive : isStartupModel,
                 EffectivePersonaId: effectivePersona,
                 ShowUnityStoppedNote: !isBundled && !unityConnected,
-                FailureReason: unityConnected ? failureReason : null));
+                FailureReason: unityConnected ? failureReason : null,
+                HasIcon: !isBundled && HasModelIcon(id)));
         }
 
         IReadOnlyList<PersonaOptionInfo> personas = personaStore.ListAvailablePersonas(referencedPersonas);
@@ -500,6 +503,8 @@ internal sealed class CharacterRosterManager : IDisposable
                 string copiedPath = ResolveCharacterFilePath(target.File);
                 TryDeleteFile(copiedPath);
             }
+            if (CharacterIconResolver.ModelIconPath(charactersDirectory, trimmedId) is string iconPath)
+                TryDeleteFile(iconPath);
 
             lock (statusGate)
             {
@@ -650,6 +655,64 @@ internal sealed class CharacterRosterManager : IDisposable
             operationGate.Release();
         }
     }
+
+    // An added VRM's own app icon (an .ico made by CharacterIconImporter); bundled models use their persona's icon.
+    public bool HasModelIcon(string? modelId) =>
+        CharacterIconResolver.ModelIconPath(charactersDirectory, modelId) is string path && File.Exists(path);
+
+    public ModelOperationResult SetModelIcon(string modelId, byte[] icoData)
+    {
+        string trimmedId = (modelId ?? string.Empty).Trim();
+        if (!IsAddedModel(trimmedId))
+            return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.NotFound);
+        if (icoData is null || IcoFileWriter.ReadSizes(icoData).Count == 0)
+            return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.InvalidIcon);
+
+        string target = CharacterIconResolver.ModelIconPath(charactersDirectory, trimmedId)!;
+        string tempPath = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(charactersDirectory);
+            File.WriteAllBytes(tempPath, icoData);
+            File.Move(tempPath, target, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log($"Failed to save the icon of '{trimmedId}': {ex.Message}");
+            return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.FileCopyFailed, Detail: ex.Message);
+        }
+        finally
+        {
+            TryDeleteFile(tempPath);
+        }
+
+        RosterChanged?.Invoke();
+        return new ModelOperationResult(true, ModelId: trimmedId);
+    }
+
+    public ModelOperationResult ClearModelIcon(string modelId)
+    {
+        string trimmedId = (modelId ?? string.Empty).Trim();
+        if (!IsAddedModel(trimmedId))
+            return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.NotFound);
+        string target = CharacterIconResolver.ModelIconPath(charactersDirectory, trimmedId)!;
+        try
+        {
+            if (File.Exists(target)) File.Delete(target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log($"Failed to remove the icon of '{trimmedId}': {ex.Message}");
+            return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.SaveFailed, Detail: ex.Message);
+        }
+
+        RosterChanged?.Invoke();
+        return new ModelOperationResult(true, ModelId: trimmedId);
+    }
+
+    private bool IsAddedModel(string modelId) =>
+        CharacterModelId.IsValid(modelId) &&
+        settingsStore.LoadCharacterSettings(log).Added.Any(e => string.Equals(e.ModelId, modelId, StringComparison.Ordinal));
 
     public ModelOperationResult SetModelPersona(string modelId, string personaId)
     {
