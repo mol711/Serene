@@ -358,6 +358,17 @@ public partial class MainWindow : Window, ISettingsHost
     ModelOperationResult ISettingsHost.SetModelPersona(string modelId, string personaId) =>
         characterRosterManager.SetModelPersona(modelId, personaId);
 
+    ModelOperationResult ISettingsHost.SetVrmModelIcon(string modelId, string picturePath)
+    {
+        byte[]? ico = CharacterIconImporter.TryConvert(picturePath, message => sessionLog.Append(message));
+        return ico is null
+            ? new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.InvalidIcon)
+            : characterRosterManager.SetModelIcon(modelId, ico);
+    }
+
+    ModelOperationResult ISettingsHost.ClearVrmModelIcon(string modelId) =>
+        characterRosterManager.ClearModelIcon(modelId);
+
     void ISettingsHost.OpenPersonasFolder(Window owner)
     {
         personaStore.EnsurePersonaDirectory(PersonaStore.DefaultPersonaId);
@@ -505,18 +516,25 @@ public partial class MainWindow : Window, ISettingsHost
     // Pipe B listens from startup (message-contract 3.1). A second copy of the app cannot listen and exits.
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        runtimeLink.ConnectionChanged += connected => Dispatcher.InvokeAsync(() => ShowRuntimeLink(connected));
-        // 3D state (connection, active model, models[]) feeds both the status and the models section.
+        runtimeLink.ConnectionChanged += connected => Dispatcher.InvokeAsync(() =>
+        {
+            ShowRuntimeLink(connected);
+            RefreshCharacterIcon();
+        });
+        // 3D state (connection, active model, models[]) feeds the status, the models section and the app icon.
         runtimeLink.StateUpdated += () => Dispatcher.InvokeAsync(() =>
         {
             NotifyStatusChanged();
             NotifyModelsPersonasChanged();
+            RefreshCharacterIcon();
         });
         runtimeLink.VersionMismatchDetected += _ => Dispatcher.InvokeAsync(() => RecordStatusError(settingsStrings.ErrorUnityVersionMismatch));
         characterRosterManager.RosterChanged += () => Dispatcher.InvokeAsync(() =>
         {
             NotifyModelsPersonasChanged();
             NotifyStatusChanged();
+            InvalidateStartupModelForIcon();
+            RefreshCharacterIcon(force: true);
         });
         characterRosterManager.Start();
         try { runtimeLink.Start(); }

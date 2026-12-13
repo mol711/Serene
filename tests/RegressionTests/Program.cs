@@ -14,7 +14,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("history branch, capacity and failed undo retain cursor", Sync(TestHistory)),
     ("Lively arguments preserve paths and selected monitor", Sync(TestLivelyArguments))
 };
-tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(ChatInputWhileWaitingTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(RoomUnderstandingTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).Concat(SettingsWindowTests.All).Concat(AiConnectionTests.All).Concat(McpTests.All).Concat(ModelAddRemoveTests.All).Concat(ResidentBasicsTests.All).Concat(ResidentTrayTests.All).Concat(MascotModeTests.All).Concat(RendererIdleTests.All).ToArray();
+tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(ChatInputWhileWaitingTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(RoomUnderstandingTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).Concat(SettingsWindowTests.All).Concat(AiConnectionTests.All).Concat(McpTests.All).Concat(ModelAddRemoveTests.All).Concat(ResidentBasicsTests.All).Concat(ResidentTrayTests.All).Concat(MascotModeTests.All).Concat(RendererIdleTests.All).Concat(CharacterIconTests.All).ToArray();
 int failed = 0;
 foreach (var test in tests)
 {

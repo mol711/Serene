@@ -254,6 +254,12 @@ internal sealed record SettingsStrings
     public string ModelsStartupRadioTooltip { get; init; } = "このモデルを表示する（次の起動時にも使います）";
     public string ModelsPersonaLabel { get; init; } = "人格";
     public string ModelsDeleteButton { get; init; } = "削除";
+    public string ModelsIconButton { get; init; } = "アイコン";
+    public string ModelsIconClearButton { get; init; } = "アイコンを外す";
+    public string ModelsIconTooltip { get; init; } = "このモデルを表示している間のアプリのアイコンにする画像を選ぶ（選ばなければ人格のアイコン）";
+    public string ModelsIconDialogTitle { get; init; } = "アイコンにする画像を選ぶ";
+    public string ModelsIconDialogFilter { get; init; } = "画像 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico";
+    public string ModelsErrorInvalidIcon { get; init; } = "画像を読めませんでした。20 MB までの PNG・JPEG・BMP・GIF・ICO を選んでください";
     public string ModelsUnityStoppedNote { get; init; } = "3D 表示が止まっています";
     public string ModelsOfflineStartupSavedMessage { get; init; } = "3D を開くとこのモデルで始まります";
     public string ModelsBusyMessage { get; init; } = "前の操作が終わるまでお待ちください";
@@ -564,6 +570,12 @@ internal sealed record SettingsStrings
                 ModelsStartupRadioTooltip = ReadString(obj, "modelsStartupRadioTooltip", Default.ModelsStartupRadioTooltip),
                 ModelsPersonaLabel = ReadString(obj, "modelsPersonaLabel", Default.ModelsPersonaLabel),
                 ModelsDeleteButton = ReadString(obj, "modelsDeleteButton", Default.ModelsDeleteButton),
+                ModelsIconButton = ReadString(obj, "modelsIconButton", Default.ModelsIconButton),
+                ModelsIconClearButton = ReadString(obj, "modelsIconClearButton", Default.ModelsIconClearButton),
+                ModelsIconTooltip = ReadString(obj, "modelsIconTooltip", Default.ModelsIconTooltip),
+                ModelsIconDialogTitle = ReadString(obj, "modelsIconDialogTitle", Default.ModelsIconDialogTitle),
+                ModelsIconDialogFilter = ReadString(obj, "modelsIconDialogFilter", Default.ModelsIconDialogFilter),
+                ModelsErrorInvalidIcon = ReadString(obj, "modelsErrorInvalidIcon", Default.ModelsErrorInvalidIcon),
                 ModelsUnityStoppedNote = ReadString(obj, "modelsUnityStoppedNote", Default.ModelsUnityStoppedNote),
                 ModelsOfflineStartupSavedMessage = ReadString(obj, "modelsOfflineStartupSavedMessage", Default.ModelsOfflineStartupSavedMessage),
                 ModelsBusyMessage = ReadString(obj, "modelsBusyMessage", Default.ModelsBusyMessage),
@@ -715,6 +727,7 @@ internal sealed record SettingsStrings
         ModelOperationErrorKind.CannotRemoveBundled => ModelsErrorCannotRemoveBundled,
         ModelOperationErrorKind.InvalidDisplayName => ModelsNameDialogEmptyError,
         ModelOperationErrorKind.FileCopyFailed => ModelsErrorFileCopyFailed,
+        ModelOperationErrorKind.InvalidIcon => ModelsErrorInvalidIcon,
         ModelOperationErrorKind.ModelSwitchFailed => FormatModelSwitchFailureReason(result.FailureReason),
         _ => ModelsErrorSaveFailed
     };
