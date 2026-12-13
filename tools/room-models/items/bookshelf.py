@@ -2,6 +2,10 @@
 
 Objects: the case (Bookshelf) and all books (Bookshelf_Books). Books use a fixed random seed, so a rebuild
 gives the same arrangement.
+
+spec BOOKSHELF["display"] = (bay, row, rows): in that bay, `rows` compartments from `row` up are merged into one
+tall, empty compartment (the shelf boards between them are left out) for the gramophone. display_anchor() gives
+where it stands.
 """
 import math
 import random
@@ -62,11 +66,19 @@ def build():
         case.append(box(f"PilasterCap{i}", (7, 3, 8), (x, front_y - 1.5, top_z - 11), wood, bevel_cm=0.5))
 
     shelf_tops = []
+    d_bay, d_row, d_rows = B.get("display") or (-1, -1, 0)
+    hidden = set(range(d_row + 1, d_row + d_rows))   # boards inside the display compartment
     for r in range(rows):
         bottom = inner_bottom + r * (gap + t_shelf)
         shelf_tops.append(bottom)
-        if r > 0:
-            case.append(box(f"Shelf{r}", (cw - 2 * t_up, cd - 2, t_shelf), (0, cy + 1, bottom - t_shelf / 2), wood))
+        if r == 0:
+            continue
+        # One board per bay, between the uprights (the display bay leaves its inner boards out).
+        for b in range(bays):
+            if b == d_bay and r in hidden:
+                continue
+            x = (xs[b] + xs[b + 1]) / 2
+            case.append(box(f"Shelf{r}_{b}", (bay_w + 0.4, cd - 2, t_shelf), (x, cy + 1, bottom - t_shelf / 2), wood))
     parts = [join(NAME, case)]
 
     books = []
@@ -75,6 +87,9 @@ def build():
         x1 = xs[b + 1] - t_up / 2 - 0.5
         for r, z0 in enumerate(shelf_tops):
             x = x0 + rng.uniform(0, 3)
+            if b == d_bay and d_row <= r < d_row + d_rows:
+                rng.random()   # keep the other compartments' books as they were
+                continue
             end = x1 - rng.uniform(0, 8) if rng.random() < 0.6 else x1
             while True:
                 w = rng.uniform(2.2, 4.8)
@@ -98,3 +113,21 @@ def build():
                 books.append(book)
     parts.append(join("Bookshelf_Books", books))
     return parts
+
+
+def display_anchor():
+    """Bottom centre of the display compartment (cm, model space before the origin move: x, y front face, z)."""
+    W, Dp = B["W"], B["D"]
+    cw, cd = W - 6, Dp - 3
+    front_y = Dp / 2 - cd
+    t_up, t_shelf = 3.0, 2.5
+    bays, rows = B["bays"], B["shelves"]
+    bay_w = (cw - (bays + 1) * t_up) / bays
+    plinth_h, top_z = 10.0, 225.0
+    inner_bottom, inner_top = plinth_h + t_shelf, top_z - 3.0
+    gap = (inner_top - inner_bottom - (rows - 1) * t_shelf) / rows
+    d_bay, d_row, d_rows = B["display"]
+    x = -cw / 2 + t_up / 2 + (d_bay + 0.5) * (bay_w + t_up)
+    z0 = inner_bottom + d_row * (gap + t_shelf)
+    return {"x": x, "front_y": front_y, "depth": cd, "z": z0, "height": d_rows * gap + (d_rows - 1) * t_shelf,
+            "width": bay_w}

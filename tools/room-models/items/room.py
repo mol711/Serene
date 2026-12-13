@@ -5,7 +5,9 @@ origin in the corner of the left wall and the window wall. In Blender the room i
 Bx = x - W/2, By = D/2 - z, so the window wall is at +Y. In Unity the window wall ends up at +Z and
 furniture fronts (-Z) face the door, matching the layout.
 
-Openings: the window (x 175-290, sill 60, height 180) and the door (x 300-385, height 205).
+Openings (the sketch layout, 2026-12-13): the window on the right wall (z 115-230, sill 60, height 180), out of
+the camera's view, and the door (x 300-385, height 205) behind the camera. The "window wall" (z = 0) keeps its
+name but has no opening now: it is the back wall the camera looks at.
 The origin is the centre of the floor surface (KEEP_ORIGIN), not the bottom of the floor boards.
 """
 from roomlib import box, join, material
@@ -15,7 +17,7 @@ NAME = "Room"
 KEEP_ORIGIN = True
 PREVIEW_HIDE = ["Room_Ceiling", "Room_Wall_Door", "Room_Wall_Right"]
 
-WINDOW_OPENING = (175, 290, 60, 240)   # u0, u1, v0, v1 on the window wall (u = room x)
+WINDOW_OPENING = (115, 230, 60, 240)    # u0, u1, v0, v1 on the right wall (u = room z)
 DOOR_OPENING = (300, 385, 0, 205)      # on the door wall (u = room x)
 WALL_T = 12.0
 
@@ -88,7 +90,7 @@ def build():
     walls = [Wall("Room_Wall_Window", "window"), Wall("Room_Wall_Door", "door"),
              Wall("Room_Wall_Left", "left"), Wall("Room_Wall_Right", "right")]
     span = {"window": W, "door": W, "left": D, "right": D}
-    openings = {"window": [WINDOW_OPENING], "door": [DOOR_OPENING], "left": [], "right": []}
+    openings = {"window": [], "door": [DOOR_OPENING], "left": [], "right": [WINDOW_OPENING]}
     for wall in walls:
         k = wall.kind
         length = span[k]
