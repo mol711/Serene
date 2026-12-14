@@ -178,12 +178,17 @@ public partial class MainWindow : Window, ISettingsHost
     AiConnectionSaveResult ISettingsHost.SaveAiConnection(AiConnectionSaveRequest request)
     {
         string providerId = AiProviderIds.Normalize(request.ProviderId);
-        string? endpoint = AiConnectionSettings.NormalizeOptionalText(request.Endpoint);
-        string effectiveEndpoint = endpoint ?? ModelProviderFactory.GetDefaultEndpoint(providerId);
-        AiEndpointValidationResult endpointValidation = AiEndpointValidator.Validate(effectiveEndpoint);
-        if (!endpointValidation.IsValid)
+        bool isCli = AiProviderIds.IsCli(providerId);
+        // CLI providers (claude / codex) have no endpoint; anything typed for another provider is dropped.
+        string? endpoint = isCli ? null : AiConnectionSettings.NormalizeOptionalText(request.Endpoint);
+        if (!isCli)
         {
-            return new AiConnectionSaveResult(false, AiConnectionTester.FormatEndpointError(endpointValidation.ErrorKind, settingsStrings));
+            string effectiveEndpoint = endpoint ?? ModelProviderFactory.GetDefaultEndpoint(providerId);
+            AiEndpointValidationResult endpointValidation = AiEndpointValidator.Validate(effectiveEndpoint);
+            if (!endpointValidation.IsValid)
+            {
+                return new AiConnectionSaveResult(false, AiConnectionTester.FormatEndpointError(endpointValidation.ErrorKind, settingsStrings));
+            }
         }
 
         var nextSettings = new AiConnectionSettings

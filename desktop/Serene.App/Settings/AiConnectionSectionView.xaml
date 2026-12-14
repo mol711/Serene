@@ -14,10 +14,16 @@
                       Style="{StaticResource SettingsFormComboBoxStyle}"
                       DisplayMemberPath="Label"
                       SelectionChanged="ProviderComboBox_SelectionChanged" />
+            <!-- CLI（claude / codex）を選んだときだけ、ログインの案内を出す -->
+            <TextBlock x:Name="CliHintText"
+                       Style="{StaticResource SettingsMutedTextStyle}"
+                       Margin="{StaticResource SettingsFormHintMargin}"
+                       Visibility="Collapsed" />
         </StackPanel>
 
-        <!-- A-2: エンドポイント -->
-        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+        <!-- A-2: エンドポイント（CLI では使わないので隠す） -->
+        <StackPanel x:Name="EndpointPanel"
+                    Margin="{StaticResource SettingsFormFieldMargin}">
             <TextBlock x:Name="EndpointLabelText"
                        Style="{StaticResource SettingsFormFieldLabelStyle}" />
             <TextBox x:Name="EndpointTextBox"
@@ -42,8 +48,9 @@
                        Margin="{StaticResource SettingsFormHintMargin}" />
         </StackPanel>
 
-        <!-- A-4: API キー -->
-        <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+        <!-- A-4: API キー（CLI では使わないので隠す） -->
+        <StackPanel x:Name="ApiKeyPanel"
+                    Margin="{StaticResource SettingsFormFieldMargin}">
             <DockPanel Margin="{StaticResource SettingsFormLabelMargin}">
                 <Border x:Name="ApiKeyStatusBadge"
                         DockPanel.Dock="Right"

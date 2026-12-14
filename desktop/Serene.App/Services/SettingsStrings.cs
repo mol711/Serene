@@ -44,6 +44,10 @@ internal sealed record SettingsStrings
 
     public string StatusAiProviderGemini { get; init; } = "Gemini";
     public string StatusAiProviderOpenAiCompatible { get; init; } = "OpenAI 互換";
+    public string StatusAiProviderClaudeCli { get; init; } = "Claude（CLI・ログイン）";
+    public string StatusAiProviderCodexCli { get; init; } = "Codex（CLI・ログイン）";
+    public string StatusAiProviderAntigravityCli { get; init; } = "Antigravity（CLI・ログイン）";
+    public string StatusAiModelCliDefault { get; init; } = "CLI の既定モデル";
     public string StatusAiConnectionTemplate { get; init; } = "{provider} / {model}";
     public string StatusAiConnectionErrorTemplate { get; init; } = "{provider} / {model}（最後の生成に失敗）";
 
@@ -78,12 +82,21 @@ internal sealed record SettingsStrings
     public string AiProviderLabel { get; init; } = "接続先の種類";
     public string AiProviderOptionGemini { get; init; } = "Gemini";
     public string AiProviderOptionOpenAiCompatible { get; init; } = "OpenAI 互換（クラウド / Ollama など）";
+    public string AiProviderOptionClaudeCli { get; init; } = "Claude Code CLI（ログインで使う・API キー不要）";
+    public string AiProviderOptionCodexCli { get; init; } = "Codex CLI（ChatGPT のログインで使う・API キー不要）";
+    public string AiProviderOptionAntigravityCli { get; init; } = "Antigravity CLI（Google のログインで使う・API キー不要）";
+    public string AiCliHintClaude { get; init; } = "この PC の Claude Code（claude）に、Claude のアカウントでログインした状態で使います。API キーは要りません。まだならターミナルで「claude auth login」を実行してください。返事には数秒〜十数秒かかるので、待ち時間の上限は 60 秒以上にしてください。";
+    public string AiCliHintCodex { get; init; } = "この PC の Codex CLI（codex）に、ChatGPT のアカウントでログインした状態で使います。API キーは要りません。まだならターミナルで「codex login」を実行してください。返事には数秒〜十数秒かかるので、待ち時間の上限は 60 秒以上にしてください。";
+    public string AiCliHintAntigravity { get; init; } = "この PC の Antigravity CLI（agy）に、Google のアカウントでログインした状態で使います。API キーは要りません。まだならターミナルで「agy login」を実行してください。返事には数秒〜十数秒かかるので、待ち時間の上限は 60 秒以上にしてください。";
     public string AiEndpointLabel { get; init; } = "エンドポイント";
     public string AiEndpointHintGemini { get; init; } = "空欄のままにすると既定の Gemini API を使います。https:// のほか、localhost・Tailscale（100.64.0.0/10・*.ts.net）だけ http:// を使えます。";
     public string AiEndpointHintOpenAi { get; init; } = "例: http://<MagicDNS の名前>.ts.net:11434/v1。https:// のほか、localhost・Tailscale（100.64.0.0/10・*.ts.net）だけ http:// を使えます。";
     public string AiModelLabel { get; init; } = "モデル名";
     public string AiModelHintGemini { get; init; } = "空欄のままにすると既定のモデルを使います。";
     public string AiModelHintOpenAi { get; init; } = "接続先で使うモデル名を入れてください（空欄なら既定値を使います）。";
+    public string AiModelHintClaudeCli { get; init; } = "空欄なら Claude Code の既定のモデルを使います。例: haiku（速い）、sonnet。";
+    public string AiModelHintCodexCli { get; init; } = "空欄なら Codex の既定のモデルを使います。";
+    public string AiModelHintAntigravityCli { get; init; } = "空欄なら Antigravity の既定のモデルを使います。使えるモデルはターミナルの「agy models」で確認できます。";
     public string AiApiKeyLabel { get; init; } = "API キー";
     public string AiApiKeyStatusStored { get; init; } = "保存済み・暗号化";
     public string AiApiKeyStatusEnvironment { get; init; } = "環境変数から";
@@ -119,6 +132,8 @@ internal sealed record SettingsStrings
     public string AiTestFailedModelNotFound { get; init; } = "指定したモデルが見つかりません（provider_error / model_not_found）。モデル名を確認してください。";
     public string AiTestFailedInvalidEndpoint { get; init; } = "エンドポイント URL が許可されていません（provider_error）。URL を確認してください。";
     public string AiTestFailedProvider { get; init; } = "接続先側でエラーが起きました（provider_error）。エンドポイントやモデル名を確認してもう一度試してください。";
+    public string AiTestFailedCliNotFound { get; init; } = "{cli} が見つかりません（provider_error / cli_not_found）。インストールされているか確認してください。";
+    public string AiTestFailedCliNotLoggedIn { get; init; } = "{cli} にログインしていません（auth_failed）。ターミナルで「{command}」を実行してログインしてから、もう一度試してください。";
     public string AiTestFailedCancelled { get; init; } = "接続テストを中断しました（cancelled）。";
 
     public string DevSectionTitle { get; init; } = "開発者向け";
@@ -363,6 +378,10 @@ internal sealed record SettingsStrings
 
                 StatusAiProviderGemini = ReadString(obj, "statusAiProviderGemini", Default.StatusAiProviderGemini),
                 StatusAiProviderOpenAiCompatible = ReadString(obj, "statusAiProviderOpenAiCompatible", Default.StatusAiProviderOpenAiCompatible),
+                StatusAiProviderClaudeCli = ReadString(obj, "statusAiProviderClaudeCli", Default.StatusAiProviderClaudeCli),
+                StatusAiProviderCodexCli = ReadString(obj, "statusAiProviderCodexCli", Default.StatusAiProviderCodexCli),
+                StatusAiProviderAntigravityCli = ReadString(obj, "statusAiProviderAntigravityCli", Default.StatusAiProviderAntigravityCli),
+                StatusAiModelCliDefault = ReadString(obj, "statusAiModelCliDefault", Default.StatusAiModelCliDefault),
                 StatusAiConnectionTemplate = ReadString(obj, "statusAiConnectionTemplate", Default.StatusAiConnectionTemplate),
                 StatusAiConnectionErrorTemplate = ReadString(obj, "statusAiConnectionErrorTemplate", Default.StatusAiConnectionErrorTemplate),
 
@@ -397,12 +416,21 @@ internal sealed record SettingsStrings
                 AiProviderLabel = ReadString(obj, "aiProviderLabel", Default.AiProviderLabel),
                 AiProviderOptionGemini = ReadString(obj, "aiProviderOptionGemini", Default.AiProviderOptionGemini),
                 AiProviderOptionOpenAiCompatible = ReadString(obj, "aiProviderOptionOpenAiCompatible", Default.AiProviderOptionOpenAiCompatible),
+                AiProviderOptionClaudeCli = ReadString(obj, "aiProviderOptionClaudeCli", Default.AiProviderOptionClaudeCli),
+                AiProviderOptionCodexCli = ReadString(obj, "aiProviderOptionCodexCli", Default.AiProviderOptionCodexCli),
+                AiProviderOptionAntigravityCli = ReadString(obj, "aiProviderOptionAntigravityCli", Default.AiProviderOptionAntigravityCli),
+                AiCliHintClaude = ReadString(obj, "aiCliHintClaude", Default.AiCliHintClaude),
+                AiCliHintCodex = ReadString(obj, "aiCliHintCodex", Default.AiCliHintCodex),
+                AiCliHintAntigravity = ReadString(obj, "aiCliHintAntigravity", Default.AiCliHintAntigravity),
                 AiEndpointLabel = ReadString(obj, "aiEndpointLabel", Default.AiEndpointLabel),
                 AiEndpointHintGemini = ReadString(obj, "aiEndpointHintGemini", Default.AiEndpointHintGemini),
                 AiEndpointHintOpenAi = ReadString(obj, "aiEndpointHintOpenAi", Default.AiEndpointHintOpenAi),
                 AiModelLabel = ReadString(obj, "aiModelLabel", Default.AiModelLabel),
                 AiModelHintGemini = ReadString(obj, "aiModelHintGemini", Default.AiModelHintGemini),
                 AiModelHintOpenAi = ReadString(obj, "aiModelHintOpenAi", Default.AiModelHintOpenAi),
+                AiModelHintClaudeCli = ReadString(obj, "aiModelHintClaudeCli", Default.AiModelHintClaudeCli),
+                AiModelHintCodexCli = ReadString(obj, "aiModelHintCodexCli", Default.AiModelHintCodexCli),
+                AiModelHintAntigravityCli = ReadString(obj, "aiModelHintAntigravityCli", Default.AiModelHintAntigravityCli),
                 AiApiKeyLabel = ReadString(obj, "aiApiKeyLabel", Default.AiApiKeyLabel),
                 AiApiKeyStatusStored = ReadString(obj, "aiApiKeyStatusStored", Default.AiApiKeyStatusStored),
                 AiApiKeyStatusEnvironment = ReadString(obj, "aiApiKeyStatusEnvironment", Default.AiApiKeyStatusEnvironment),
@@ -438,6 +466,8 @@ internal sealed record SettingsStrings
                 AiTestFailedModelNotFound = ReadString(obj, "aiTestFailedModelNotFound", Default.AiTestFailedModelNotFound),
                 AiTestFailedInvalidEndpoint = ReadString(obj, "aiTestFailedInvalidEndpoint", Default.AiTestFailedInvalidEndpoint),
                 AiTestFailedProvider = ReadString(obj, "aiTestFailedProvider", Default.AiTestFailedProvider),
+                AiTestFailedCliNotFound = ReadString(obj, "aiTestFailedCliNotFound", Default.AiTestFailedCliNotFound),
+                AiTestFailedCliNotLoggedIn = ReadString(obj, "aiTestFailedCliNotLoggedIn", Default.AiTestFailedCliNotLoggedIn),
                 AiTestFailedCancelled = ReadString(obj, "aiTestFailedCancelled", Default.AiTestFailedCancelled),
 
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
