@@ -148,14 +148,8 @@ public sealed partial class FurnitureEditController : MonoBehaviour
         roomTemplate = RoomTemplate.LoadSelection();
         modelSwitcher = CharacterModelSwitcher.Initialize(this, characterActions, out CharacterActionController activeActions);
         characterActions = activeActions;
-        if (MascotRuntime.IsActive)
-        {
-            // Mascot mode: only the character. Model switching above stays available; the room template, camera,
-            // saved layout and furniture are not loaded, so nothing in the room can be saved over either.
-            if (saveButton != null) saveButton.SetActive(false);
-            Debug.Log("[Mascot] room loading skipped");
-            return;
-        }
+        // The room is loaded in every display mode: mascot mode only hides it, and the display can switch back to
+        // the room or the wallpaper while the renderer runs (DisplayModeController).
         bool resumeEditing = resumeEditingInRoom == roomTemplate;
         resumeEditingInRoom = null;
         roomTemplate.ApplyDefaults(roomCamera);

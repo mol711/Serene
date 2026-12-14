@@ -258,7 +258,7 @@ static class ContractTests
 
     static void UnknownTypeDecodes()
     {
-        string json = """{"contractVersion":"1.4","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
+        string json = """{"contractVersion":"1.9","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
         Envelope envelope = ContractJson.Decode(Utf8(json));
         Check(!MessageCatalog.IsKnown(envelope.Type) && envelope.Id == "u");
         Check(ContractVersion.Check(envelope.ContractVersion) == VersionCompatibility.MinorDiffers);
@@ -282,8 +282,9 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.3");
-        Check(ContractVersion.Check("1.3") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.4");
+        Check(ContractVersion.Check("1.4") == VersionCompatibility.Same);
+        Check(ContractVersion.Check("1.3") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));
         Check(ContractVersion.Check("1.0") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.0"));

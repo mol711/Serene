@@ -47,13 +47,36 @@
 
         <Border Style="{StaticResource SettingsDevCardStyle}">
             <StackPanel>
-                <CheckBox x:Name="MascotModeCheckBox"
-                          AutomationProperties.AutomationId="MascotModeCheckBox"
+                <TextBlock x:Name="DisplayModeTitleText"
+                           Style="{StaticResource SettingsSubheadingTextStyle}" />
+                <RadioButton x:Name="DisplayRoomRadio"
+                             GroupName="DisplayMode"
+                             AutomationProperties.AutomationId="DisplayRoomRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <RadioButton x:Name="DisplayWallpaperRadio"
+                             GroupName="DisplayMode"
+                             AutomationProperties.AutomationId="DisplayWallpaperRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <CheckBox x:Name="AutoMascotCheckBox"
+                          AutomationProperties.AutomationId="AutoMascotCheckBox"
                           FontSize="{StaticResource SettingsBodyFontSize}"
                           Foreground="{StaticResource SettingsValueTextBrush}"
+                          Margin="20,2,0,2"
                           Checked="ResidentOption_Changed"
-                          Unchecked="ResidentOption_Changed" />
-                <TextBlock x:Name="MascotModeHintText"
+                          Unchecked="ResidentOption_Changed">
+                    <TextBlock x:Name="AutoMascotText" TextWrapping="Wrap" />
+                </CheckBox>
+                <RadioButton x:Name="DisplayMascotRadio"
+                             GroupName="DisplayMode"
+                             AutomationProperties.AutomationId="DisplayMascotRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <TextBlock x:Name="DisplayModeHintText"
                            Style="{StaticResource SettingsMutedTextStyle}"
                            TextWrapping="Wrap"
                            Margin="{StaticResource SettingsFormHintMargin}" />
