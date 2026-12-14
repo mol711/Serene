@@ -5,10 +5,25 @@ internal static class AiProviderIds
 {
     public const string Gemini = "gemini";
     public const string OpenAiCompatible = "openai-compatible";
+    // Locally installed, signed-in coding CLIs (no API key; uses the Claude / ChatGPT subscription sign-in).
+    public const string ClaudeCli = "claude-cli";
+    public const string CodexCli = "codex-cli";
 
     public static bool IsKnown(string? providerId) =>
         string.Equals(providerId, Gemini, StringComparison.Ordinal) ||
-        string.Equals(providerId, OpenAiCompatible, StringComparison.Ordinal);
+        string.Equals(providerId, OpenAiCompatible, StringComparison.Ordinal) ||
+        string.Equals(providerId, ClaudeCli, StringComparison.Ordinal) ||
+        string.Equals(providerId, CodexCli, StringComparison.Ordinal);
+
+    // CLI providers have no endpoint and no API key.
+    public static bool IsCli(string? providerId)
+    {
+        string normalized = Normalize(providerId);
+        return string.Equals(normalized, ClaudeCli, StringComparison.Ordinal) ||
+               string.Equals(normalized, CodexCli, StringComparison.Ordinal);
+    }
+
+    public static bool UsesApiKey(string? providerId) => !IsCli(providerId);
 
     public static string Normalize(string? providerId)
     {
@@ -20,6 +35,8 @@ internal static class AiProviderIds
         {
             Gemini => Gemini,
             OpenAiCompatible => OpenAiCompatible,
+            ClaudeCli => ClaudeCli,
+            CodexCli => CodexCli,
             _ => Gemini
         };
     }

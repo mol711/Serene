@@ -27,7 +27,9 @@ public partial class AiConnectionSectionView : UserControl
         providerOptions = new List<ProviderOption>
         {
             new(AiProviderIds.Gemini, s.AiProviderOptionGemini),
-            new(AiProviderIds.OpenAiCompatible, s.AiProviderOptionOpenAiCompatible)
+            new(AiProviderIds.OpenAiCompatible, s.AiProviderOptionOpenAiCompatible),
+            new(AiProviderIds.ClaudeCli, s.AiProviderOptionClaudeCli),
+            new(AiProviderIds.CodexCli, s.AiProviderOptionCodexCli)
         };
         ProviderComboBox.ItemsSource = providerOptions;
 
@@ -93,7 +95,24 @@ public partial class AiConnectionSectionView : UserControl
         EndpointTextBox.Tag = ModelProviderFactory.GetDefaultEndpoint(providerId);
         ModelTextBox.Tag = ModelProviderFactory.GetDefaultModel(providerId);
         EndpointHintText.Text = isOpenAi ? s.AiEndpointHintOpenAi : s.AiEndpointHintGemini;
-        ModelHintText.Text = isOpenAi ? s.AiModelHintOpenAi : s.AiModelHintGemini;
+        ModelHintText.Text = providerId switch
+        {
+            AiProviderIds.OpenAiCompatible => s.AiModelHintOpenAi,
+            AiProviderIds.ClaudeCli => s.AiModelHintClaudeCli,
+            AiProviderIds.CodexCli => s.AiModelHintCodexCli,
+            _ => s.AiModelHintGemini
+        };
+
+        bool isCli = AiProviderIds.IsCli(providerId);
+        CliHintText.Text = providerId switch
+        {
+            AiProviderIds.ClaudeCli => s.AiCliHintClaude,
+            AiProviderIds.CodexCli => s.AiCliHintCodex,
+            _ => string.Empty
+        };
+        CliHintText.Visibility = isCli ? Visibility.Visible : Visibility.Collapsed;
+        EndpointPanel.Visibility = isCli ? Visibility.Collapsed : Visibility.Visible;
+        ApiKeyPanel.Visibility = isCli ? Visibility.Collapsed : Visibility.Visible;
 
         UpdateApiKeyStatusUi();
     }
@@ -156,11 +175,12 @@ public partial class AiConnectionSectionView : UserControl
         bool valid = true;
 
         string providerId = SelectedProviderId;
-        string? endpointInput = AiConnectionSettings.NormalizeOptionalText(EndpointTextBox.Text);
+        bool isCli = AiProviderIds.IsCli(providerId);
+        string? endpointInput = isCli ? null : AiConnectionSettings.NormalizeOptionalText(EndpointTextBox.Text);
         string effectiveEndpoint = endpointInput ?? ModelProviderFactory.GetDefaultEndpoint(providerId);
 
-        AiEndpointValidationResult endpointResult = AiEndpointValidator.Validate(effectiveEndpoint);
-        if (!endpointResult.IsValid)
+        AiEndpointValidationResult? endpointResult = isCli ? null : AiEndpointValidator.Validate(effectiveEndpoint);
+        if (endpointResult is { IsValid: false })
         {
             EndpointErrorText.Text = AiConnectionTester.FormatEndpointError(endpointResult.ErrorKind, s);
             EndpointErrorText.Visibility = Visibility.Visible;
@@ -183,7 +203,7 @@ public partial class AiConnectionSectionView : UserControl
         }
 
         string? modelInput = AiConnectionSettings.NormalizeOptionalText(ModelTextBox.Text);
-        string? newApiKey = string.IsNullOrWhiteSpace(ApiKeyPasswordBox.Password)
+        string? newApiKey = isCli || string.IsNullOrWhiteSpace(ApiKeyPasswordBox.Password)
             ? null
             : ApiKeyPasswordBox.Password.Trim();
 
@@ -193,7 +213,7 @@ public partial class AiConnectionSectionView : UserControl
             Model: modelInput,
             TimeoutSeconds: timeoutSeconds,
             NewApiKey: newApiKey,
-            ClearStoredApiKey: clearStoredKeyRequested && newApiKey is null);
+            ClearStoredApiKey: !isCli && clearStoredKeyRequested && newApiKey is null);
         return true;
     }
 

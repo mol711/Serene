@@ -34,9 +34,10 @@ internal static class AiConnectionTester
         if (draftSettings is null) throw new ArgumentNullException(nameof(draftSettings));
         SettingsStrings s = strings ?? SettingsStrings.Default;
 
+        bool isCli = AiProviderIds.IsCli(draftSettings.Provider);
         string effectiveEndpoint = ModelProviderFactory.ResolveEffectiveEndpoint(draftSettings);
-        AiEndpointValidationResult validation = AiEndpointValidator.Validate(effectiveEndpoint);
-        if (!validation.IsValid)
+        AiEndpointValidationResult? validation = isCli ? null : AiEndpointValidator.Validate(effectiveEndpoint);
+        if (validation is { IsValid: false })
         {
             return new AiConnectionTestResult(
                 Succeeded: false,
@@ -81,7 +82,7 @@ internal static class AiConnectionTester
 
         if (result.Error is not null)
         {
-            string failureMessage = FormatError(result.Error, s);
+            string failureMessage = FormatError(result.Error, s, draftSettings.Provider);
             return new AiConnectionTestResult(
                 Succeeded: false,
                 FormatOk: false,
@@ -130,11 +131,27 @@ internal static class AiConnectionTester
         };
     }
 
-    public static string FormatError(ModelError error, SettingsStrings? strings = null)
+    public static string FormatError(ModelError error, SettingsStrings? strings = null, string? providerId = null)
     {
         SettingsStrings s = strings ?? SettingsStrings.Default;
         string code = (error.Code ?? string.Empty).Trim();
         string providerCode = (error.ProviderCode ?? string.Empty).Trim();
+
+        if (AiProviderIds.IsCli(providerId))
+        {
+            CliAgentKind kind = string.Equals(AiProviderIds.Normalize(providerId), AiProviderIds.ClaudeCli, StringComparison.Ordinal)
+                ? CliAgentKind.Claude
+                : CliAgentKind.Codex;
+            string cliName = CliModelProvider.ExecutableName(kind);
+            if (string.Equals(providerCode, CliModelProvider.ProviderCodeNotFound, StringComparison.Ordinal))
+                return s.AiTestFailedCliNotFound.Replace("{cli}", cliName, StringComparison.Ordinal);
+            if (string.Equals(code, ModelErrorCodes.AuthFailed, StringComparison.Ordinal))
+            {
+                return s.AiTestFailedCliNotLoggedIn
+                    .Replace("{cli}", cliName, StringComparison.Ordinal)
+                    .Replace("{command}", CliModelProvider.LoginCommand(kind), StringComparison.Ordinal);
+            }
+        }
 
         return code switch
         {
