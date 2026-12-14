@@ -5,10 +5,36 @@ internal static class AiProviderIds
 {
     public const string Gemini = "gemini";
     public const string OpenAiCompatible = "openai-compatible";
+    // Locally installed, signed-in coding CLIs (no API key; uses the Claude / ChatGPT subscription sign-in).
+    public const string ClaudeCli = "claude-cli";
+    public const string CodexCli = "codex-cli";
+    public const string AntigravityCli = "antigravity-cli";
 
     public static bool IsKnown(string? providerId) =>
         string.Equals(providerId, Gemini, StringComparison.Ordinal) ||
-        string.Equals(providerId, OpenAiCompatible, StringComparison.Ordinal);
+        string.Equals(providerId, OpenAiCompatible, StringComparison.Ordinal) ||
+        string.Equals(providerId, ClaudeCli, StringComparison.Ordinal) ||
+        string.Equals(providerId, CodexCli, StringComparison.Ordinal) ||
+        string.Equals(providerId, AntigravityCli, StringComparison.Ordinal);
+
+    // CLI providers have no endpoint and no API key.
+    public static bool IsCli(string? providerId)
+    {
+        string normalized = Normalize(providerId);
+        return string.Equals(normalized, ClaudeCli, StringComparison.Ordinal) ||
+               string.Equals(normalized, CodexCli, StringComparison.Ordinal) ||
+               string.Equals(normalized, AntigravityCli, StringComparison.Ordinal);
+    }
+
+    // Which CLI a CLI provider id drives (callers check IsCli first).
+    public static CliAgentKind ToCliKind(string? providerId) => Normalize(providerId) switch
+    {
+        ClaudeCli => CliAgentKind.Claude,
+        AntigravityCli => CliAgentKind.Antigravity,
+        _ => CliAgentKind.Codex
+    };
+
+    public static bool UsesApiKey(string? providerId) => !IsCli(providerId);
 
     public static string Normalize(string? providerId)
     {
@@ -20,6 +46,9 @@ internal static class AiProviderIds
         {
             Gemini => Gemini,
             OpenAiCompatible => OpenAiCompatible,
+            ClaudeCli => ClaudeCli,
+            CodexCli => CodexCli,
+            AntigravityCli => AntigravityCli,
             _ => Gemini
         };
     }
