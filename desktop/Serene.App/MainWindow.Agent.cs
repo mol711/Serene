@@ -20,6 +20,10 @@ public partial class MainWindow
     private AgentSessionStatus currentAgentStatus = AgentSessionStatus.Starting;
     private bool isUsingTool;
     private string? activeApprovalRequestId;
+    private string? activeTaskApprovalRequestId;
+    private DateTimeOffset? activeTaskStartedAt;
+    private DispatcherTimer? taskElapsedTimer;
+    private DispatcherTimer? taskBarHideTimer;
     private CancellationTokenSource? activeDialogueCts;
 
     private bool isWaitingForReply => dialogueController?.IsWaitingForReply ?? false;
@@ -57,8 +61,13 @@ public partial class MainWindow
         agentCoordinator.PersonaChanged += personaId => Dispatcher.InvokeAsync(() => HandlePersonaChanged(personaId));
         agentCoordinator.ModelGenerateCompleted += error => Dispatcher.InvokeAsync(() => HandleModelGenerateCompleted(error));
         agentCoordinator.ToolUsageChanged += usingTool => Dispatcher.InvokeAsync(() => ShowToolUsageStatus(usingTool));
+        agentCoordinator.TaskReportPresenter = (reply, personaId) =>
+            Dispatcher.InvokeAsync(() => HandleTaskReportReceived(reply, personaId)).Task;
         mcpServerManager.ApprovalGate.ApprovalRequested += req => Dispatcher.InvokeAsync(() => ShowToolApprovalCard(req));
         mcpServerManager.ApprovalGate.ApprovalClosed += requestId => Dispatcher.InvokeAsync(() => HideToolApprovalCard(requestId));
+        agentTaskManager.TaskApprovalRequested += req => Dispatcher.InvokeAsync(() => ShowTaskApprovalCard(req));
+        agentTaskManager.TaskApprovalClosed += requestId => Dispatcher.InvokeAsync(() => HideTaskApprovalCard(requestId));
+        agentTaskManager.TaskStatusChanged += snapshot => Dispatcher.InvokeAsync(() => UpdateTaskStatusBar(snapshot));
         ShowAgentStatus(AgentSessionStatus.Starting);
         agentRuntime.Start();
     }
@@ -79,6 +88,14 @@ public partial class MainWindow
         ToolApprovalHintText.Text = chatStrings.ToolApprovalTimeoutHint;
         DenyToolButton.Content = chatStrings.ToolApprovalDenyButton;
         AllowOnceToolButton.Content = chatStrings.ToolApprovalAllowOnceButton;
+        TaskApprovalSummaryLabelText.Text = chatStrings.TaskApprovalSummaryLabel;
+        TaskApprovalWorkspaceLabelText.Text = chatStrings.TaskApprovalWorkspaceLabel;
+        TaskApprovalAccessLabelText.Text = chatStrings.TaskApprovalAccessLabel;
+        TaskApprovalAccessValueText.Text = chatStrings.TaskApprovalAccessReadOnly;
+        TaskApprovalHintText.Text = chatStrings.TaskApprovalTimeoutHint;
+        CancelTaskApprovalButton.Content = chatStrings.TaskApprovalCancelButton;
+        StartTaskApprovalButton.Content = chatStrings.TaskApprovalStartButton;
+        CancelTaskButton.Content = chatStrings.TaskCancelButton;
     }
 
     private void DiscardPendingDialogueQueue()
@@ -227,6 +244,141 @@ public partial class MainWindow
         mcpServerManager.ApprovalGate.CompleteApproval(requestId, allowed: false);
     }
 
+    private void ShowTaskApprovalCard(AgentTaskApprovalCardRequest request)
+    {
+        activeTaskApprovalRequestId = request.RequestId;
+        TaskApprovalTitleText.Text = chatStrings.FormatTaskApprovalTitle(request.PersonaDisplayName);
+        TaskApprovalSummaryText.Text = request.Summary;
+        TaskApprovalWorkspaceText.Text = request.WorkspacePath;
+        TaskApprovalCard.Visibility = Visibility.Visible;
+    }
+
+    private void HideTaskApprovalCard(string requestId)
+    {
+        if (!string.Equals(activeTaskApprovalRequestId, requestId, StringComparison.Ordinal))
+            return;
+
+        activeTaskApprovalRequestId = null;
+        TaskApprovalCard.Visibility = Visibility.Collapsed;
+        TaskApprovalSummaryText.Text = string.Empty;
+        TaskApprovalWorkspaceText.Text = string.Empty;
+    }
+
+    private void StartTaskApproval_Click(object sender, RoutedEventArgs e)
+    {
+        string? requestId = activeTaskApprovalRequestId;
+        if (string.IsNullOrEmpty(requestId)) return;
+        HideTaskApprovalCard(requestId);
+        agentTaskManager.CompleteTaskApproval(requestId, approved: true);
+    }
+
+    private void CancelTaskApproval_Click(object sender, RoutedEventArgs e)
+    {
+        string? requestId = activeTaskApprovalRequestId;
+        if (string.IsNullOrEmpty(requestId)) return;
+        HideTaskApprovalCard(requestId);
+        agentTaskManager.CompleteTaskApproval(requestId, approved: false);
+    }
+
+    private void CancelTask_Click(object sender, RoutedEventArgs e)
+    {
+        CancelTaskButton.IsEnabled = false;
+        agentTaskManager.CancelActiveTask();
+    }
+
+    private void UpdateTaskStatusBar(AgentTaskStatusSnapshot snapshot)
+    {
+        StopTaskBarHideTimer();
+
+        if (!snapshot.IsVisible)
+        {
+            StopTaskElapsedTimer();
+            TaskStatusBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TaskStatusMessageText.Text = snapshot.Message;
+        TaskStatusBar.Visibility = Visibility.Visible;
+
+        if (snapshot.IsRunning)
+        {
+            activeTaskStartedAt = snapshot.StartedAt ?? DateTimeOffset.UtcNow;
+            UpdateTaskElapsedText();
+            StartTaskElapsedTimer();
+            CancelTaskButton.IsEnabled = true;
+            CancelTaskButton.Visibility = Visibility.Visible;
+            if (TryFindResource("ChatThinkingProgressBrush") is Brush runningBrush)
+                TaskStatusDot.Fill = runningBrush;
+        }
+        else
+        {
+            StopTaskElapsedTimer();
+            if (snapshot.StartedAt.HasValue)
+            {
+                activeTaskStartedAt = snapshot.StartedAt;
+                UpdateTaskElapsedText();
+            }
+            CancelTaskButton.Visibility = Visibility.Collapsed;
+            string dotBrushKey = snapshot.FinalStatus == TaskFinishedStatus.Completed
+                ? "ChatStatusReadyDotBrush"
+                : snapshot.FinalStatus is TaskFinishedStatus.Cancelled or TaskFinishedStatus.Timeout
+                    ? "ChatStatusBusyDotBrush"
+                    : "ChatStatusErrorDotBrush";
+            if (TryFindResource(dotBrushKey) is Brush doneBrush)
+                TaskStatusDot.Fill = doneBrush;
+
+            StartTaskBarHideTimer();
+        }
+    }
+
+    private void StartTaskElapsedTimer()
+    {
+        if (taskElapsedTimer is null)
+        {
+            taskElapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            taskElapsedTimer.Tick += (_, _) => UpdateTaskElapsedText();
+        }
+        if (!taskElapsedTimer.IsEnabled)
+            taskElapsedTimer.Start();
+    }
+
+    private void StopTaskElapsedTimer() => taskElapsedTimer?.Stop();
+
+    private void UpdateTaskElapsedText()
+    {
+        if (!activeTaskStartedAt.HasValue)
+        {
+            TaskElapsedText.Text = string.Empty;
+            return;
+        }
+        TaskElapsedText.Text = ChatStrings.FormatTaskElapsed(DateTimeOffset.UtcNow - activeTaskStartedAt.Value);
+    }
+
+    private void StartTaskBarHideTimer()
+    {
+        if (taskBarHideTimer is null)
+        {
+            taskBarHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            taskBarHideTimer.Tick += (_, _) =>
+            {
+                taskBarHideTimer.Stop();
+                if (!agentTaskManager.IsTaskBusy)
+                    TaskStatusBar.Visibility = Visibility.Collapsed;
+            };
+        }
+        taskBarHideTimer.Stop();
+        taskBarHideTimer.Start();
+    }
+
+    private void StopTaskBarHideTimer() => taskBarHideTimer?.Stop();
+
+    private void HandleTaskReportReceived(DialogueReplyPayload reply, string personaId)
+    {
+        dialogueController?.AppendAssistantMessage(reply.Text, reply.Emotion?.Dominant, personaId);
+        if (string.Equals(personaId, activePersonaId, StringComparison.Ordinal))
+            mascotBubble?.ShowReply(reply.Text);
+    }
+
     private void ShowActionResult(ActionResultPayload result)
     {
         agentActionStatusText = settingsStrings.FormatIntentResult(result.Status, result.Reason, result.FurnitureId);
@@ -328,8 +480,12 @@ public partial class MainWindow
 
     private void FocusDialogueInputIfSafe()
     {
-        if (IsActive && ToolApprovalCard.Visibility != Visibility.Visible)
+        if (IsActive &&
+            ToolApprovalCard.Visibility != Visibility.Visible &&
+            TaskApprovalCard.Visibility != Visibility.Visible)
+        {
             DialogueInput.Focus();
+        }
     }
 
     private void SyncDialogueUiState()

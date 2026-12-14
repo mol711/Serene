@@ -91,12 +91,13 @@ if (Test-Path -LiteralPath $shaPath) {
 
 $appProject = Join-Path $repoRoot 'desktop/Serene.App/Serene.App.csproj'
 $agentProject = Join-Path $repoRoot 'desktop/Serene.Agent/Serene.Agent.csproj'
+$taskGateProject = Join-Path $repoRoot 'desktop/Serene.TaskGate/Serene.TaskGate.csproj'
 $quickStartSource = Join-Path $repoRoot 'tools/distribution-quickstart.txt'
 $licenseFile = Join-Path $repoRoot 'LICENSE'
 $noticeFile = Join-Path $repoRoot 'NOTICE'
 $licensesDir = Join-Path $repoRoot 'licenses'
 
-foreach ($requiredLeaf in @($appProject, $agentProject, $quickStartSource, $licenseFile, $noticeFile)) {
+foreach ($requiredLeaf in @($appProject, $agentProject, $taskGateProject, $quickStartSource, $licenseFile, $noticeFile)) {
     if (-not (Test-Path -LiteralPath $requiredLeaf -PathType Leaf)) {
         throw "Missing required file: $(Get-RepoRelativePath -BasePath $repoRoot -TargetPath $requiredLeaf)"
     }
@@ -125,26 +126,40 @@ $outputParent = [IO.Path]::GetDirectoryName($OutputDirectory)
 $stagingRoot = Join-Path $outputParent ('.publish-staging-' + [Guid]::NewGuid().ToString('N'))
 $appStage = Join-Path $stagingRoot 'app'
 $agentStage = Join-Path $stagingRoot 'agent'
+$taskGateStage = Join-Path $stagingRoot 'taskgate'
 $stagedOutput = Join-Path $stagingRoot 'output'
 $stagedZip = Join-Path $stagingRoot 'package.zip'
 
 try {
     [IO.Directory]::CreateDirectory($appStage) | Out-Null
     [IO.Directory]::CreateDirectory($agentStage) | Out-Null
+    [IO.Directory]::CreateDirectory($taskGateStage) | Out-Null
     [IO.Directory]::CreateDirectory($stagedOutput) | Out-Null
 
     Write-Host 'Publishing Serene.App (Release, win-x64, self-contained)...'
-    & dotnet publish $appProject -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:SereneExcludeAgentFromPublish=true -o $appStage
+    & dotnet publish $appProject -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:SereneExcludeAgentFromPublish=true -p:SereneExcludeTaskGateFromPublish=true -o $appStage
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for Serene.App (exit code $LASTEXITCODE)." }
 
     Write-Host 'Publishing Serene.Agent (Release, win-x64, self-contained)...'
     & dotnet publish $agentProject -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $agentStage
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for Serene.Agent (exit code $LASTEXITCODE)." }
 
+    Write-Host 'Publishing Serene.TaskGate (Release, win-x64, self-contained)...'
+    & dotnet publish $taskGateProject -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $taskGateStage
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for Serene.TaskGate (exit code $LASTEXITCODE)." }
+
     # Place Serene.App at root and Serene.Agent in agent\ to keep Microsoft.WindowsDesktop.App
     # and Microsoft.NETCore.App runtimes isolated (avoids WindowsBase.dll collision).
+    # Place Serene.TaskGate next to Serene.App.exe (sharing the bundled .NET runtime DLLs in root).
     Copy-FilteredTree -SourceRoot $appStage -DestRoot $stagedOutput
     Copy-FilteredTree -SourceRoot $agentStage -DestRoot (Join-Path $stagedOutput 'agent')
+    foreach ($gateFile in @('Serene.TaskGate.exe', 'Serene.TaskGate.dll', 'Serene.TaskGate.deps.json', 'Serene.TaskGate.runtimeconfig.json')) {
+        $gateSrc = Join-Path $taskGateStage $gateFile
+        if (-not (Test-Path -LiteralPath $gateSrc -PathType Leaf)) {
+            throw "Missing expected TaskGate published file: $gateFile"
+        }
+        [IO.File]::Copy($gateSrc, (Join-Path $stagedOutput $gateFile), $false)
+    }
 
     foreach ($unexpectedRootAgent in @('Serene.Agent.exe', 'Serene.Agent.dll', 'Serene.Agent.deps.json', 'Serene.Agent.runtimeconfig.json')) {
         if (Test-Path -LiteralPath (Join-Path $stagedOutput $unexpectedRootAgent)) {
@@ -157,6 +172,10 @@ try {
         'Serene.App.dll',
         'Serene.App.deps.json',
         'Serene.App.runtimeconfig.json',
+        'Serene.TaskGate.exe',
+        'Serene.TaskGate.dll',
+        'Serene.TaskGate.deps.json',
+        'Serene.TaskGate.runtimeconfig.json',
         'agent/Serene.Agent.exe',
         'agent/Serene.Agent.dll',
         'agent/Serene.Agent.deps.json',
@@ -171,7 +190,7 @@ try {
         }
     }
 
-    foreach ($rc in @('Serene.App.runtimeconfig.json', 'agent/Serene.Agent.runtimeconfig.json')) {
+    foreach ($rc in @('Serene.App.runtimeconfig.json', 'Serene.TaskGate.runtimeconfig.json', 'agent/Serene.Agent.runtimeconfig.json')) {
         $rcText = [IO.File]::ReadAllText((Join-Path $stagedOutput $rc), [Text.Encoding]::UTF8)
         if ($rcText -notmatch '"includedFrameworks"') {
             throw "Runtime config is not self-contained (missing includedFrameworks): $rc"

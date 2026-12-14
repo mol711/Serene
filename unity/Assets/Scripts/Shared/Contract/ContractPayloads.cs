@@ -108,6 +108,8 @@ namespace Serene.Shared.Contract
         public int? DurationMs { get; set; }
         public string FurnitureId { get; set; }
         public string GestureName { get; set; }
+        public string Summary { get; set; }
+        public string Workspace { get; set; }
     }
 
     // action.result (5.1, 6.5)
@@ -135,6 +137,7 @@ namespace Serene.Shared.Contract
         public string FurnitureId { get; set; }
         public string Name { get; set; }
         public string ModelId { get; set; }
+        public string TaskId { get; set; }
         // display.set (contract version 1.4): the mode the user chose, and whether a window over the wallpaper
         // switches to mascot mode by itself.
         public string DisplayMode { get; set; }
@@ -266,6 +269,23 @@ namespace Serene.Shared.Contract
     {
         public string ModelId { get; set; }
         public string Status { get; set; }
+        public string Reason { get; set; }
+    }
+
+    // task.started (5.1, 5.10, contract version 1.5)
+    public sealed class TaskStartedPayload
+    {
+        public string TaskId { get; set; }
+        public string DecisionId { get; set; }
+        public string Summary { get; set; }
+    }
+
+    // task.finished (5.1, 5.10, contract version 1.5)
+    public sealed class TaskFinishedPayload
+    {
+        public string TaskId { get; set; }
+        public string Status { get; set; }
+        public string Text { get; set; }
         public string Reason { get; set; }
     }
 }

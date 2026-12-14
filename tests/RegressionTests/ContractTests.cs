@@ -163,6 +163,8 @@ static class ContractTests
                 new RosterEntryResult { ModelId = "broken-b", Status = RosterResultStatus.Failed, Reason = RosterFailureReasons.NotHumanoid }
             }
         },
+        nameof(TaskStartedPayload) => new TaskStartedPayload { TaskId = "t-1", DecisionId = "d-1", Summary = "議事録を要約する" },
+        nameof(TaskFinishedPayload) => new TaskFinishedPayload { TaskId = "t-1", Status = TaskFinishedStatus.Completed, Text = "要約しました。" },
         _ => throw new Exception("No sample for " + type.Name)
     };
 
@@ -189,7 +191,7 @@ static class ContractTests
     static void CatalogCoversAllTypes()
     {
         var types = AllTypeConstants().ToList();
-        Check(types.Count == 23 && types.Distinct().Count() == types.Count);
+        Check(types.Count == 25 && types.Distinct().Count() == types.Count);
         foreach (string type in types) Check(MessageCatalog.IsKnown(type), type);
         Check(!MessageCatalog.IsKnown(null) && !MessageCatalog.IsKnown("Hello"));
     }
@@ -282,8 +284,9 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.4");
-        Check(ContractVersion.Check("1.4") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.5");
+        Check(ContractVersion.Check("1.5") == VersionCompatibility.Same);
+        Check(ContractVersion.Check("1.4") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.4"));
         Check(ContractVersion.Check("1.3") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));

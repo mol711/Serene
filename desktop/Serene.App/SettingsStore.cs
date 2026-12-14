@@ -102,6 +102,10 @@ internal sealed class SettingsStore
     private const string ResidentLaunchRendererKey = "launchRendererOnStart";
     // Before 2026-12-14 only "mascotMode" (bool) existed; it is still read when "displayMode" is missing.
     private const string ResidentMascotModeKey = "mascotMode";
+    private const string TasksKey = "tasks";
+    private const string TasksEnabledKey = "enabled";
+    private const string TasksCliKey = "cli";
+    private const string TasksWorkspaceKey = "workspace";
     private const string ResidentDisplayModeKey = "displayMode";
     private const string ResidentAutoMascotKey = "autoMascot";
 
@@ -596,6 +600,85 @@ internal sealed class SettingsStore
                 [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
                 [ResidentDisplayModeKey] = residentSettings.DisplayMode,
                 [ResidentAutoMascotKey] = residentSettings.AutoMascot
+            };
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
+    }
+
+    // Loads "tasks" (read-only CLI task delegation, T1 §5). Defaults to disabled, antigravity CLI, dedicated workspace.
+    public TaskSettings LoadTaskSettings(Action<string>? log = null)
+    {
+        var defaults = TaskSettings.Default;
+        if (!File.Exists(settingsPath))
+            return defaults;
+
+        JObject? root = TryReadObject(log);
+        if (root is null ||
+            !root.TryGetValue(TasksKey, StringComparison.Ordinal, out JToken? token) ||
+            token.Type == JTokenType.Null)
+        {
+            return defaults;
+        }
+
+        if (token is not JObject obj)
+        {
+            log?.Invoke("settings.json 'tasks' is not an object; using defaults.");
+            return defaults;
+        }
+
+        bool enabled = defaults.Enabled;
+        if (obj.TryGetValue(TasksEnabledKey, StringComparison.Ordinal, out JToken? enabledToken) &&
+            enabledToken.Type != JTokenType.Null)
+        {
+            if (enabledToken.Type == JTokenType.Boolean)
+                enabled = (bool)enabledToken;
+            else
+                log?.Invoke($"settings.json tasks.{TasksEnabledKey} is not a boolean; using {defaults.Enabled}.");
+        }
+
+        string cli = defaults.Cli;
+        if (obj.TryGetValue(TasksCliKey, StringComparison.Ordinal, out JToken? cliToken) &&
+            cliToken.Type != JTokenType.Null)
+        {
+            if (cliToken.Type == JTokenType.String)
+            {
+                string candidate = ((string?)cliToken ?? string.Empty).Trim().ToLowerInvariant();
+                if (TaskCliIds.IsKnown(candidate))
+                    cli = TaskCliIds.Normalize(candidate);
+                else
+                    log?.Invoke($"settings.json tasks.{TasksCliKey} '{candidate}' is unknown; falling back to '{defaults.Cli}'.");
+            }
+            else
+            {
+                log?.Invoke($"settings.json tasks.{TasksCliKey} is not a string; falling back to '{defaults.Cli}'.");
+            }
+        }
+
+        string? workspace = ReadOptionalTrimmedString(obj, TasksWorkspaceKey, "tasks.workspace", log);
+        return new TaskSettings
+        {
+            Enabled = enabled,
+            Cli = cli,
+            Workspace = workspace
+        };
+    }
+
+    // Saves "tasks" while preserving all other keys in settings.json (T1 §5).
+    public void SaveTaskSettings(TaskSettings taskSettings)
+    {
+        if (taskSettings is null) throw new ArgumentNullException(nameof(taskSettings));
+        string cli = TaskCliIds.Normalize(taskSettings.Cli);
+        string? workspace = AiConnectionSettings.NormalizeOptionalText(taskSettings.Workspace);
+
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            root[TasksKey] = new JObject
+            {
+                [TasksEnabledKey] = taskSettings.Enabled,
+                [TasksCliKey] = cli,
+                [TasksWorkspaceKey] = workspace is null ? JValue.CreateNull() : new JValue(workspace)
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }

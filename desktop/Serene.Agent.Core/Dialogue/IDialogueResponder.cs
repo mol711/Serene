@@ -16,7 +16,9 @@ public sealed record DialogueRequest(
     string? CorrelationId = null,
     IReadOnlyList<ToolDescriptor>? AvailableTools = null,
     IToolClient? ToolClient = null,
-    ActionResultPayload? LastActionFailure = null);
+    ActionResultPayload? LastActionFailure = null,
+    bool TasksEnabled = false,
+    bool IsTaskRunning = false);
 
 public sealed record DialogueDecision(
     string ReplyText,

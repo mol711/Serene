@@ -52,6 +52,8 @@ namespace Serene.Shared.Contract
         public const string ToolResult = "tool.result";
         public const string RosterSet = "roster.set";
         public const string RosterSetResult = "roster.set.result";
+        public const string TaskStarted = "task.started";
+        public const string TaskFinished = "task.finished";
     }
 
     // Codes of the "error" message (message-contract 3.3, 4.1).
@@ -72,7 +74,9 @@ namespace Serene.Shared.Contract
         public const string Gesture = "gesture";
         // Mascot mode: move the character to the next monitor (the renderer refuses with not_possible otherwise).
         public const string MoveDisplay = "move_display";
-        static readonly string[] All = { Express, Idle, Sit, Work, Gesture, MoveDisplay };
+        // Delegate a read-only background task to System Core's Task Runner (message-contract 5.10, 6.1, contract version 1.5).
+        public const string DelegateTask = "delegate_task";
+        static readonly string[] All = { Express, Idle, Sit, Work, Gesture, MoveDisplay, DelegateTask };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -146,6 +150,9 @@ namespace Serene.Shared.Contract
         public const string UnknownIntent = "unknown_intent";
         public const string NotPossible = "not_possible";
         public const string Busy = "busy";
+        public const string BusyTask = "busy_task";
+        public const string Denied = "denied";
+        public const string Disabled = "disabled";
         // cancelled
         public const string UserOverride = "user_override";
         public const string Superseded = "superseded";
@@ -249,6 +256,34 @@ namespace Serene.Shared.Contract
         public const string TooLarge = "too_large";
         public const string DuplicateId = "duplicate_id";
         static readonly string[] All = { FileNotFound, InvalidVrm, NotHumanoid, TooLarge, DuplicateId };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // task.finished status values (message-contract 5.10, contract version 1.5).
+    public static class TaskFinishedStatus
+    {
+        public const string Completed = "completed";
+        public const string Failed = "failed";
+        public const string Cancelled = "cancelled";
+        public const string Timeout = "timeout";
+        static readonly string[] All = { Completed, Failed, Cancelled, Timeout };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // task.finished failure reasons (message-contract 5.10, contract version 1.5).
+    public static class TaskFailureReasons
+    {
+        public const string CliNotFound = "cli_not_found";
+        public const string NotLoggedIn = "not_logged_in";
+        public const string GateUnavailable = "gate_unavailable";
+        public const string ProviderError = "provider_error";
+    }
+
+    // delegate_task workspace identifiers (message-contract 6.1, contract version 1.5).
+    public static class TaskWorkspaces
+    {
+        public const string Default = "default";
+        static readonly string[] All = { Default };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
