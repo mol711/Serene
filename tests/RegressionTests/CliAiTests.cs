@@ -3,8 +3,8 @@ using System.Runtime.Versioning;
 using Serene.Desktop;
 using Serene.Shared.Contract;
 
-// CLI providers (claude-cli / codex-cli): AI through a locally installed, signed-in CLI instead of an API key.
-// Uses a fake ICliProcessRunner only — never starts claude or codex.
+// CLI providers (claude-cli / codex-cli / antigravity-cli): AI through a locally installed, signed-in CLI instead of an API key.
+// Uses a fake ICliProcessRunner only — never starts claude, codex or agy.
 [SupportedOSPlatform("windows")]
 static class CliAiTests
 {
@@ -17,8 +17,69 @@ static class CliAiTests
         ("cli provider reports cli_not_found when the executable is missing, times out and cancels", MissingTimeoutAndCancel),
         ("cli multi-turn history becomes a labelled transcript; a single turn is passed as is", Sync(PromptTranscript)),
         ("cli provider ids round-trip through settings.json, have no endpoint and show the CLI default model", Sync(SettingsAndDisplay)),
-        ("cli live probe (only with SERENE_CLI_LIVE=claude-cli or codex-cli) answers the real connection test", LiveProbe),
+        ("cli antigravity provider sends one stream-json user event in plan mode, returns the response and deletes only its own conversation", AntigravityRequestSuccessAndCleanup),
+        ("cli antigravity provider classifies sign-in, quota, print timeout and unknown failures", Sync(AntigravityErrorClassification)),
+        ("cli live probe (only with SERENE_CLI_LIVE=claude-cli, codex-cli or antigravity-cli) answers the real connection test", LiveProbe),
     };
+
+    const string AgyConversationId = "59d4f620-1455-40ce-96d0-cd0ea26aa731";
+
+    static string AgyOutput(string resultJson) =>
+        "{\"event\":\"init\",\"conversation_id\":\"" + AgyConversationId + "\",\"init\":{\"permission_mode\":\"request-review\"}}\n" +
+        "{\"event\":\"result\",\"result\":" + resultJson + "}\n";
+
+    static async Task AntigravityRequestSuccessAndCleanup()
+    {
+        var requests = new List<CliRunRequest>();
+        var runner = new FakeRunner((req, _) =>
+        {
+            requests.Add(req);
+            return Task.FromResult(req.Arguments[0] == "conversations"
+                ? new CliRunResult(0, "Deleted 1 conversation(s)", "", null)
+                : new CliRunResult(0, AgyOutput("{\"conversation_id\":\"" + AgyConversationId + "\",\"status\":\"SUCCESS\",\"response\":\"{\\\"reply\\\":\\\"にゃ\\\"}\\n\"}"), "", null));
+        });
+        using var provider = Provider(CliAgentKind.Antigravity, runner, model: "gemini-4-neon-high");
+        ModelGenerateResultPayload result = await provider.GenerateAsync(Request(timeoutMs: 45000));
+
+        Check(result.Text == "{\"reply\":\"にゃ\"}", "agy response must be returned trimmed: " + result.Text);
+        Check(requests.Count == 2, "a generate call and one cleanup call are expected");
+        List<string> args = requests[0].Arguments.ToList();
+        Check(args[^1] == "-p=", "print mode must take the prompt from stdin");
+        Check(args[args.IndexOf("--input-format") + 1] == "stream-json" && args[args.IndexOf("--output-format") + 1] == "stream-json", "stream-json in and out");
+        Check(args[args.IndexOf("--mode") + 1] == "plan", "agy must run in plan mode");
+        Check(args[args.IndexOf("--print-timeout") + 1] == "45s", "print timeout follows the timeout");
+        Check(args[args.IndexOf("--model") + 1] == "gemini-4-neon-high", "model must be passed");
+        var line = Newtonsoft.Json.Linq.JObject.Parse(requests[0].StandardInput.Trim());
+        string content = (string?)line["message"]?["content"] ?? string.Empty;
+        Check((string?)line["event"] == "user" && content.IndexOf("SYSTEM-RULES", StringComparison.Ordinal) < content.IndexOf("こんにちは", StringComparison.Ordinal),
+            "stdin must be one user event with the instructions before the user's words");
+        Check(requests[0].RemovedEnvironmentVariables.Contains("GEMINI_API_KEY"), "Gemini key variables must be removed so the sign-in is used");
+        Check(requests[1].Arguments.SequenceEqual(new[] { "conversations", "clean", "--yes", AgyConversationId }),
+            "cleanup must delete exactly the conversation this call made: " + string.Join(' ', requests[1].Arguments));
+    }
+
+    static void AntigravityErrorClassification()
+    {
+        ModelGenerateResultPayload notSignedIn = CliModelProvider.ParseAntigravityResult(new CliRunResult(1,
+            AgyOutput("{\"status\":\"ERROR\",\"response\":\"\",\"error\":\"Please sign in: run agy login\",\"finished_reason\":\"error\"}"), "", null));
+        Check(notSignedIn.Error?.Code == ModelErrorCodes.AuthFailed, "agy sign-in failure must be auth_failed");
+        string message = AiConnectionTester.FormatError(notSignedIn.Error!, SettingsStrings.Default, AiProviderIds.AntigravityCli);
+        Check(message.Contains("agy login"), "tester message must tell 'agy login': " + message);
+
+        ModelGenerateResultPayload quota = CliModelProvider.ParseAntigravityResult(new CliRunResult(1,
+            AgyOutput("{\"status\":\"ERROR\",\"error\":\"429 RESOURCE_EXHAUSTED\",\"finished_reason\":\"error\"}"), "", null));
+        Check(quota.Error?.Code == ModelErrorCodes.QuotaExceeded, "RESOURCE_EXHAUSTED must be quota_exceeded");
+
+        ModelGenerateResultPayload cut = CliModelProvider.ParseAntigravityResult(new CliRunResult(0,
+            AgyOutput("{\"status\":\"SUCCESS\",\"response\":\"{\\\"rep\",\"finished_reason\":\"print_timeout\"}"), "", null));
+        Check(cut.Error?.Code == ModelErrorCodes.Timeout, "a partial answer cut by the print timeout must be timeout");
+
+        ModelGenerateResultPayload broken = CliModelProvider.ParseAntigravityResult(new CliRunResult(2, "", "Error: something odd", null));
+        Check(broken.Error?.ProviderCode == "exit_2", "no result line falls back to stderr and the exit code");
+
+        Check(CliModelProvider.FindAntigravityConversationId("{\"event\":\"init\",\"conversation_id\":\"../../etc\"}") is null,
+            "only GUID conversation ids may be passed to the cleanup command");
+    }
 
     // Runs the real connection test through the installed CLI. Skipped unless SERENE_CLI_LIVE names a CLI provider.
     static async Task LiveProbe()
