@@ -23,13 +23,6 @@ public partial class DeveloperSectionView : UserControl
         StartRendererButton.IsEnabled = state.CanStartRenderer;
         StopRendererButton.IsEnabled = state.CanStopRenderer;
 
-        WallpaperStatusText.Text = state.WallpaperStatus;
-        WallpaperStatusText.Visibility = string.IsNullOrWhiteSpace(state.WallpaperStatus)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        ApplyWallpaperButton.IsEnabled = state.CanChangeWallpaper;
-        CloseWallpaperButton.IsEnabled = state.CanChangeWallpaper;
-
         if (!ReferenceEquals(WallpaperImage.Source, state.WallpaperPreview))
             WallpaperImage.Source = state.WallpaperPreview;
 
@@ -44,14 +37,11 @@ public partial class DeveloperSectionView : UserControl
         SettingsStrings s = host.SettingsStrings;
         SectionTitleText.Text = s.DevSectionTitle;
         RendererGroupTitleText.Text = s.DevRendererGroupTitle;
-        WallpaperGroupTitleText.Text = s.DevWallpaperGroupTitle;
         ImageGroupTitleText.Text = s.DevImageGroupTitle;
         FolderGroupTitleText.Text = s.DevFolderGroupTitle;
 
         StartRendererButton.Content = s.DevStartRendererButton;
         StopRendererButton.Content = s.DevStopRendererButton;
-        ApplyWallpaperButton.Content = s.DevApplyWallpaperButton;
-        CloseWallpaperButton.Content = s.DevCloseWallpaperButton;
         ChooseImageButton.Content = s.DevChooseImageButton;
         OpenSettingsFolderButton.Content = s.DevOpenSettingsFolderButton;
     }
@@ -64,10 +54,6 @@ public partial class DeveloperSectionView : UserControl
     }
 
     private void StopRenderer_Click(object sender, RoutedEventArgs e) => host.StopRenderer();
-
-    private async void ApplyWallpaper_Click(object sender, RoutedEventArgs e) => await host.ApplyWallpaperAsync();
-
-    private async void CloseWallpaper_Click(object sender, RoutedEventArgs e) => await host.CloseWallpaperAsync();
 
     private void ChooseImage_Click(object sender, RoutedEventArgs e)
     {
