@@ -69,7 +69,7 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
     - `personas\<人格ID>\persona.json`・`conversations.json`（人格定義・会話履歴）
     - `session.log`（動作ログ。5MB を超えると `session.1.log`〜`session.3.log` に回し、古いものから消える）
     - `crash.log`（予期しないエラーの記録。不具合を報告するときに添えてください）
-    - `renderer-logs\`（3D の起動ごとの Unity のログ。3D が落ちたときは名前に `-unexpected` が付きます。不具合を報告するときは、その時刻のファイルと `session.log` を添えてください）
+    - `renderer-logs\`（3D の起動ごとの Unity のログ。3D が落ちたときは名前に `-unexpected` が付きます。3D が固まったときは `renderer-…-hang-pid….dmp` も残ります。不具合を報告するときは、その時刻のファイルと `session.log` を添えてください）
   - 3D の部屋・家具配置・選んだモデル: `%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
 - **削除（アンインストール）**: 「起動と終了」で自動起動のチェックを外してから、展開したフォルダーを削除します。保存データも消したい場合は上の 2 つのフォルダーも削除してください。
 - **人格や文言の調整**: キャラクターの名前・性格や画面の文言を変えたい場合は [人格（キャラクター）の差し替えガイド](persona-customization.md) と [会話画面の見た目と文言の差し替えガイド](chat-ui-customization.md) を参照してください。

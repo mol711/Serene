@@ -180,6 +180,33 @@ Serene が起動した 3D ごとの Unity ログ（`renderer-logs/`）の名前�
 | `MarkUnexpected` | Serene が求めずに終わった回のログ名に `-unexpected` を付ける。失敗したら元のパスのまま。 |
 | `Prune` | このクラスが付けた名前のファイルだけを対象に、通常・予期しない終了それぞれ新しい 20 件を残して古いものを消す。 |
 | `FormatExitCodeHex` | 終了コードを `0xC0000005` の形にする。 |
+| `DescribeExitCode` | 16進の終了コードに、3D で見たことのある意味を添える（例: `0xCFFFFFFF (closed by Windows as not responding)`）。 |
+
+## desktop/Serene.App/Services/RendererHangTracker.cs
+
+[ソース](../desktop/Serene.App/Services/RendererHangTracker.cs)
+
+3D の応答確認の結果から、ログに書く時点を決める（Windows を呼ばないのでテストできる）。起動後 15 秒は読み込み中として数えない。
+
+| 関数 | 役割 |
+|---|---|
+| `Observe` | 1回の応答確認の結果を受け取る。応答なしが 2 秒続いたら `NotResponding`、4 秒続いたら `SaveEvidence`（プロセスごとに1回）、報告した後に応答が戻ったら `Recovered` を返す。 |
+| `Silence` | 応答していない時間（応答中は 0）。 |
+
+## desktop/Serene.App/Services/RendererResponsivenessWatch.cs
+
+[ソース](../desktop/Serene.App/Services/RendererResponsivenessWatch.cs)
+
+3D のウィンドウが Windows のメッセージに応答しているかを、別スレッドで 0.5 秒ごとに確かめる（読み取りだけ）。Unity のメインスレッドは描画とメッセージ処理を兼ねるので、止まると 3D が固まり、Windows は「応答なし」として閉じることがある（終了コード 0xCFFFFFFF）。そのとき Unity のログは理由を残さずに終わるため、こちらで記録する。
+
+| 関数 | 役割 |
+|---|---|
+| `Start` | 3D の pid ごとに監視を始める。`Dispose` で止める（3D の終了時）。 |
+| `FindUnityWindow` | プロセスの Unity ウィンドウ（`UnityWndClass`）と、それを持つスレッド（メインスレッド）を探す。 |
+| `DescribeWaitChain` | Windows の Wait Chain Traversal で、スレッドが何を待っているかを1行にする（別のプロセスのスレッド、SendMessage、ロックなど）。たどれない待ち（GPU・カーネルのイベント・I/O）はその旨を書く。 |
+| `PruneDumps` | ハング時のダンプ（`renderer-<時刻>-hang-pid<PID>.dmp`）を新しい 5 件だけ残す。 |
+
+応答なしが 2 秒で `session.log` に `Renderer not responding`、4 秒で待ちの内容とミニダンプ（`renderer-logs`）、戻ったら `Renderer responding again` を書く。
 
 ## desktop/Serene.App/Services/RestartPolicy.cs
 
@@ -356,6 +383,19 @@ Named Pipeサーバー。読み取ったバイト列を共通契約で検証し�
 | 関数 | 役割 |
 |---|---|
 | `TrySetSmile` | 笑顔の有効・無効を適用する。未準備等で適用できない場合はfalse。 |
+
+## unity/Assets/Scripts/Diagnostics/MainThreadWatchdog.cs
+
+[ソース](../unity/Assets/Scripts/Diagnostics/MainThreadWatchdog.cs)
+
+製品ビルドの 3D で、メインスレッドがフレームを終えなくなったことと、そのとき何をしていたかを Unity のログに書く。背景のスレッドが、毎フレーム更新される心拍を 0.25 秒ごとに見る。Editor では動かない。環境変数 `SERENE_WATCHDOG=0` で止められる。
+
+| 関数 | 役割 |
+|---|---|
+| `Mark` | メインスレッドがこれから行う処理の名前を記録する（軽い処理）。Windows・GPU・ほかのプロセスを待つかもしれない処理の前に呼ぶ。フレームの段階（Update・LateUpdate・描画・描画後）は自動で記録する。マスコットでは入力の取得、全画面アプリの確認、最前面の維持、座れるウィンドウの列挙、ヒットテストの `ReadPixels` の前に呼んでいる。 |
+| `Describe` | 停止の報告の1行を作る。 |
+
+フレームが 2 秒終わらないと `[Watchdog] main thread has not finished a frame for … s …; last step: …`、止まったままなら 5・10・30・60 秒でもう一度、戻ったら `[Watchdog] main thread is back …` を書く。
 
 ## unity/Assets/Scripts/Diagnostics/LockRenderProbe.cs
 
