@@ -144,6 +144,7 @@ public sealed class MascotWindow : MonoBehaviour
         if (hWnd == IntPtr.Zero) return;
 
         WatchForStalls();
+        MainThreadWatchdog.Mark("Mascot.PollInput");
         MascotWindowNative.PollInput(!clickThrough);
 
         if (MascotWindowNative.TakeHotKeyPresses() > 0) MoveToNextMonitor();
@@ -151,6 +152,7 @@ public sealed class MascotWindow : MonoBehaviour
         if (Time.unscaledTime >= nextFullScreenCheck)
         {
             nextFullScreenCheck = Time.unscaledTime + FullScreenCheckInterval;
+            MainThreadWatchdog.Mark("Mascot.FullScreenAppOn");
             bool fullScreen = MascotWindowNative.FullScreenAppOn(hWnd, monitor);
             if (fullScreen != hiddenForFullScreen)
             {
@@ -169,6 +171,7 @@ public sealed class MascotWindow : MonoBehaviour
             return;
         }
 
+        MainThreadWatchdog.Mark("Mascot.input and drag");
         MascotWindowNative.GetCursor(out int cx, out int cy);
         bool down = MascotWindowNative.IsLeftButtonDown();
 
@@ -248,12 +251,14 @@ public sealed class MascotWindow : MonoBehaviour
             }
         }
 
+        MainThreadWatchdog.Mark("Mascot.KeepSeated and FitWidth");
         if (seated && !pressing) KeepSeated();
         FitWidth();
 
         if (Time.unscaledTime >= nextSleepCheck)
         {
             nextSleepCheck = Time.unscaledTime + 1f;
+            MainThreadWatchdog.Mark("Mascot.sleep check");
             stage.SetSleeping(MascotWindowLayout.ShouldSleep(MascotWindowNative.IdleSeconds(), sleepAfterSeconds, pressing));
         }
 
@@ -262,12 +267,14 @@ public sealed class MascotWindow : MonoBehaviour
         if (wantClickThrough != clickThrough)
         {
             clickThrough = wantClickThrough;
+            MainThreadWatchdog.Mark("Mascot.SetClickThrough");
             MascotWindowNative.SetClickThrough(hWnd, clickThrough);
         }
 
         if (Time.unscaledTime >= nextTopmostCheck)
         {
             nextTopmostCheck = Time.unscaledTime + TopmostCheckInterval;
+            MainThreadWatchdog.Mark("Mascot.KeepTopmost");
             MascotWindowNative.KeepTopmost(hWnd);
         }
     }
@@ -289,6 +296,7 @@ public sealed class MascotWindow : MonoBehaviour
         if (!stage.TryGetHipsFromTop(out float hips) || !MascotWindowLayout.HipsVisible(hips)) return;
         int hipsY = box.Y + Mathf.RoundToInt(hips * box.Height);
         MascotWindowNative.MonitorAt(box.CenterX, hipsY, out MascotRect monitorRect, out MascotRect workArea);
+        MainThreadWatchdog.Mark("Mascot.SeatableWindows");
         MascotWindowNative.SeatableWindows(hWnd, seatHandles, seatRects);
         int found = MascotWindowLayout.FindSeatEdge(box.CenterX, hipsY, seatRects, monitorRect, workArea, out int edgeY);
         if (found == MascotWindowLayout.NoSeat || !stage.Sit()) return;
@@ -366,6 +374,7 @@ public sealed class MascotWindow : MonoBehaviour
                 hovering = false;
                 continue;
             }
+            MainThreadWatchdog.Mark("Mascot.hit test (ReadPixels)");
             probe.ReadPixels(new Rect(x, Screen.height - 1 - y, 1, 1), 0, 0, false);
             hovering = probe.GetPixel(0, 0).a > AlphaHitThreshold;
         }
