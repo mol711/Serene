@@ -11,11 +11,13 @@ using UnityEngine;
 // and a ceiling light. Safe to run again: it finds what it made by name and replaces it.
 //
 // Layout: the designer's sketch (2026-12-13). The camera stands by the door wall, a little left of the room's
-// middle, and looks straight at the back wall: the bookshelf (with the gramophone), the painting and the clock
-// on the back wall, the wall shelf with flowers on the left wall, the bed along the left wall in the
-// foreground, and the desk just in front of the camera with the chair on its far side, so Mogana sits facing
-// the camera and works at the laptop. The window (right wall), the door (behind the camera), the dresser and
-// the night table stay out of view (the dresser on the right wall, the night table by the bed's head).
+// middle, and looks straight at the back wall: the bookshelf, the painting and the clock on the back wall, a
+// window on the left wall above the bed's foot, the bed along the left wall in the foreground, and the desk
+// (with the gramophone and a stack of books) just in front of the camera with the chair on its far side, so
+// Mogana sits facing the camera and works at the laptop. The right wall's window, the door (behind the camera),
+// the dresser and the night table (with the flowers) stay out of view. Designer feedback 2026-12-15: the left
+// wall's shelf became the window, the gramophone moved from the bookshelf to the desk, and the character starts
+// inside the camera's view.
 //
 public static class RoomSceneSetup
 {
@@ -38,6 +40,8 @@ public static class RoomSceneSetup
     internal static readonly Vector3 CameraFrom = new Vector3(150f, 112f, 292f);
     internal static readonly Vector3 CameraAt = new Vector3(160f, 75f, 0f);
     internal const float CameraFieldOfView = 60f;
+    // Where the character stands when the scene starts (room cm: x, z).
+    internal static readonly Vector2 CharacterStart = new Vector2(285f, 115f);
 
     // Old temporary room objects (scene roots) that the new room replaces.
     private static readonly string[] OldRoots = { "Room", "Desk" };
@@ -127,10 +131,10 @@ public static class RoomSceneSetup
         controllerSo.ApplyModifiedPropertiesWithoutUndo();
         actionsSo.ApplyModifiedPropertiesWithoutUndo();
 
-        // 6. The character stands on the rug between the bookshelf and the chair, turned a little toward the
-        //    camera side of the room.
+        // 6. The character stands on the rug right of the desk, inside the camera's view (designer feedback
+        //    2026-12-15: she stood at the right edge), turned a little toward the camera side of the room.
         Transform character = actions.transform;
-        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(300f, 0f, 90f), Quaternion.Euler(0f, 200f, 0f));
+        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(CharacterStart.x, 0f, CharacterStart.y), Quaternion.Euler(0f, 200f, 0f));
 
         // 7. Camera by the door wall, looking straight at the back wall over the desk (the sketch's view).
         var camera = (Camera)controllerSo.FindProperty("roomCamera").objectReferenceValue;

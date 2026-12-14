@@ -38,12 +38,16 @@ public static class RoomModelPrefabs
         ("ceiling_lamp", "RoomCeilingLamp", "", false),
     };
 
-    // The gramophone stands in the bookshelf's display compartment (tools/room-models bookshelf.display_anchor:
-    // bay centre x 22.6 cm, compartment floor 73.1 cm), so it moves with the bookshelf.
-    internal static readonly Vector3 GramophoneInBookshelf = new Vector3(0.226f, 0.731f, 0f);
-    // The jug with its flowers stands, at 60 %, at the right end of the wall shelf's lowest board (2.5 cm).
-    internal static readonly Vector3 VaseOnWallShelf = new Vector3(0.22f, 0.025f, -0.11f);
-    internal const float VaseOnWallShelfScale = 0.6f;
+    // Designer feedback (2026-12-15): the gramophone stands on the desk, at the back of its +X end (the camera's
+    // left, behind the ink pot; tools/room-models items/desk.py), so it moves with the desk. The desk top is
+    // 75 cm. Turned so the horn points to the camera's left and a little toward it: facing the camera, the horn
+    // filled the view and hid the character (the desk stands at yaw 180, the camera on its +Z side).
+    internal static readonly Vector3 GramophoneOnDesk = new Vector3(0.35f, 0.75f, -0.08f);
+    internal const float GramophoneOnDeskYaw = 245f;
+    // The jug with its flowers stands, at 60 %, on the night table (top 60 cm): the wall shelf it stood on became
+    // a window.
+    internal static readonly Vector3 VaseOnNightstand = new Vector3(0f, 0.60f, 0f);
+    internal const float VaseOnNightstandScale = 0.6f;
 
     // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
     // Unity local axes of the model: front = -Z, room side of the window and door = -Z.
@@ -73,7 +77,9 @@ public static class RoomModelPrefabs
     // Parts of RoomShell: model, room position (cm) and yaw (0 = the model's front faces the door, -Z).
     // The sketch layout (2026-12-13): the camera stands by the door wall and looks at the back wall (z = 0, the
     // old window wall) with the clock and the painting; the window and curtains are on the right wall (yaw 90:
-    // the front faces -x), out of view; the wall shelf is on the left wall (yaw -90: the front faces +x).
+    // the front faces -x), out of view. Designer feedback (2026-12-15): the wall shelf on the left wall became a
+    // second window (yaw -90: the front faces +x), in view, without curtains. It comes last, so lookups by name
+    // find the right wall's window first.
     internal static readonly (string Name, Vector3 RoomCm, float Yaw)[] ShellParts =
     {
         ("RoomShellModel", new Vector3(250f, 0f, 150f), 0f),
@@ -83,11 +89,13 @@ public static class RoomModelPrefabs
         ("RoomClock", new Vector3(350f, 140f, 0f), 0f),        // back wall, bottom at 140
         ("RoomPainting", new Vector3(272f, 125f, 0f), 0f),     // back wall, centre at 150
         ("RoomRug", new Vector3(250f, 0f, 110f), 0f),
-        ("RoomWallShelf", new Vector3(0f, 100f, 62f), -90f),   // left wall, above the chair rail
         ("RoomCeilingLamp", new Vector3(250f, 270f, 80f), 0f),
+        ("RoomWindow", new Vector3(0f, 60f, LeftWindowCentreZ), -90f),
     };
     // Window opening on the right wall: room z 115-230 (tools/room-models/items/room.py WINDOW_OPENING).
     internal const float WindowCentreZ = 172.5f;
+    // Window opening on the left wall: room z 12.5-127.5 (room.py LEFT_WINDOW_OPENING).
+    internal const float LeftWindowCentreZ = 70f;
     internal const string ShellName = "RoomShell";
 
     // Chair seat (local, metres; front = -Z). Front approach: 0.42 m in front of the centre (chair half depth
@@ -185,8 +193,8 @@ public static class RoomModelPrefabs
                     Transform Find(string n) => root.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
                     root.AddComponent<FurnitureClock>().Configure(Find("Clock_HourHand"), Find("Clock_MinuteHand"), Find("Clock_Pendulum"));
                 }
-                if (item == "bookshelf") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneInBookshelf, 1f);
-                if (item == "wall_shelf") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnWallShelf, VaseOnWallShelfScale);
+                if (item == "desk") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneOnDesk, 1f, GramophoneOnDeskYaw);
+                if (item == "nightstand") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnNightstand, VaseOnNightstandScale);
                 if (item == "bed")
                 {
                     var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());
@@ -213,14 +221,14 @@ public static class RoomModelPrefabs
 
     // Another item's GLB as a child of this prefab (it moves with it). The GLBs are all copied before any
     // prefab is built, so the order of Items does not matter.
-    private static void AddChildModel(Transform parent, string glbName, string childName, Vector3 localPosition, float scale)
+    private static void AddChildModel(Transform parent, string glbName, string childName, Vector3 localPosition, float scale, float yaw = 0f)
     {
         var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{Folder}/{glbName}.glb");
         if (model == null) throw new InvalidOperationException(glbName + " GLB missing");
         var child = (GameObject)PrefabUtility.InstantiatePrefab(model, parent);
         child.name = childName;
         child.transform.localPosition = localPosition;
-        child.transform.localRotation = Quaternion.identity;
+        child.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
         child.transform.localScale = Vector3.one * scale;
     }
 
