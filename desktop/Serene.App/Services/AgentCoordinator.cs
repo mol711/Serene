@@ -23,6 +23,21 @@ internal sealed class AgentCoordinator : IDisposable
     public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan SessionStartTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DialogueTimeout = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan TaskReportStandUpTimeout = TimeSpan.FromSeconds(10);
+
+    private sealed class PendingTaskReport
+    {
+        public PendingTaskReport(string conversationId, string personaId)
+        {
+            ConversationId = conversationId;
+            PersonaId = personaId;
+        }
+
+        public string ConversationId { get; }
+        public string PersonaId { get; }
+        public TaskCompletionSource<bool> Displayed { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class PendingDialogue
     {
@@ -185,8 +200,10 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly string defaultConversationId;
     private readonly Func<long> clock;
     private readonly Action<string> log;
+    private readonly TimeSpan taskReportStandUpTimeout;
+    private readonly CancellationTokenSource disposeCts = new();
     private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (string ConversationId, string PersonaId)> pendingTaskReports = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PendingTaskReport> pendingTaskReports = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string ConversationId, CancellationTokenSource Cts)> activeToolRequests = new(StringComparer.Ordinal);
@@ -215,7 +232,8 @@ internal sealed class AgentCoordinator : IDisposable
         bool ownsModelProvider = false,
         IMcpToolHost? mcpToolHost = null,
         Func<string, string>? personaDisplayNameResolver = null,
-        IAgentTaskHost? agentTaskHost = null)
+        IAgentTaskHost? agentTaskHost = null,
+        TimeSpan? taskReportStandUpTimeout = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
@@ -225,6 +243,9 @@ internal sealed class AgentCoordinator : IDisposable
         this.mcpToolHost = mcpToolHost;
         this.agentTaskHost = agentTaskHost;
         this.personaDisplayNameResolver = personaDisplayNameResolver;
+        this.taskReportStandUpTimeout = taskReportStandUpTimeout is { } customTimeout && customTimeout >= TimeSpan.Zero
+            ? customTimeout
+            : TaskReportStandUpTimeout;
         activePersonaId = defaultPersonaId;
         this.defaultConversationId = defaultConversationId;
         this.clock = clock ?? UnixTime.NowMilliseconds;
@@ -253,6 +274,7 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<ModelError?>? ModelGenerateCompleted;
     public event Action<bool>? ToolUsageChanged;
     public event Action<DialogueReplyPayload, string>? TaskReportReceived;
+    public Func<DialogueReplyPayload, string, Task>? TaskReportPresenter { get; set; }
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
@@ -502,6 +524,7 @@ internal sealed class AgentCoordinator : IDisposable
             try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
             CancelAllActiveModelRequests();
             CancelAllActiveToolRequests();
+            CompleteAllPendingTaskReports(displayed: false);
 
             bool wasActive;
             lock (personaGate)
@@ -740,19 +763,21 @@ internal sealed class AgentCoordinator : IDisposable
         if (match is null)
         {
             if (!string.IsNullOrEmpty(message.ReplyTo) &&
-                pendingTaskReports.TryRemove(message.ReplyTo, out (string ConversationId, string PersonaId) taskReport))
+                pendingTaskReports.TryRemove(message.ReplyTo, out PendingTaskReport? taskReport))
             {
                 if (!string.Equals(reply.ConversationId, taskReport.ConversationId, StringComparison.Ordinal))
                 {
                     log($"Ignored task report dialogue.reply for {message.ReplyTo}: conversationId '{reply.ConversationId}' != '{taskReport.ConversationId}'.");
+                    taskReport.Displayed.TrySetResult(false);
                     return;
                 }
                 if (string.IsNullOrWhiteSpace(reply.Text))
                 {
                     log($"Ignored empty task report dialogue.reply for {message.ReplyTo}.");
+                    taskReport.Displayed.TrySetResult(false);
                     return;
                 }
-                TaskReportReceived?.Invoke(reply, taskReport.PersonaId);
+                _ = DeliverTaskReportAsync(taskReport, reply);
                 return;
             }
             log($"Ignored dialogue.reply with unmatched replyTo={message.ReplyTo ?? "null"}.");
@@ -776,6 +801,34 @@ internal sealed class AgentCoordinator : IDisposable
             log($"Ignored duplicate dialogue.reply for {match.MessageId}.");
     }
 
+    private async Task DeliverTaskReportAsync(PendingTaskReport taskReport, DialogueReplyPayload reply)
+    {
+        try
+        {
+            Func<DialogueReplyPayload, string, Task>? presenter = TaskReportPresenter;
+            if (presenter is not null)
+                await presenter(reply, taskReport.PersonaId).ConfigureAwait(false);
+            TaskReportReceived?.Invoke(reply, taskReport.PersonaId);
+        }
+        catch (Exception ex)
+        {
+            log($"Task report presentation failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            taskReport.Displayed.TrySetResult(true);
+        }
+    }
+
+    private void CompleteAllPendingTaskReports(bool displayed)
+    {
+        foreach (KeyValuePair<string, PendingTaskReport> entry in pendingTaskReports.ToArray())
+        {
+            if (pendingTaskReports.TryRemove(entry))
+                entry.Value.Displayed.TrySetResult(displayed);
+        }
+    }
+
     private void HandleError(ErrorPayload error)
     {
         log($"Agent reported {error.Code}: {error.Message}");
@@ -783,7 +836,12 @@ internal sealed class AgentCoordinator : IDisposable
         PendingDialogue? match = pendingDialogues.Values.FirstOrDefault(
             p => string.Equals(p.MessageId, error.RelatedId, StringComparison.Ordinal));
         if (match is not null && pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
+        {
             match.Completion.TrySetException(new ContractErrorException(error));
+            return;
+        }
+        if (pendingTaskReports.TryRemove(error.RelatedId, out PendingTaskReport? report))
+            report.Displayed.TrySetResult(false);
     }
 
     private void HandleModelGenerate(IMessageChannel channel, Envelope message, CancellationToken sessionToken)
@@ -1082,6 +1140,7 @@ internal sealed class AgentCoordinator : IDisposable
         string decisionId = payload.DecisionId;
         string summary = payload.Intent?.Summary?.Trim() ?? string.Empty;
         string personaId = CurrentPersonaId;
+        PersonaDocument? persona = personaStore.LoadPersonaDocument(personaId);
         string personaName = personaDisplayNameResolver is not null
             ? personaDisplayNameResolver(personaId)
             : personaStore.ResolveAssistantDisplayName(personaId);
@@ -1133,7 +1192,8 @@ internal sealed class AgentCoordinator : IDisposable
                             correlationId);
                     }
                 },
-                CancellationToken.None).ConfigureAwait(false);
+                CancellationToken.None,
+                persona: persona).ConfigureAwait(false);
 
             IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
             if (outcome.State == AgentTaskDelegationState.Rejected)
@@ -1155,6 +1215,7 @@ internal sealed class AgentCoordinator : IDisposable
             }
 
             AgentTaskRunResult runResult = outcome.RunResult!;
+            PendingTaskReport? pendingReport = null;
             if (finishChannel is not null)
             {
                 var finishedPayload = new TaskFinishedPayload
@@ -1170,14 +1231,17 @@ internal sealed class AgentCoordinator : IDisposable
                     finishedPayload,
                     correlationId);
 
-                pendingTaskReports[finishedEnvelope.Id] = (defaultConversationId, CurrentPersonaId);
+                var trackedReport = new PendingTaskReport(defaultConversationId, CurrentPersonaId);
+                pendingTaskReports[finishedEnvelope.Id] = trackedReport;
                 try
                 {
                     await finishChannel.SendAsync(finishedEnvelope, CancellationToken.None).ConfigureAwait(false);
+                    pendingReport = trackedReport;
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
                 {
                     pendingTaskReports.TryRemove(finishedEnvelope.Id, out _);
+                    trackedReport.Displayed.TrySetResult(false);
                     log($"Could not send task.finished ({runResult.TaskId}): {ex.Message}");
                 }
 
@@ -1190,6 +1254,18 @@ internal sealed class AgentCoordinator : IDisposable
                     },
                     correlationId,
                     CancellationToken.None).ConfigureAwait(false);
+            }
+
+            // Stand up only after the task report dialogue.reply has been displayed (up to 10s timeout).
+            // On user cancellation or shutdown, keep the previous immediate behavior.
+            bool shouldWaitForReport = sentWorkAtToUnity &&
+                pendingReport is not null &&
+                !string.Equals(runResult.Status, TaskFinishedStatus.Cancelled, StringComparison.Ordinal) &&
+                Volatile.Read(ref disposed) == 0;
+
+            if (shouldWaitForReport)
+            {
+                await WaitForTaskReportDisplayAsync(pendingReport!, runResult.TaskId).ConfigureAwait(false);
             }
 
             if (sentWorkAtToUnity && runtimeBridge.IsConnected &&
@@ -1205,6 +1281,32 @@ internal sealed class AgentCoordinator : IDisposable
         catch (Exception ex)
         {
             log($"Unexpected error executing delegate_task decision={decisionId}: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private async Task WaitForTaskReportDisplayAsync(PendingTaskReport pendingReport, string taskId)
+    {
+        if (pendingReport.Displayed.Task.IsCompleted)
+            return;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(disposeCts.Token);
+            Task delayTask = Task.Delay(taskReportStandUpTimeout, timeoutCts.Token);
+            Task finished = await Task.WhenAny(pendingReport.Displayed.Task, delayTask).ConfigureAwait(false);
+            timeoutCts.Cancel();
+            if (finished != pendingReport.Displayed.Task && !disposeCts.IsCancellationRequested)
+            {
+                log($"Task {taskId}: timed out after {taskReportStandUpTimeout.TotalSeconds:0.#}s waiting for report display; sending action.idle.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down; proceed immediately.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutting down; proceed immediately.
         }
     }
 
@@ -1539,6 +1641,8 @@ internal sealed class AgentCoordinator : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        try { disposeCts.Cancel(); } catch (ObjectDisposedException) { }
+        CompleteAllPendingTaskReports(displayed: false);
         runtimeBridge.StateSnapshotReceived -= OnUnityStateSnapshot;
         runtimeBridge.StateChangedReceived -= OnUnityStateChanged;
         runtimeBridge.CommandResultReceived -= OnUnityCommandResult;

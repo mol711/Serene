@@ -61,7 +61,8 @@ public partial class MainWindow
         agentCoordinator.PersonaChanged += personaId => Dispatcher.InvokeAsync(() => HandlePersonaChanged(personaId));
         agentCoordinator.ModelGenerateCompleted += error => Dispatcher.InvokeAsync(() => HandleModelGenerateCompleted(error));
         agentCoordinator.ToolUsageChanged += usingTool => Dispatcher.InvokeAsync(() => ShowToolUsageStatus(usingTool));
-        agentCoordinator.TaskReportReceived += (reply, personaId) => Dispatcher.InvokeAsync(() => HandleTaskReportReceived(reply, personaId));
+        agentCoordinator.TaskReportPresenter = (reply, personaId) =>
+            Dispatcher.InvokeAsync(() => HandleTaskReportReceived(reply, personaId)).Task;
         mcpServerManager.ApprovalGate.ApprovalRequested += req => Dispatcher.InvokeAsync(() => ShowToolApprovalCard(req));
         mcpServerManager.ApprovalGate.ApprovalClosed += requestId => Dispatcher.InvokeAsync(() => HideToolApprovalCard(requestId));
         agentTaskManager.TaskApprovalRequested += req => Dispatcher.InvokeAsync(() => ShowTaskApprovalCard(req));

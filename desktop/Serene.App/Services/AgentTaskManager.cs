@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Concurrent;
+using Serene.Agent.Core;
 using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
@@ -55,7 +56,8 @@ internal interface IAgentTaskHost
         string summary,
         string personaDisplayName,
         Func<TaskStartedPayload, Task> onApprovedAndStartingAsync,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        PersonaDocument? persona = null);
 }
 
 // Coordinates single-task concurrency, U4-style 60s user approval (reusing McpToolApprovalGate),
@@ -118,7 +120,8 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
         string summary,
         string personaDisplayName,
         Func<TaskStartedPayload, Task> onApprovedAndStartingAsync,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PersonaDocument? persona = null)
     {
         if (Volatile.Read(ref disposed) != 0)
             return AgentTaskDelegationResult.Rejected(ResultReasons.Disabled);
@@ -196,7 +199,7 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
                         Message: progress,
                         StartedAt: startedAt,
                         FinalStatus: null));
-                });
+                }, persona);
 
                 lock (activeGate) activeRunTask = runTask;
                 AgentTaskRunResult result = await runTask.ConfigureAwait(false);

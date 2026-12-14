@@ -159,6 +159,38 @@ internal sealed class PersonaStore
         return targetDir;
     }
 
+    // Read-only lookup of persona.json (name/description/traits) for System Core consumers; returns null when unavailable.
+    public PersonaDocument? LoadPersonaDocument(string personaId = DefaultPersonaId)
+    {
+        if (!IsValidPersonaId(personaId)) return null;
+
+        string userPath = Path.Combine(ResolvePersonaDirectory(personaId), "persona.json");
+        PersonaDocument? doc = TryDeserializePersonaFile(userPath);
+        if (doc is not null) return doc;
+
+        if (!string.IsNullOrEmpty(bundledPersonasDirectory))
+        {
+            string bundledPath = Path.Combine(bundledPersonasDirectory, personaId, "persona.json");
+            doc = TryDeserializePersonaFile(bundledPath);
+            if (doc is not null) return doc;
+        }
+        return null;
+    }
+
+    private static PersonaDocument? TryDeserializePersonaFile(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            string json = File.ReadAllText(path, Encoding.UTF8);
+            return JsonConvert.DeserializeObject<PersonaDocument>(json, ContractJson.Settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     // Read-only lookup of persona.json "name" for chat UI display; returns null when unavailable.
     public string? LoadPersonaName(string personaId = DefaultPersonaId)
     {

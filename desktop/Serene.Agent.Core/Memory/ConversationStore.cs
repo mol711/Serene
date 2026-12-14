@@ -77,6 +77,9 @@ public sealed class ConversationStore
         }
     }
 
+    public void SaveAssistantMessage(string messageId, string conversationId, DialogueReplyPayload reply, long timestamp) =>
+        SaveTurn(messageId, conversationId, string.Empty, reply, timestamp);
+
     public void SaveTurn(string messageId, string conversationId, string userText, DialogueReplyPayload reply, long timestamp)
     {
         if (string.IsNullOrWhiteSpace(messageId)) throw new ArgumentException("messageId is required.", nameof(messageId));

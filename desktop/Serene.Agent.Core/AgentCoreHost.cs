@@ -150,7 +150,7 @@ public sealed class AgentCoreHost
                 HandleTaskStarted(message.ReadPayload<TaskStartedPayload>());
                 break;
             case MessageTypes.TaskFinished:
-                HandleTaskFinished(channel, modelClient, toolClient, message, cancellationToken);
+                HandleTaskFinished(channel, message, cancellationToken);
                 break;
             case MessageTypes.Error:
                 ErrorPayload error = message.ReadPayload<ErrorPayload>();
@@ -404,8 +404,6 @@ public sealed class AgentCoreHost
 
     private void HandleTaskFinished(
         IMessageChannel channel,
-        IModelClient modelClient,
-        IToolClient toolClient,
         Envelope message,
         CancellationToken cancellationToken)
     {
@@ -421,23 +419,17 @@ public sealed class AgentCoreHost
         if (conversationStore is null || string.IsNullOrEmpty(activePersonaId) || string.IsNullOrEmpty(activeConversationId))
             return;
 
-        string personaId = activePersonaId;
         string conversationId = activeConversationId;
-        PersonaDocument? persona = activePersona;
         ConversationStore store = conversationStore;
 
-        _ = ProcessTaskFinishedAsync(channel, modelClient, toolClient, message, payload, personaId, conversationId, persona, store, cancellationToken);
+        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, cancellationToken);
     }
 
     private async Task ProcessTaskFinishedAsync(
         IMessageChannel channel,
-        IModelClient modelClient,
-        IToolClient toolClient,
         Envelope message,
         TaskFinishedPayload payload,
-        string personaId,
         string conversationId,
-        PersonaDocument? persona,
         ConversationStore store,
         CancellationToken cancellationToken)
     {
@@ -447,62 +439,31 @@ public sealed class AgentCoreHost
             await turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
 
-            IReadOnlyList<ToolDescriptor> toolsSnapshot;
-            lock (toolsGate) toolsSnapshot = availableTools;
-
-            string reportPromptText = LlmDialogueResponder.FormatTaskFinishedMessage(payload);
-            var request = new DialogueRequest(
-                personaId,
-                persona,
-                conversationId,
-                reportPromptText,
-                state.Read(),
-                store.GetHistory(conversationId),
-                modelClient,
-                message.CorrelationId,
-                toolsSnapshot,
-                toolClient,
-                LastActionFailure: null,
-                TasksEnabled: tasksEnabledProvider(),
-                IsTaskRunning: false);
-
-            DialogueDecision decision;
-            try
-            {
-                decision = await responder.RespondAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-            catch (ModelGenerationException ex)
-            {
-                string code = ModelErrorCodes.IsKnown(ex.Error.Code) ? ex.Error.Code : ModelErrorCodes.ProviderError;
-                string detail = string.IsNullOrWhiteSpace(ex.Error.Message) ? code : ex.Error.Message;
-                log($"model.generate failed for task.finished {message.Id}: code={code} providerCode={ex.Error.ProviderCode ?? "-"}");
-                await channel.SendErrorAsync(code, detail, message.Id, CancellationToken.None).ConfigureAwait(false);
-                return;
-            }
-
+            TaskReportMessage report = TaskReportFormatter.Build(payload);
             var reply = new DialogueReplyPayload
             {
                 ConversationId = conversationId,
-                Text = decision.ReplyText,
-                Emotion = decision.Emotion
+                Text = report.Text,
+                Emotion = report.Emotion
             };
 
+            // Persist the task report as an assistant turn so follow-up questions have the report in memory.
+            store.SaveAssistantMessage(message.Id, conversationId, reply, clock());
             await channel.RespondAsync(message, MessageTypes.DialogueReply, reply, cancellationToken).ConfigureAwait(false);
 
-            // Report turns may update expression, etc., but must never chain another delegate_task.
-            if (decision.Intent is not null &&
-                !string.Equals(decision.Intent.Name, IntentNames.DelegateTask, StringComparison.Ordinal))
+            // Emit only the facial expression derived from the task status; never parse result text for intents.
+            var expressIntent = new ActionIntentPayload
             {
-                var intentPayload = new ActionIntentPayload
+                DecisionId = Envelope.NewId(),
+                ExpiresAt = clock() + ActionIntentPayload.DefaultLifetimeMs,
+                Intent = new ActionIntent
                 {
-                    DecisionId = Envelope.NewId(),
-                    ExpiresAt = clock() + ActionIntentPayload.DefaultLifetimeMs,
-                    Intent = decision.Intent
-                };
-                TrackSentIntentFurniture(intentPayload.DecisionId, decision.Intent.FurnitureId);
-                await channel.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, intentPayload,
-                    message.CorrelationId, cancellationToken).ConfigureAwait(false);
-            }
+                    Name = IntentNames.Express,
+                    Expression = report.Expression
+                }
+            };
+            await channel.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, expressIntent,
+                message.CorrelationId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
         {
