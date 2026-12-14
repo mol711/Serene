@@ -181,6 +181,33 @@ public sealed class CharacterActionController : MonoBehaviour
         if (movement != null) TrySetAction(CharacterAction.Idle);
     }
 
+    // Idle at once, with no stand-up motion: from a seat the character is put at the stand spot, still facing the
+    // way it sat. Mascot mode uses this: the stand-up motion turns the body to the side of the chair after the mascot
+    // camera has framed the front, so the character would stand side-on in the mascot window.
+    public void StandImmediately()
+    {
+        if (!seated && !standingUp)
+        {
+            if (CurrentAction != CharacterAction.Idle) TrySetAction(CharacterAction.Idle);
+            return;
+        }
+
+        FinishActive(ResultStatus.Cancelled, ResultReasons.UserOverride);
+        pendingChair = null;
+        StopMovement();
+        FinishWorkDisplay(StatusDisplayState.Ready);
+        transform.position = standPosition;
+        seated = false;
+        standingUp = false;
+        if (footIK != null)
+        {
+            footIK.Weight = 0f;
+            footIK.ClearPins();
+        }
+        PlayState(animations.StateHash(CharacterAction.Idle));
+        UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+    }
+
     internal bool TryStartIdleCommand(string controller, System.Action<string, string> outcome) =>
         TrySetActionInternal(CharacterAction.Idle, controller, ResultReasons.Superseded, outcome);
 

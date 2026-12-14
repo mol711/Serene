@@ -450,10 +450,12 @@ public sealed class MascotStage : MonoBehaviour
     // The room's place of the character is kept for the way back (the first character, or the room's new place).
     private void PlaceOnStage(Transform character)
     {
+        // Stand first, without the stand-up motion (it turns the body to the chair's side after the camera framed
+        // the front). From a seat this puts the character at the stand spot, which is also the place to come back to.
+        if (actions != null) actions.StandImmediately();
         roomPosition = character.position;
         roomRotation = character.rotation;
         roomPoseSaved = true;
-        if (actions != null && actions.CurrentAction != CharacterAction.Idle) actions.TrySetAction(CharacterAction.Idle);
         character.position = StagePosition;
         Debug.Log($"[Mascot] character placed at {StagePosition} (room place {roomPosition})");
     }
@@ -662,6 +664,8 @@ public sealed class MascotStage : MonoBehaviour
         float target = sleeping ? 1f : 0f;
         float previous = sleepAmount;
         sleepAmount = Mathf.MoveTowards(sleepAmount, target, Time.unscaledDeltaTime / DozeFadeSeconds);
+        // Dozing owns the blink weight: the automatic blinking waits until the eyes are open again.
+        if (expressions is CharacterExpressionController blinker) blinker.AutoBlinkPaused = sleepAmount > 0f;
         if (actions == null || (previous <= 0f && sleepAmount <= 0f)) return;
         CurrentVrm();
         // Only while dozing or waking up: other expressions keep the blink weight otherwise.
