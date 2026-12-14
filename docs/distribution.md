@@ -77,7 +77,7 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
 
 ## 作る人の手順（配布 ZIP を組み立てる）
 
-リポジトリのルートで作業します。必要なものは **.NET 10 SDK** と **Unity 6000.6.8f1** です。
+リポジトリのルートで作業します。必要なものは **.NET 10 SDK** と **Unity 6000.6.12f1** です。
 
 ### 1. Unity で Windows 用 Player をビルドする
 
@@ -87,7 +87,7 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
 - **バッチから（Editor を閉じてから実行）**:
   ```powershell
   New-Item -ItemType Directory -Force .\artifacts | Out-Null
-  & 'C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Unity.exe' -batchmode -nographics -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.BuildWindows -logFile "$PWD\artifacts\unity-build.log"
+  & 'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe' -batchmode -nographics -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.BuildWindows -logFile "$PWD\artifacts\unity-build.log"
   ```
 
 ### 2. 配布物作成スクリプトを実行する

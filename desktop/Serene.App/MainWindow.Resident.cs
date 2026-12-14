@@ -48,12 +48,14 @@ public partial class MainWindow
         {
             trayIcon = new TrayIconService(
                 settingsStrings,
-                () => new TrayMenuState(CanStartRenderer, renderer.IsRunning || pendingRendererRestart is not null),
+                () => new TrayMenuState(CanStartRenderer, renderer.IsRunning || pendingRendererRestart is not null,
+                    residentSettings.DisplayMode),
                 new TrayActions(
                     OpenChat: ShowChatWindow,
                     OpenSettings: OpenSettingsWindow,
                     StartRenderer: StartRendererFromTray,
                     StopRenderer: () => ((ISettingsHost)this).StopRenderer(),
+                    SetDisplayMode: SetDisplayModeFromTray,
                     Exit: RequestExit));
         }
         catch (Exception ex) when (ex is Win32Exception or System.Runtime.InteropServices.ExternalException or InvalidOperationException)
@@ -105,6 +107,7 @@ public partial class MainWindow
         CancelPendingRendererRestart();
         try { renderer.RequestStop(); }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+        EndDisplay();
         sessionLog.Append("Windows session is ending.");
     }
 
@@ -183,7 +186,7 @@ public partial class MainWindow
             }
         }
         return new ResidentViewState(startWithWindows, available, residentSettings.CloseToTray, residentSettings.LaunchRendererOnStart,
-            residentSettings.MascotMode);
+            residentSettings.DisplayMode, residentSettings.AutoMascot);
     }
 
     ResidentSaveResult ISettingsHost.SetStartWithWindows(bool enabled)
@@ -208,9 +211,9 @@ public partial class MainWindow
         try
         {
             settings.SaveResidentSettings(next);
-            bool modeChanged = next.MascotMode != residentSettings.MascotMode;
+            bool displayChanged = next.DisplayMode != residentSettings.DisplayMode || next.AutoMascot != residentSettings.AutoMascot;
             residentSettings = next;
-            if (modeChanged) RestartRendererForModeChange();
+            if (displayChanged) SendDisplayMode();
             return new ResidentSaveResult(true, settingsStrings.ResidentSaved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

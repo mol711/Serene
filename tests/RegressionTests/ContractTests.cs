@@ -260,7 +260,7 @@ static class ContractTests
 
     static void UnknownTypeDecodes()
     {
-        string json = """{"contractVersion":"1.4","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
+        string json = """{"contractVersion":"1.9","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
         Envelope envelope = ContractJson.Decode(Utf8(json));
         Check(!MessageCatalog.IsKnown(envelope.Type) && envelope.Id == "u");
         Check(ContractVersion.Check(envelope.ContractVersion) == VersionCompatibility.MinorDiffers);

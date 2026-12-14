@@ -152,13 +152,10 @@ internal sealed record SettingsStrings
 
     public string DevSectionTitle { get; init; } = "開発者向け";
     public string DevRendererGroupTitle { get; init; } = "3D 表示";
-    public string DevWallpaperGroupTitle { get; init; } = "壁紙（Lively）";
     public string DevImageGroupTitle { get; init; } = "表示画像";
     public string DevFolderGroupTitle { get; init; } = "設定フォルダー";
     public string DevStartRendererButton { get; init; } = "3Dを起動";
     public string DevStopRendererButton { get; init; } = "3Dを終了";
-    public string DevApplyWallpaperButton { get; init; } = "壁紙を適用";
-    public string DevCloseWallpaperButton { get; init; } = "壁紙を解除";
     public string DevChooseImageButton { get; init; } = "画像を選ぶ";
     public string DevOpenSettingsFolderButton { get; init; } = "設定のフォルダーを開く";
 
@@ -181,8 +178,12 @@ internal sealed record SettingsStrings
     public string ResidentCloseToTray { get; init; } = "閉じるボタンでタスクトレイにしまう";
     public string ResidentCloseToTrayHint { get; init; } = "オフにすると、閉じるボタンで Serene を終了します。オンのときは、タスクトレイのアイコンを右クリックして「Serene を終了」を選びます。";
     public string ResidentLaunchRenderer { get; init; } = "Serene の起動時に 3D も起動する";
-    public string ResidentMascotMode { get; init; } = "マスコット表示（キャラクターだけをデスクトップの最前面に出す）";
-    public string ResidentMascotModeHint { get; init; } = "部屋は表示しません。キャラクターをドラッグで移動、ホイールで拡大・縮小、クリックで反応します。返答は吹き出しでも表示します。3D の起動中に切り替えると 3D を起動し直します。";
+    public string ResidentDisplayModeTitle { get; init; } = "3D の表示";
+    public string ResidentDisplayRoom { get; init; } = "ウィンドウ（部屋を窓で表示する）";
+    public string ResidentDisplayWallpaper { get; init; } = "壁紙（部屋をデスクトップ全体に表示する。デスクトップのアイコンは隠れます）";
+    public string ResidentDisplayMascot { get; init; } = "マスコット（キャラクターだけをデスクトップの最前面に出す）";
+    public string ResidentDisplayModeHint { get; init; } = "3D の起動中でも、起動し直さずに切り替わります。マスコットの間は、キャラクターのいない部屋の画像を Windows の壁紙にします。ウィンドウに戻すか、3D や Serene を終了すると、元の壁紙に戻します。マスコットは、ドラッグで移動、ホイールで拡大・縮小、クリックで反応し、返答を吹き出しでも表示します。";
+    public string ResidentAutoMascot { get; init; } = "壁紙の上にほかのアプリのウィンドウが出たら、マスコットに切り替える（デスクトップが空いたら壁紙に戻す）";
     public string ResidentAutostartFailed { get; init; } = "Windows の起動設定を変更できませんでした。";
     public string ResidentSaveFailed { get; init; } = "設定を保存できませんでした。";
     public string ResidentSaved { get; init; } = "保存しました。";
@@ -193,12 +194,14 @@ internal sealed record SettingsStrings
     public string TrayStartRenderer { get; init; } = "3Dを起動";
     public string TrayStopRenderer { get; init; } = "3Dを終了";
     public string TrayExit { get; init; } = "Serene を終了";
+    public string TrayDisplayMenu { get; init; } = "表示";
+    public string TrayDisplayRoom { get; init; } = "ウィンドウ";
+    public string TrayDisplayWallpaper { get; init; } = "壁紙";
+    public string TrayDisplayMascot { get; init; } = "マスコット";
     public string TrayHiddenNoticeTitle { get; init; } = "Serene はタスクトレイで動いています";
     public string TrayHiddenNotice { get; init; } = "終了するときは、このアイコンを右クリックして「Serene を終了」を選んでください。";
     public string ExitWaitingRenderer { get; init; } = "3Dの終了を待っています…";
 
-    public string DevWallpaperStopRendererFirst { get; init; } = "先に通常ウィンドウの3Dを終了してください";
-    public string DevWallpaperSending { get; init; } = "Livelyに指示を送っています…";
 
     public string DevImageDialogTitle { get; init; } = "表示する画像を選ぶ";
     public string DevImageDialogFilter { get; init; } = "画像ファイル (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg";
@@ -497,13 +500,10 @@ internal sealed record SettingsStrings
 
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
                 DevRendererGroupTitle = ReadString(obj, "devRendererGroupTitle", Default.DevRendererGroupTitle),
-                DevWallpaperGroupTitle = ReadString(obj, "devWallpaperGroupTitle", Default.DevWallpaperGroupTitle),
                 DevImageGroupTitle = ReadString(obj, "devImageGroupTitle", Default.DevImageGroupTitle),
                 DevFolderGroupTitle = ReadString(obj, "devFolderGroupTitle", Default.DevFolderGroupTitle),
                 DevStartRendererButton = ReadString(obj, "devStartRendererButton", Default.DevStartRendererButton),
                 DevStopRendererButton = ReadString(obj, "devStopRendererButton", Default.DevStopRendererButton),
-                DevApplyWallpaperButton = ReadString(obj, "devApplyWallpaperButton", Default.DevApplyWallpaperButton),
-                DevCloseWallpaperButton = ReadString(obj, "devCloseWallpaperButton", Default.DevCloseWallpaperButton),
                 DevChooseImageButton = ReadString(obj, "devChooseImageButton", Default.DevChooseImageButton),
                 DevOpenSettingsFolderButton = ReadString(obj, "devOpenSettingsFolderButton", Default.DevOpenSettingsFolderButton),
 
@@ -526,8 +526,12 @@ internal sealed record SettingsStrings
                 ResidentCloseToTray = ReadString(obj, "residentCloseToTray", Default.ResidentCloseToTray),
                 ResidentCloseToTrayHint = ReadString(obj, "residentCloseToTrayHint", Default.ResidentCloseToTrayHint),
                 ResidentLaunchRenderer = ReadString(obj, "residentLaunchRenderer", Default.ResidentLaunchRenderer),
-                ResidentMascotMode = ReadString(obj, "residentMascotMode", Default.ResidentMascotMode),
-                ResidentMascotModeHint = ReadString(obj, "residentMascotModeHint", Default.ResidentMascotModeHint),
+                ResidentDisplayModeTitle = ReadString(obj, "residentDisplayModeTitle", Default.ResidentDisplayModeTitle),
+                ResidentDisplayRoom = ReadString(obj, "residentDisplayRoom", Default.ResidentDisplayRoom),
+                ResidentDisplayWallpaper = ReadString(obj, "residentDisplayWallpaper", Default.ResidentDisplayWallpaper),
+                ResidentDisplayMascot = ReadString(obj, "residentDisplayMascot", Default.ResidentDisplayMascot),
+                ResidentDisplayModeHint = ReadString(obj, "residentDisplayModeHint", Default.ResidentDisplayModeHint),
+                ResidentAutoMascot = ReadString(obj, "residentAutoMascot", Default.ResidentAutoMascot),
                 ResidentAutostartFailed = ReadString(obj, "residentAutostartFailed", Default.ResidentAutostartFailed),
                 ResidentSaveFailed = ReadString(obj, "residentSaveFailed", Default.ResidentSaveFailed),
                 ResidentSaved = ReadString(obj, "residentSaved", Default.ResidentSaved),
@@ -538,12 +542,14 @@ internal sealed record SettingsStrings
                 TrayStartRenderer = ReadString(obj, "trayStartRenderer", Default.TrayStartRenderer),
                 TrayStopRenderer = ReadString(obj, "trayStopRenderer", Default.TrayStopRenderer),
                 TrayExit = ReadString(obj, "trayExit", Default.TrayExit),
+                TrayDisplayMenu = ReadString(obj, "trayDisplayMenu", Default.TrayDisplayMenu),
+                TrayDisplayRoom = ReadString(obj, "trayDisplayRoom", Default.TrayDisplayRoom),
+                TrayDisplayWallpaper = ReadString(obj, "trayDisplayWallpaper", Default.TrayDisplayWallpaper),
+                TrayDisplayMascot = ReadString(obj, "trayDisplayMascot", Default.TrayDisplayMascot),
                 TrayHiddenNoticeTitle = ReadString(obj, "trayHiddenNoticeTitle", Default.TrayHiddenNoticeTitle),
                 TrayHiddenNotice = ReadString(obj, "trayHiddenNotice", Default.TrayHiddenNotice),
                 ExitWaitingRenderer = ReadString(obj, "exitWaitingRenderer", Default.ExitWaitingRenderer),
 
-                DevWallpaperStopRendererFirst = ReadString(obj, "devWallpaperStopRendererFirst", Default.DevWallpaperStopRendererFirst),
-                DevWallpaperSending = ReadString(obj, "devWallpaperSending", Default.DevWallpaperSending),
 
                 DevImageDialogTitle = ReadString(obj, "devImageDialogTitle", Default.DevImageDialogTitle),
                 DevImageDialogFilter = ReadString(obj, "devImageDialogFilter", Default.DevImageDialogFilter),

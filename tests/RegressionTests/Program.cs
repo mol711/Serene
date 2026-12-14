@@ -11,10 +11,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("atomic replacement preserves previous data and backup", Sync(TestAtomicWrite)),
     ("failed replacement leaves original and removes temporary file", Sync(TestFailedWrite)),
     ("settings round trip and corrupt JSON fallback", Sync(TestSettings)),
-    ("history branch, capacity and failed undo retain cursor", Sync(TestHistory)),
-    ("Lively arguments preserve paths and selected monitor", Sync(TestLivelyArguments))
+    ("history branch, capacity and failed undo retain cursor", Sync(TestHistory))
 };
-tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(ChatInputWhileWaitingTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(RoomUnderstandingTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).Concat(SettingsWindowTests.All).Concat(AiConnectionTests.All).Concat(CliAiTests.All).Concat(McpTests.All).Concat(ModelAddRemoveTests.All).Concat(ResidentBasicsTests.All).Concat(ResidentTrayTests.All).Concat(MascotModeTests.All).Concat(RendererIdleTests.All).Concat(CharacterIconTests.All).Concat(AgentTaskTests.All).Concat(PersonaKbTests.All).Concat(WebSearchTests.All).ToArray();
+tests = tests.Concat(ContractTests.All).Concat(RuntimeLinkTests.All).Concat(ActionCommandTests.All).Concat(PipeATests.All).Concat(GeminiTests.All).Concat(ChatUiTests.All).Concat(ChatInputWhileWaitingTests.All).Concat(GestureAndExpressionTests.All).Concat(RoomStateAndBusyTests.All).Concat(RoomUnderstandingTests.All).Concat(ModelAndPersonaSwitchTests.All).Concat(DistributionTests.All).Concat(SettingsWindowTests.All).Concat(AiConnectionTests.All).Concat(CliAiTests.All).Concat(McpTests.All).Concat(ModelAddRemoveTests.All).Concat(ResidentBasicsTests.All).Concat(ResidentTrayTests.All).Concat(MascotModeTests.All).Concat(DisplayModeTests.All).Concat(RendererIdleTests.All).Concat(CharacterIconTests.All).Concat(AgentTaskTests.All).Concat(PersonaKbTests.All).Concat(WebSearchTests.All).ToArray();
 int failed = 0;
 foreach (var test in tests)
 {
@@ -153,16 +152,3 @@ static void TestHistory()
     Check(!conditional.Undo()); allowed = true;
     Check(conditional.Undo() && conditional.Redo());
 }
-
-static void TestLivelyArguments() => Temporary(directory =>
-{
-    string exe = Path.Combine(directory, "Lively fake.exe"); File.WriteAllText(exe, "test-only");
-    string folder = Path.Combine(directory, "wallpaper 日本語"); Directory.CreateDirectory(folder);
-    File.WriteAllText(Path.Combine(folder, "LivelyInfo.json"), "{}");
-    var options = new DesktopOptions { LivelyExecutable = exe, LivelyWallpaperFolder = folder, LivelyMonitor = 2 };
-    var service = new LivelyWallpaperService(options, new SessionLog(directory));
-    Check(service.BuildStartInfo(true).ArgumentList.SequenceEqual(new[] { "setwp", "--file", folder, "--monitor", "2" }));
-    Check(service.BuildStartInfo(false).ArgumentList.SequenceEqual(new[] { "closewp", "--monitor", "2" }));
-    Throws<InvalidOperationException>(() => new LivelyWallpaperService(options with { LivelyMonitor = 0 }, new SessionLog(directory)).BuildStartInfo(false));
-    Throws<InvalidOperationException>(() => new LivelyWallpaperService(options with { LivelyWallpaperFolder = null }, new SessionLog(directory)).BuildStartInfo(true));
-});

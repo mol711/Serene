@@ -12,13 +12,13 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
-// View orchestration only: process, pipe, storage and Lively IO live in services.
+// View orchestration only: process, pipe, storage and wallpaper IO live in services.
 public partial class MainWindow : Window, ISettingsHost
 {
     private readonly DesktopOptions options = DesktopOptions.FromEnvironment();
     private readonly RendererProcessService renderer = new();
     private readonly RuntimeLinkServer runtimeLink;
-    private readonly LivelyWallpaperService wallpaper;
+    private readonly DesktopWallpaperService wallpaper;
     private readonly SettingsStore settings;
     private readonly SecretsStore secretsStore;
     private readonly SessionLog sessionLog;
@@ -33,15 +33,12 @@ public partial class MainWindow : Window, ISettingsHost
     private string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
     private readonly AgentRuntime agentRuntime;
-    private readonly SemaphoreSlim wallpaperCommandGate = new(1);
     private readonly CancellationTokenSource lifetime = new();
     private SettingsStrings settingsStrings = SettingsStrings.Default;
     private SettingsWindow? settingsWindow;
     private ImageSource? wallpaperPreviewSource;
     private string rendererStatusText = string.Empty;
-    private string wallpaperStatusText = string.Empty;
     private string agentActionStatusText = string.Empty;
-    private bool isWallpaperBusy;
     private bool isAgentRestarting;
     private bool lastGenerationFailed;
     private bool wasUnityConnected;
@@ -51,8 +48,6 @@ public partial class MainWindow : Window, ISettingsHost
     private CancellationTokenSource? pendingRendererRestart;
     private bool sessionLocked;
     private bool fatalShutdownRequested;
-    private bool wallpaperRequested;
-    private bool wallpaperApplied;
 
     public MainWindow()
     {
@@ -72,7 +67,7 @@ public partial class MainWindow : Window, ISettingsHost
         rendererStatusText = settingsStrings.DevRendererStopped;
 
         runtimeLink = new RuntimeLinkServer(options.PipeName, message => sessionLog.Append("PipeB " + message));
-        wallpaper = new LivelyWallpaperService(options, sessionLog);
+        wallpaper = new DesktopWallpaperService(options.SettingsDirectory, sessionLog);
         personaStore = new PersonaStore(options.SettingsDirectory);
         mcpServerManager = new McpServerManager(
             settings,
@@ -378,8 +373,6 @@ public partial class MainWindow : Window, ISettingsHost
         RendererStatus: rendererStatusText,
         CanStartRenderer: CanStartRenderer,
         CanStopRenderer: renderer.IsRunning || pendingRendererRestart is not null,
-        WallpaperStatus: wallpaperStatusText,
-        CanChangeWallpaper: !isWallpaperBusy,
         WallpaperPreview: wallpaperPreviewSource,
         AgentActionStatus: agentActionStatusText);
 
@@ -610,6 +603,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             ShowRuntimeLink(connected);
             RefreshCharacterIcon();
+            if (connected) SendDisplayMode();
         });
         // 3D state (connection, active model, models[]) feeds the status, the models section and the app icon.
         runtimeLink.StateUpdated += () => Dispatcher.InvokeAsync(() =>
@@ -617,6 +611,7 @@ public partial class MainWindow : Window, ISettingsHost
             NotifyStatusChanged();
             NotifyModelsPersonasChanged();
             RefreshCharacterIcon();
+            FollowShownDisplayMode();
         });
         runtimeLink.VersionMismatchDetected += _ => Dispatcher.InvokeAsync(() => RecordStatusError(settingsStrings.ErrorUnityVersionMismatch));
         characterRosterManager.RosterChanged += () => Dispatcher.InvokeAsync(() =>
@@ -627,6 +622,8 @@ public partial class MainWindow : Window, ISettingsHost
             RefreshCharacterIcon(force: true);
         });
         characterRosterManager.Start();
+        // A Serene that crashed while the mascot was out left the room's still image as the wallpaper.
+        if (wallpaper.HasRestorePoint) wallpaper.Restore();
         try { runtimeLink.Start(); }
         catch (RuntimeLinkUnavailableException ex)
         {
@@ -673,7 +670,6 @@ public partial class MainWindow : Window, ISettingsHost
     {
         if (!IsLoaded) return;
         sessionLocked = reason == SessionSwitchReason.SessionLock;
-        _ = UpdateWallpaperAsync(locked: sessionLocked);
         if (sessionLocked)
         {
             NotifyDeveloperStateChanged();
@@ -697,6 +693,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         trayIcon?.Dispose();
         trayIcon = null;
+        EndDisplay();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         CancelPendingRendererRestart();

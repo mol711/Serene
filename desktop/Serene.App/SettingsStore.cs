@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
@@ -99,12 +100,15 @@ internal sealed class SettingsStore
     private const string ResidentKey = "resident";
     private const string ResidentCloseToTrayKey = "closeToTray";
     private const string ResidentLaunchRendererKey = "launchRendererOnStart";
+    // Before 2026-12-14 only "mascotMode" (bool) existed; it is still read when "displayMode" is missing.
     private const string ResidentMascotModeKey = "mascotMode";
     private const string TasksKey = "tasks";
     private const string TasksEnabledKey = "enabled";
     private const string TasksIdleSearchEnabledKey = "idleSearchEnabled";
     private const string TasksCliKey = "cli";
     private const string TasksWorkspaceKey = "workspace";
+    private const string ResidentDisplayModeKey = "displayMode";
+    private const string ResidentAutoMascotKey = "autoMascot";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -556,8 +560,21 @@ internal sealed class SettingsStore
         {
             CloseToTray = ReadBool(obj, ResidentCloseToTrayKey, defaults.CloseToTray, log),
             LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log),
-            MascotMode = ReadBool(obj, ResidentMascotModeKey, defaults.MascotMode, log)
+            DisplayMode = ReadDisplayMode(obj, defaults.DisplayMode, log),
+            AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log)
         };
+
+        static string ReadDisplayMode(JObject obj, string fallback, Action<string>? log)
+        {
+            if (obj.TryGetValue(ResidentDisplayModeKey, StringComparison.Ordinal, out JToken? value) && value.Type != JTokenType.Null)
+            {
+                if (value.Type == JTokenType.String && DisplayModes.IsKnown((string?)value))
+                    return (string)value!;
+                log?.Invoke($"settings.json resident.{ResidentDisplayModeKey} is not room, wallpaper or mascot; using {fallback}.");
+                return fallback;
+            }
+            return ReadBool(obj, ResidentMascotModeKey, false, log) ? DisplayModes.Mascot : fallback;
+        }
 
         static bool ReadBool(JObject obj, string key, bool fallback, Action<string>? log)
         {
@@ -582,7 +599,8 @@ internal sealed class SettingsStore
             {
                 [ResidentCloseToTrayKey] = residentSettings.CloseToTray,
                 [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
-                [ResidentMascotModeKey] = residentSettings.MascotMode
+                [ResidentDisplayModeKey] = residentSettings.DisplayMode,
+                [ResidentAutoMascotKey] = residentSettings.AutoMascot
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }
