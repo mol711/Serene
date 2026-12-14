@@ -50,7 +50,8 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 | 関数 | 役割 |
 |---|---|
 | `StartRenderer_Click` | 実行ファイル選択後に描画起動へ進む。 |
-| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。異常終了なら ScheduleRendererRestart へ進む。 |
+| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。起動（pid・モード・ログ名）と終了（終了コードの16進表記・ログ名）を `session.log` に書く。起動時は `-logFile` で1回ごとの Unity ログを指定し、Serene が求めずに終わった回のログは `-unexpected` を付ける。異常終了なら ScheduleRendererRestart へ進む。 |
+| `PrepareRendererRunLog` | `renderer-logs` を作り、古いログを消してから、今回の Unity ログのパスを返す。フォルダーを作れなければ null（Unity は通常の Player.log に書く）。 |
 | `ScheduleRendererRestart` | RestartPolicy で待ち時間（1→2→4→8 秒）を決めて再起動を予約する。2分間に5回落ちたら自動再起動を止めて表示する。 |
 | `RestartRendererAfterDelayAsync` | 待ち時間の後に再起動する。ロック中ならロック解除後の再開に回す。 |
 | `CancelPendingRendererRestart` | 予約中の再起動を取り消す（手動の起動・終了、アプリ終了）。 |
@@ -165,6 +166,20 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 | `SessionLog` | ログ用ディレクトリ、ファイル名（既定 `session.log`）、上限サイズ（既定 5MB）、残す世代数（既定 3）を受け取る。 |
 | `Append` | 時刻付きの1行を追加する。上限に達していたら先にローテーションする（`session.log` → `session.1.log` → … → `session.3.log`、最も古いものは削除）。IO失敗は診断出力へ渡す。 |
 | `GetRotatedPath` | n 世代目（1 が最新）のパスを返す。 |
+
+## desktop/Serene.App/Services/RendererRunLogs.cs
+
+[ソース](../desktop/Serene.App/Services/RendererRunLogs.cs)
+
+Serene が起動した 3D ごとの Unity ログ（`renderer-logs/`）の名前・引数・整理。Unity 自身は直近2回分しか残さないため、落ちた回のログを残すために使う。
+
+| 関数 | 役割 |
+|---|---|
+| `NewPath` | `renderer-<yyyyMMdd-HHmmss-fff>-<room または mascot>.log` のパスを返す。 |
+| `WithLogFile` | 起動引数に `-logFile "<パス>"` を足す。 |
+| `MarkUnexpected` | Serene が求めずに終わった回のログ名に `-unexpected` を付ける。失敗したら元のパスのまま。 |
+| `Prune` | このクラスが付けた名前のファイルだけを対象に、通常・予期しない終了それぞれ新しい 20 件を残して古いものを消す。 |
+| `FormatExitCodeHex` | 終了コードを `0xC0000005` の形にする。 |
 
 ## desktop/Serene.App/Services/RestartPolicy.cs
 
