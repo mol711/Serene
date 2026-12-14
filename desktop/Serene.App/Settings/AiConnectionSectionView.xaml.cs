@@ -66,6 +66,8 @@ public partial class AiConnectionSectionView : UserControl
         TasksSectionTitleText.Text = s.TasksSectionTitle;
         TasksEnabledCheckBox.Content = s.TasksEnableCheck;
         TasksEnableHintText.Text = s.TasksEnableHint;
+        TasksIdleSearchCheckBox.Content = s.TasksIdleSearchCheck;
+        TasksIdleSearchHintText.Text = s.TasksIdleSearchHint;
         TasksCliLabelText.Text = s.TasksCliLabel;
         TasksCliHintText.Text = s.TasksCliHint;
         TasksWorkspaceLabelText.Text = s.TasksWorkspaceLabel;
@@ -79,6 +81,7 @@ public partial class AiConnectionSectionView : UserControl
         try
         {
             TasksEnabledCheckBox.IsChecked = state.Enabled;
+            TasksIdleSearchCheckBox.IsChecked = state.IdleSearchEnabled;
             int cliIndex = taskCliOptions.FindIndex(
                 o => string.Equals(o.Id, state.Cli, StringComparison.OrdinalIgnoreCase));
             TasksCliComboBox.SelectedIndex = cliIndex >= 0 ? cliIndex : 0;
@@ -101,7 +104,8 @@ public partial class AiConnectionSectionView : UserControl
     {
         if (isLoadingTaskState) return;
         bool enabled = TasksEnabledCheckBox.IsChecked == true;
-        TaskSettingsSaveResult result = host.SaveTaskSettings(new TaskSettingsSaveRequest(enabled, SelectedTaskCliId));
+        bool idleSearchEnabled = TasksIdleSearchCheckBox.IsChecked == true;
+        TaskSettingsSaveResult result = host.SaveTaskSettings(new TaskSettingsSaveRequest(enabled, SelectedTaskCliId, idleSearchEnabled));
 
         TasksFeedbackText.Text = result.Message;
         string brushKey = result.Succeeded ? "SettingsStatusOkTextBrush" : "SettingsStatusErrorTextBrush";
@@ -122,6 +126,8 @@ public partial class AiConnectionSectionView : UserControl
     }
 
     private void TasksEnabledCheckBox_Changed(object sender, RoutedEventArgs e) => SaveTaskSettingsFromControls();
+
+    private void TasksIdleSearchCheckBox_Changed(object sender, RoutedEventArgs e) => SaveTaskSettingsFromControls();
 
     private void TasksCliComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveTaskSettingsFromControls();
 

@@ -37,11 +37,13 @@ internal sealed record AiConnectionSaveResult(
 internal sealed record TaskSettingsViewState(
     bool Enabled,
     string Cli,
-    string WorkspacePath);
+    string WorkspacePath,
+    bool IdleSearchEnabled = false);
 
 internal sealed record TaskSettingsSaveRequest(
     bool Enabled,
-    string Cli);
+    string Cli,
+    bool IdleSearchEnabled = false);
 
 internal sealed record TaskSettingsSaveResult(
     bool Succeeded,

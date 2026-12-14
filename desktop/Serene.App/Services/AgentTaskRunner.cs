@@ -46,7 +46,8 @@ internal sealed record AgentTaskRunResult(
     string Status,
     string Text,
     string? Reason = null,
-    string? GateLogPath = null);
+    string? GateLogPath = null,
+    TaskSearchResult? Search = null);
 
 // Runs a single read-only CLI task through `agy acp` guarded by Serene.TaskGate (T1 §2):
 // - Prepares minimal .git/ + .agents/hooks.json + .agents/serene-gate.json without overwriting pre-existing ones.
@@ -64,6 +65,7 @@ internal sealed class AgentTaskRunner
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly string[] DefaultAllowedGateTools = { "read_file", "invoke_subagent", "send_message" };
+    internal static readonly string[] SearchOnlyAllowedGateTools = { "search_web" };
 
     private readonly Func<TaskSettings> taskSettingsProvider;
     private readonly string settingsDirectory;
@@ -104,17 +106,33 @@ internal sealed class AgentTaskRunner
     public string ResolveCurrentWorkspacePath() =>
         taskSettingsProvider().ResolveWorkspacePath(settingsDirectory, log);
 
+    public string ResolveCurrentSearchWorkspacePath() =>
+        taskSettingsProvider().ResolveSearchWorkspacePath(settingsDirectory);
+
     public async Task<AgentTaskRunResult> RunAsync(
         string taskId,
         string summary,
         CancellationToken cancellationToken,
         Action<string>? onProgress = null,
-        PersonaDocument? persona = null)
+        PersonaDocument? persona = null,
+        string kind = TaskKinds.Task,
+        string? query = null,
+        string origin = SearchOrigins.User)
     {
         ChatStrings strings = stringsProvider();
         TaskSettings currentSettings = taskSettingsProvider();
-        string workspace = currentSettings.ResolveWorkspacePath(settingsDirectory, log);
+        bool isSearch = string.Equals(kind?.Trim(), TaskKinds.Search, StringComparison.Ordinal);
+        string normalizedQuery = isSearch ? WebSearchResultParser.NormalizeQuery(query) : string.Empty;
+        string workspace = isSearch
+            ? currentSettings.ResolveSearchWorkspacePath(settingsDirectory)
+            : currentSettings.ResolveWorkspacePath(settingsDirectory, log);
         string gateLogPath = Path.Combine(settingsDirectory, "tasks", taskId, "gate.log");
+
+        if (isSearch && (normalizedQuery.Length == 0 || normalizedQuery.Length > WebSearchResultParser.MaxQueryLength))
+        {
+            log($"Task {taskId}: invalid search query.");
+            return new AgentTaskRunResult(taskId, TaskFinishedStatus.Failed, strings.TaskErrorInvalidSearchResult, TaskFailureReasons.InvalidSearchResult, gateLogPath);
+        }
 
         onProgress?.Invoke(strings.TaskProgressPreparing);
 
@@ -164,7 +182,8 @@ internal sealed class AgentTaskRunner
             CreateMinimalGitRepository(gitDir);
             createdGit = true;
 
-            WriteGateConfiguration(agentsDir, gateExe, workspace, gateLogPath);
+            IReadOnlyList<string> allowedGateTools = isSearch ? SearchOnlyAllowedGateTools : DefaultAllowedGateTools;
+            WriteGateConfiguration(agentsDir, gateExe, workspace, gateLogPath, allowedGateTools);
             createdAgents = true;
 
             // Mandatory self-check before starting agy acp (T1 §2, P0 s22).
@@ -180,8 +199,16 @@ internal sealed class AgentTaskRunner
                 return new AgentTaskRunResult(taskId, TaskFinishedStatus.Cancelled, strings.TaskStatusCancelled, Reason: null, gateLogPath);
             }
 
-            IReadOnlyList<string> files = EnumerateWorkspaceFiles(workspace, out int omittedCount);
-            string prompt = BuildTaskPrompt(summary, files, omittedCount, persona);
+            string prompt;
+            if (isSearch)
+            {
+                prompt = WebSearchResultParser.BuildSearchPrompt(normalizedQuery);
+            }
+            else
+            {
+                IReadOnlyList<string> files = EnumerateWorkspaceFiles(workspace, out int omittedCount);
+                prompt = BuildTaskPrompt(summary, files, omittedCount, persona);
+            }
 
             onProgress?.Invoke(strings.TaskProgressStarting);
             transport = await acpTransportFactory(agyExe, workspace, cancellationToken).ConfigureAwait(false);
@@ -204,7 +231,7 @@ internal sealed class AgentTaskRunner
             sessionId = await client.NewSessionAsync(workspace, linkedInitCts.Token).ConfigureAwait(false);
             log($"Task {taskId}: ACP session started ({sessionId}).");
 
-            onProgress?.Invoke(strings.TaskProgressRunning);
+            onProgress?.Invoke(isSearch ? strings.TaskProgressSearchingWeb : strings.TaskProgressRunning);
 
             // Send session/prompt; handle timeout and user cancellation by sending session/cancel and waiting up to cancelGracePeriod.
             Task<AcpPromptResult> promptTask = client.PromptAsync(sessionId, prompt, CancellationToken.None);
@@ -245,6 +272,29 @@ internal sealed class AgentTaskRunner
             if (sawDeniedInGateLog && !promptResult.SawGateDenial)
             {
                 onProgress?.Invoke(strings.TaskProgressDeniedOutside);
+            }
+
+            if (isSearch)
+            {
+                if (!WebSearchResultParser.TryParse(promptResult.Text, normalizedQuery, origin, out TaskSearchResult? parsedSearch, out string? parseError) || parsedSearch is null)
+                {
+                    log($"Task {taskId}: search result validation failed ({parseError}).");
+                    return new AgentTaskRunResult(
+                        taskId,
+                        TaskFinishedStatus.Failed,
+                        strings.TaskErrorInvalidSearchResult,
+                        TaskFailureReasons.InvalidSearchResult,
+                        gateLogPath);
+                }
+
+                string formattedSearchText = McpToolResultFormatter.Truncate(WebSearchResultParser.FormatDisplayText(parsedSearch));
+                return new AgentTaskRunResult(
+                    taskId,
+                    TaskFinishedStatus.Completed,
+                    formattedSearchText,
+                    Reason: null,
+                    GateLogPath: gateLogPath,
+                    Search: parsedSearch);
             }
 
             string truncatedText = McpToolResultFormatter.Truncate(promptResult.Text);
@@ -474,18 +524,24 @@ internal sealed class AgentTaskRunner
         }
     }
 
-    internal static void WriteGateConfiguration(string agentsDir, string gateExecutablePath, string workspacePath, string gateLogPath)
+    internal static void WriteGateConfiguration(
+        string agentsDir,
+        string gateExecutablePath,
+        string workspacePath,
+        string gateLogPath,
+        IReadOnlyList<string>? allowedTools = null)
     {
         Directory.CreateDirectory(agentsDir);
 
         string fullGateExe = Path.GetFullPath(gateExecutablePath);
         string fullWorkspace = Path.GetFullPath(workspacePath);
         string fullLogPath = Path.GetFullPath(gateLogPath);
+        IReadOnlyList<string> effectiveAllowedTools = allowedTools ?? DefaultAllowedGateTools;
 
         var gateConfig = new JObject
         {
             ["workspaceRoot"] = fullWorkspace,
-            ["allowedTools"] = new JArray(DefaultAllowedGateTools),
+            ["allowedTools"] = new JArray(effectiveAllowedTools),
             ["allowWebSearch"] = true,
             ["logPath"] = fullLogPath
         };

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using Serene.Agent.Core;
 using Serene.Shared;
 using Serene.Shared.Contract;
 
@@ -25,6 +26,7 @@ public partial class MainWindow : Window, ISettingsHost
     private readonly McpServerManager mcpServerManager;
     private readonly AgentTaskRunner agentTaskRunner;
     private readonly AgentTaskManager agentTaskManager;
+    private readonly IdleSearchScheduler idleSearchScheduler;
     private readonly CharacterRosterManager characterRosterManager;
     private AiConnectionSettings? aiSettings;
     private TaskSettings taskSettings = TaskSettings.Default;
@@ -115,6 +117,18 @@ public partial class MainWindow : Window, ISettingsHost
             log: message => sessionLog.Append("AgentRuntime " + message),
             agentTimeoutMsProvider: () => AgentRuntime.ResolveChildTimeoutMs(aiSettings),
             tasksEnabledProvider: () => taskSettings.Enabled);
+        idleSearchScheduler = new IdleSearchScheduler(
+            taskSettingsProvider: () => taskSettings,
+            canStartProvider: () =>
+                agentCoordinator.IsReady &&
+                !agentCoordinator.HasPendingDialogue &&
+                !agentCoordinator.HasPendingPersonaSwitch &&
+                !agentTaskManager.IsTaskBusy &&
+                !isWaitingForReply,
+            topicsProvider: () => PersonaDocument.GetValidSearchTopics(personaStore.LoadPersonaDocument(agentCoordinator.CurrentPersonaId)),
+            executeSearchAsync: (topic, ct) => agentCoordinator.TryExecuteAutoSearchAsync(topic, ct),
+            minIntervalBetweenSearches: IdleSearchScheduler.DefaultIdleThreshold,
+            log: message => sessionLog.Append("IdleSearch " + message));
         characterRosterManager = new CharacterRosterManager(
             options.SettingsDirectory,
             settings,
@@ -311,7 +325,8 @@ public partial class MainWindow : Window, ISettingsHost
     TaskSettingsViewState ISettingsHost.GetTaskSettingsState() => new(
         Enabled: taskSettings.Enabled,
         Cli: TaskCliIds.Normalize(taskSettings.Cli),
-        WorkspacePath: taskSettings.ResolveWorkspacePath(options.SettingsDirectory, message => sessionLog.Append("Task " + message)));
+        WorkspacePath: taskSettings.ResolveWorkspacePath(options.SettingsDirectory, message => sessionLog.Append("Task " + message)),
+        IdleSearchEnabled: taskSettings.IdleSearchEnabled);
 
     TaskSettingsSaveResult ISettingsHost.SaveTaskSettings(TaskSettingsSaveRequest request)
     {
@@ -319,6 +334,7 @@ public partial class MainWindow : Window, ISettingsHost
         var next = new TaskSettings
         {
             Enabled = request.Enabled,
+            IdleSearchEnabled = request.IdleSearchEnabled,
             Cli = TaskCliIds.Normalize(request.Cli),
             Workspace = taskSettings.Workspace
         };
@@ -629,6 +645,7 @@ public partial class MainWindow : Window, ISettingsHost
         });
         _ = mcpServerManager.StartEnabledServersAsync(lifetime.Token);
         StartAgentIntegration();
+        idleSearchScheduler.Start();
         StartResident();
     }
 
@@ -686,6 +703,7 @@ public partial class MainWindow : Window, ISettingsHost
         DiscardPendingDialogueQueue();
         lifetime.Cancel();
         lifetime.Dispose();
+        idleSearchScheduler.Dispose();
         agentTaskManager.Shutdown(TimeSpan.FromSeconds(3));
         characterRosterManager.Dispose();
         mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));

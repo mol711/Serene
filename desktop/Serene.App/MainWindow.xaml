@@ -373,7 +373,8 @@
                                TextWrapping="Wrap" />
                 </Border>
 
-                <StackPanel Orientation="Horizontal"
+                <StackPanel x:Name="TaskApprovalWorkspaceRow"
+                            Orientation="Horizontal"
                             Margin="{StaticResource ChatToolApprovalRowMargin}">
                     <TextBlock x:Name="TaskApprovalWorkspaceLabelText"
                                Foreground="{StaticResource ChatToolApprovalLabelTextBrush}"

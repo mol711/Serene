@@ -1139,6 +1139,8 @@ internal sealed class AgentCoordinator : IDisposable
     {
         string decisionId = payload.DecisionId;
         string summary = payload.Intent?.Summary?.Trim() ?? string.Empty;
+        string kind = string.IsNullOrWhiteSpace(payload.Intent?.Kind) ? TaskKinds.Task : payload.Intent!.Kind!.Trim();
+        string? query = payload.Intent?.Query?.Trim();
         string personaId = CurrentPersonaId;
         PersonaDocument? persona = personaStore.LoadPersonaDocument(personaId);
         string personaName = personaDisplayNameResolver is not null
@@ -1193,7 +1195,9 @@ internal sealed class AgentCoordinator : IDisposable
                     }
                 },
                 CancellationToken.None,
-                persona: persona).ConfigureAwait(false);
+                persona: persona,
+                kind: kind,
+                query: query).ConfigureAwait(false);
 
             IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
             if (outcome.State == AgentTaskDelegationState.Rejected)
@@ -1223,7 +1227,8 @@ internal sealed class AgentCoordinator : IDisposable
                     TaskId = runResult.TaskId,
                     Status = runResult.Status,
                     Text = runResult.Text,
-                    Reason = runResult.Reason
+                    Reason = runResult.Reason,
+                    Search = runResult.Search
                 };
                 Envelope finishedEnvelope = finishChannel.Create(
                     MessageKind.Event,
@@ -1281,6 +1286,77 @@ internal sealed class AgentCoordinator : IDisposable
         catch (Exception ex)
         {
             log($"Unexpected error executing delegate_task decision={decisionId}: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // Runs an autonomous idle web search (origin: auto) without approval card or Unity work_at (message-contract §5.11).
+    public async Task<bool> TryExecuteAutoSearchAsync(string query, CancellationToken cancellationToken = default)
+    {
+        if (agentTaskHost is null || !IsReady || HasPendingDialogue || HasPendingPersonaSwitch || agentTaskHost.IsTaskBusy)
+            return false;
+
+        try
+        {
+            AgentTaskDelegationResult outcome = await agentTaskHost.TryExecuteAutoSearchAsync(
+                query,
+                onStartingAsync: async startedPayload =>
+                {
+                    IMessageChannel? currentChannel = Volatile.Read(ref activeChannel);
+                    if (currentChannel is not null)
+                    {
+                        try
+                        {
+                            await currentChannel.SendAsync(
+                                MessageKind.Event,
+                                MessageTypes.TaskStarted,
+                                startedPayload,
+                                correlationId: null,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                        {
+                            log($"Could not send auto search task.started ({startedPayload.TaskId}): {ex.Message}");
+                        }
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (outcome.State != AgentTaskDelegationState.Finished || outcome.RunResult is null)
+                return false;
+
+            AgentTaskRunResult runResult = outcome.RunResult;
+            IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
+            if (finishChannel is not null)
+            {
+                var finishedPayload = new TaskFinishedPayload
+                {
+                    TaskId = runResult.TaskId,
+                    Status = runResult.Status,
+                    Text = runResult.Text,
+                    Reason = runResult.Reason,
+                    Search = runResult.Search
+                };
+                try
+                {
+                    await finishChannel.SendAsync(
+                        MessageKind.Event,
+                        MessageTypes.TaskFinished,
+                        finishedPayload,
+                        correlationId: null,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    log($"Could not send auto search task.finished ({runResult.TaskId}): {ex.Message}");
+                }
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected error executing auto search: {ex.GetType().Name}: {ex.Message}");
+            return false;
         }
     }
 

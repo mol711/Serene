@@ -25,6 +25,7 @@ public sealed class AgentCoreHost
     private readonly Queue<string> sentIntentDecisionOrder = new();
     private ActionResultPayload? pendingActionFailure;
     private string? activeTaskId;
+    private readonly HashSet<string> autoTaskIds = new(StringComparer.Ordinal);
     private IReadOnlyList<ToolDescriptor> availableTools = Array.Empty<ToolDescriptor>();
     private string? activePersonaId;
     private string? activeConversationId;
@@ -418,7 +419,10 @@ public sealed class AgentCoreHost
         if (payload is null) return;
         lock (actionStateGate)
         {
-            activeTaskId = string.IsNullOrWhiteSpace(payload.TaskId) ? "active" : payload.TaskId.Trim();
+            string taskId = string.IsNullOrWhiteSpace(payload.TaskId) ? "active" : payload.TaskId.Trim();
+            activeTaskId = taskId;
+            if (string.IsNullOrWhiteSpace(payload.DecisionId))
+                autoTaskIds.Add(taskId);
         }
         log($"task.started taskId={payload.TaskId ?? "-"} decisionId={payload.DecisionId ?? "-"}");
         TaskStartedReceived?.Invoke(payload);
@@ -430,10 +434,14 @@ public sealed class AgentCoreHost
         CancellationToken cancellationToken)
     {
         TaskFinishedPayload payload = message.ReadPayload<TaskFinishedPayload>();
+        bool isAuto;
         lock (actionStateGate)
         {
-            if (string.IsNullOrEmpty(payload.TaskId) || string.Equals(activeTaskId, payload.TaskId.Trim(), StringComparison.Ordinal))
+            string? trimmedId = string.IsNullOrWhiteSpace(payload.TaskId) ? null : payload.TaskId.Trim();
+            if (trimmedId is null || string.Equals(activeTaskId, trimmedId, StringComparison.Ordinal))
                 activeTaskId = null;
+            bool trackedAuto = trimmedId is not null && autoTaskIds.Remove(trimmedId);
+            isAuto = trackedAuto || string.Equals(payload.Search?.Origin, SearchOrigins.Auto, StringComparison.Ordinal);
         }
         log($"task.finished taskId={payload.TaskId ?? "-"} status={payload.Status ?? "-"} reason={payload.Reason ?? "-"}");
         TaskFinishedReceived?.Invoke(payload);
@@ -443,8 +451,9 @@ public sealed class AgentCoreHost
 
         string conversationId = activeConversationId;
         ConversationStore store = conversationStore;
+        PersonaKnowledgeBase? kb = activeKnowledgeBase;
 
-        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, cancellationToken);
+        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, kb, isAuto, cancellationToken);
     }
 
     private async Task ProcessTaskFinishedAsync(
@@ -453,6 +462,8 @@ public sealed class AgentCoreHost
         TaskFinishedPayload payload,
         string conversationId,
         ConversationStore store,
+        PersonaKnowledgeBase? kb,
+        bool isAuto,
         CancellationToken cancellationToken)
     {
         bool acquired = false;
@@ -460,6 +471,26 @@ public sealed class AgentCoreHost
         {
             await turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
+
+            if (kb is not null &&
+                string.Equals(payload.Status, TaskFinishedStatus.Completed, StringComparison.Ordinal) &&
+                payload.Search is not null)
+            {
+                try
+                {
+                    string? noteId = kb.ApplySearchResult(payload.Search);
+                    if (noteId is not null)
+                        log($"Saved web search story note '{noteId}' to KB.");
+                }
+                catch (Exception ex)
+                {
+                    log($"Failed to save web search result to KB: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+
+            // message-contract 5.11: auto idle collection writes to KB without sending a report reply.
+            if (isAuto)
+                return;
 
             TaskReportMessage report = TaskReportFormatter.Build(payload);
             var reply = new DialogueReplyPayload

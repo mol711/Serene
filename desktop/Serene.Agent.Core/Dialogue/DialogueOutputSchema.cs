@@ -108,6 +108,17 @@ public static class DialogueOutputSchema
                     ["summary"] = new JObject
                     {
                         ["type"] = "string"
+                    },
+                    ["kind"] = new JObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JArray(
+                            TaskKinds.Task,
+                            TaskKinds.Search)
+                    },
+                    ["query"] = new JObject
+                    {
+                        ["type"] = "string"
                     }
                 },
                 ["required"] = new JArray("name")

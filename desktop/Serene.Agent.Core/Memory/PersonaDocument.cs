@@ -8,11 +8,50 @@ namespace Serene.Agent.Core;
 // Read-only persona definition stored at <memoryPath>/persona.json (message-contract 5.4).
 public sealed class PersonaDocument
 {
+    public const int MaxSearchTopicLength = 30;
+    public const int MaxSearchTopics = 20;
+
     public int Version { get; set; } = 1;
     public string? PersonaId { get; set; }
     public string? Name { get; set; }
     public string? Description { get; set; }
     public Dictionary<string, double>? Traits { get; set; }
+    public List<string>? SearchTopics { get; set; }
+
+    // Returns validated, deduplicated searchTopics from persona.json only (each <= 30 chars, up to 20 entries).
+    public static IReadOnlyList<string> GetValidSearchTopics(PersonaDocument? persona)
+    {
+        if (persona?.SearchTopics is not { Count: > 0 })
+            return Array.Empty<string>();
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string? raw in persona.SearchTopics)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0 || trimmed.Length > MaxSearchTopicLength) continue;
+
+            bool hasControl = false;
+            foreach (char c in trimmed)
+            {
+                if (char.IsControl(c))
+                {
+                    hasControl = true;
+                    break;
+                }
+            }
+            if (hasControl) continue;
+
+            if (seen.Add(trimmed))
+            {
+                result.Add(trimmed);
+                if (result.Count >= MaxSearchTopics)
+                    break;
+            }
+        }
+        return result;
+    }
 
     public static PersonaDocument? TryLoad(string memoryPath, Action<string>? log = null)
     {

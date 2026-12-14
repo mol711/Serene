@@ -20,6 +20,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
     public const int DefaultMaxHistoryTurns = 20;
     public const int MaxToolCallsPerTurn = 3;
     public const int MaxTaskSummaryLength = 200;
+    public const int MaxSearchQueryLength = 100;
     public const double CuriosityNeutralThreshold = 0.4;
 
     public sealed record RequestedToolCall(string Name, string ArgumentsJson, bool ArgumentsReadable);
@@ -389,7 +390,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         {
             sb.AppendLine();
             sb.AppendLine("作業を任せる機能（delegate_task）:");
-            sb.AppendLine("- ユーザーから作業フォルダのファイルを読む・要約する・Web で調べるなどの作業を頼まれたら、intent に name: \"delegate_task\" と summary（何をするか、200文字以内）を出してください。");
+            sb.AppendLine("- ユーザーから作業フォルダのファイルを読む・要約する作業を頼まれたら、intent に name: \"delegate_task\"、summary（何をするか、200文字以内）を出してください（kind は \"task\" または省略）。");
+            sb.AppendLine("- ユーザーから Web で調べてほしい・検索してほしいと頼まれたら、まず「調べてくるね」のように短く返事しつつ、intent に name: \"delegate_task\"、kind: \"search\"、query（検索の言葉、100文字以内）、summary（何をするか、200文字以内）を出してください。");
             sb.AppendLine("- 自分でファイルを読んだり調べたりしたふりをしないでください。必ず delegate_task で作業を依頼してください。");
             if (isTaskRunning)
             {
@@ -776,16 +778,43 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                     GestureName = gestureName
                 };
             case IntentNames.DelegateTask:
+            {
+                string? kind = ReadOptionalNonEmptyString(obj["kind"])?.ToLowerInvariant();
+                if (!string.IsNullOrEmpty(kind) && !TaskKinds.IsKnown(kind))
+                    return null;
+
                 string? summary = ReadOptionalNonEmptyString(obj["summary"]);
+                if (string.Equals(kind, TaskKinds.Search, StringComparison.Ordinal))
+                {
+                    string? query = ReadOptionalNonEmptyString(obj["query"]);
+                    if (string.IsNullOrEmpty(query)) return null;
+                    if (query.Length > MaxSearchQueryLength)
+                        query = query[..MaxSearchQueryLength];
+                    if (string.IsNullOrEmpty(summary))
+                        summary = query;
+                    if (summary.Length > MaxTaskSummaryLength)
+                        summary = summary[..MaxTaskSummaryLength];
+                    return new ActionIntent
+                    {
+                        Name = IntentNames.DelegateTask,
+                        Kind = TaskKinds.Search,
+                        Query = query,
+                        Summary = summary,
+                        Workspace = TaskWorkspaces.Default
+                    };
+                }
+
                 if (string.IsNullOrEmpty(summary)) return null;
                 if (summary.Length > MaxTaskSummaryLength)
                     summary = summary[..MaxTaskSummaryLength];
                 return new ActionIntent
                 {
                     Name = IntentNames.DelegateTask,
+                    Kind = kind,
                     Summary = summary,
                     Workspace = TaskWorkspaces.Default
                 };
+            }
             default:
                 return null;
         }

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Serene.Shared;
+using Serene.Shared.Contract;
 
 namespace Serene.Agent.Core;
 
@@ -127,6 +128,135 @@ public sealed class PersonaKnowledgeBase
                 RebuildSnapshot();
 
             return applied;
+        }
+    }
+
+    public string? ApplySearchResult(TaskSearchResult? search)
+    {
+        if (search is null)
+            return null;
+
+        lock (gate)
+        {
+            if (ledgerCorrupt)
+            {
+                log("Skipped ApplySearchResult because kb/sources.json is corrupted.");
+                return null;
+            }
+
+            string query = NormalizeSingleLine(search.Query);
+            if (query.Length == 0 || query.Length > 100 || KnowledgeBaseValidator.ContainsSecretCandidate(query))
+            {
+                log("Rejected search result for KB: invalid query.");
+                return null;
+            }
+
+            string summary = NormalizeStorySummary(search.Summary);
+            if (summary.Length == 0 || KnowledgeBaseValidator.ContainsSecretCandidate(summary))
+            {
+                log("Rejected search result for KB: invalid summary.");
+                return null;
+            }
+
+            if (search.Sources is null || search.Sources.Count == 0)
+            {
+                log("Rejected search result for KB: no sources.");
+                return null;
+            }
+
+            DateTimeOffset now = localClock();
+            var today = new DateOnly(now.Year, now.Month, now.Day);
+            string todayStr = KnowledgeBaseValidator.FormatIsoDate(today);
+            string reviewDueStr = KnowledgeBaseValidator.FormatIsoDate(today.AddDays(KbFormat.StoryReviewDays));
+
+            KbSourceLedger workingLedger = CloneLedger(ledger);
+            var addedSources = new List<(string SourceId, string Label)>();
+            var seenUrls = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (TaskSearchSource src in search.Sources)
+            {
+                if (src is null) continue;
+                string label = NormalizeSingleLine(src.Label);
+                string url = (src.Url ?? string.Empty).Trim();
+                if (label.Length == 0 || url.Length == 0 || !seenUrls.Add(url))
+                    continue;
+
+                string sourceId = AllocateWebSearchSourceId(workingLedger, today);
+                var entry = new KbSourceEntry
+                {
+                    SourceId = sourceId,
+                    Type = KbSourceTypes.WebSearch,
+                    Title = label,
+                    Url = url,
+                    Query = query,
+                    RecordedAt = todayStr
+                };
+
+                KbValidationResult entryValidation = KnowledgeBaseValidator.ValidateSourceEntry(entry);
+                if (!entryValidation.IsValid)
+                {
+                    log($"Skipped invalid web_search source for KB: {entryValidation.Error}");
+                    continue;
+                }
+
+                workingLedger.Sources.Add(entry);
+                addedSources.Add((sourceId, label));
+            }
+
+            if (addedSources.Count == 0)
+            {
+                log("Rejected search result for KB: no valid web_search sources remained.");
+                return null;
+            }
+
+            string noteId = AllocateStoryNoteId(today);
+            string title = query;
+            var evidenceSb = new StringBuilder();
+            evidenceSb.Append(todayStr).Append(" に「").Append(query).Append("」で検索した。");
+            foreach ((string sourceId, string label) in addedSources)
+            {
+                evidenceSb.Append('\n').Append("- ").Append(label).Append('（').Append(sourceId).Append('）');
+            }
+
+            string body = BuildNoteBody(
+                title,
+                summary,
+                evidenceSb.ToString(),
+                new[] { $"- {todayStr}: 作成。" });
+
+            var note = new KbNote
+            {
+                FormatVersion = KbFormat.CurrentVersion,
+                NoteId = noteId,
+                Title = title,
+                Kind = KbKinds.Story,
+                Status = KbStatuses.Provisional,
+                VerificationStatus = KbVerificationStatuses.EvidenceReviewed,
+                CreatedAt = todayStr,
+                UpdatedAt = todayStr,
+                LastVerifiedAt = null,
+                EvidenceReviewedAt = todayStr,
+                Sources = addedSources.Select(s => s.SourceId).ToList(),
+                RelatedNotes = Array.Empty<string>(),
+                ReviewDueAt = reviewDueStr,
+                Setting = null,
+                Body = body,
+                Summary = summary
+            };
+
+            try
+            {
+                if (!CommitLedgerAndNote(workingLedger, note))
+                    return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                log($"Failed to write story note '{noteId}': {ex.Message}");
+                return null;
+            }
+
+            RebuildSnapshot();
+            return noteId;
         }
     }
 
@@ -499,6 +629,72 @@ public sealed class PersonaKnowledgeBase
             RecordedAt = todayStr
         });
         return sourceId;
+    }
+
+    private static string AllocateWebSearchSourceId(KbSourceLedger targetLedger, DateOnly today)
+    {
+        string datePart = today.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        string prefix = $"web-{datePart}-";
+        int nextSeq = 1;
+        foreach (KbSourceEntry existing in targetLedger.Sources)
+        {
+            if (existing.SourceId.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(existing.SourceId[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out int seq) &&
+                seq >= nextSeq)
+            {
+                nextSeq = seq + 1;
+            }
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"{prefix}{nextSeq:0000}");
+    }
+
+    private string AllocateStoryNoteId(DateOnly today)
+    {
+        string datePart = today.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        string prefix = $"story-{datePart}-";
+        int nextSeq = 1;
+
+        void Consider(string id)
+        {
+            if (id.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(id[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out int seq) &&
+                seq >= nextSeq)
+            {
+                nextSeq = seq + 1;
+            }
+        }
+
+        foreach (string id in activeNotesById.Keys)
+            Consider(id);
+
+        ConsiderDirectoryIds(notesDirectory, Consider);
+        ConsiderDirectoryIds(archiveDirectory, Consider);
+
+        return string.Create(CultureInfo.InvariantCulture, $"{prefix}{nextSeq:0000}");
+    }
+
+    private static string NormalizeStorySummary(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\r", "\n", StringComparison.Ordinal);
+
+        var cleanedLines = new List<string>();
+        foreach (string rawLine in normalized.Split('\n'))
+        {
+            string line = NormalizeSingleLine(rawLine);
+            if (line.Length == 0) continue;
+            // Prevent embedded Markdown headings from breaking "## 要点" section parsing.
+            while (line.StartsWith('#'))
+                line = line[1..].TrimStart();
+            if (line.Length > 0)
+                cleanedLines.Add(line);
+        }
+
+        string joined = string.Join('\n', cleanedLines).Trim();
+        return joined.Length <= 600 ? joined : joined[..600];
     }
 
     private string AllocateUserFactNoteId(DateOnly today)

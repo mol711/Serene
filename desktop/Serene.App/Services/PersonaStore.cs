@@ -32,7 +32,15 @@ internal sealed class PersonaStore
             "friendliness": 0.8,
             "calmness": 0.7,
             "curiosity": 0.6
-          }
+          },
+          "searchTopics": [
+            "刺繍",
+            "お香",
+            "香時計",
+            "短歌",
+            "和楽器",
+            "和食"
+          ]
         }
         """;
 

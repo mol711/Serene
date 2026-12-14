@@ -18,6 +18,7 @@ public static class TaskReportFormatter
     public const string FailedNotLoggedInText = "Antigravity にログインできていないみたいで、作業を始められなかったよ。";
     public const string FailedCliNotFoundText = "Antigravity CLI が見つからなくて、作業を始められなかったよ。";
     public const string FailedGateUnavailableText = "作業フォルダの確認ができなくて、作業を始められなかったよ。";
+    public const string FailedInvalidSearchResultText = "検索結果をうまく読み取れなかったよ。もう一度試してみてね。";
     public const string TimeoutText = "時間内に作業が終わらなかったよ。";
     public const string CancelledText = "作業を中断したよ。";
 
@@ -51,8 +52,16 @@ public static class TaskReportFormatter
         {
             case TaskFinishedStatus.Completed:
             {
-                string cleaned = StripMarkdown(payload?.Text);
-                string text = string.IsNullOrWhiteSpace(cleaned) ? CompletedEmptyText : cleaned;
+                string text;
+                if (payload?.Search is TaskSearchResult search)
+                {
+                    text = FormatSearchCompletedReport(search);
+                }
+                else
+                {
+                    string cleaned = StripMarkdown(payload?.Text);
+                    text = string.IsNullOrWhiteSpace(cleaned) ? CompletedEmptyText : cleaned;
+                }
                 return new TaskReportMessage(
                     Text: text,
                     Emotion: CreateEmotion(EmotionComponents.Joy, joy: 0.7, valence: 0.5, arousal: 0.4),
@@ -78,6 +87,7 @@ public static class TaskReportFormatter
                     TaskFailureReasons.NotLoggedIn => FailedNotLoggedInText,
                     TaskFailureReasons.CliNotFound => FailedCliNotFoundText,
                     TaskFailureReasons.GateUnavailable => FailedGateUnavailableText,
+                    TaskFailureReasons.InvalidSearchResult => FailedInvalidSearchResultText,
                     _ => FailedGenericText
                 };
                 return new TaskReportMessage(
@@ -86,6 +96,24 @@ public static class TaskReportFormatter
                     Expression: Expressions.Sad);
             }
         }
+    }
+
+    private static string FormatSearchCompletedReport(TaskSearchResult search)
+    {
+        string summary = StripMarkdown(search.Summary);
+        if (string.IsNullOrWhiteSpace(summary))
+            return CompletedEmptyText;
+
+        List<string> labels = search.Sources?
+            .Where(s => s is not null && !string.IsNullOrWhiteSpace(s.Label))
+            .Select(s => s.Label.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? new List<string>();
+
+        if (labels.Count == 0)
+            return summary;
+
+        return $"{summary}\n（出典: {string.Join("、", labels)}）";
     }
 
     // Strips Markdown links ([label](url) -> label, hiding URLs including file:///),
