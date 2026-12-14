@@ -16,12 +16,14 @@ public sealed record DialogueRequest(
     string? CorrelationId = null,
     IReadOnlyList<ToolDescriptor>? AvailableTools = null,
     IToolClient? ToolClient = null,
-    ActionResultPayload? LastActionFailure = null);
+    ActionResultPayload? LastActionFailure = null,
+    KbSnapshot? KnowledgeBase = null);
 
 public sealed record DialogueDecision(
     string ReplyText,
     Emotion? Emotion,
-    ActionIntent? Intent);
+    ActionIntent? Intent,
+    IReadOnlyList<KbUpdate>? KbUpdates = null);
 
 public interface IDialogueResponder
 {

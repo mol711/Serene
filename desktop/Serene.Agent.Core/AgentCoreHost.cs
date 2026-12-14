@@ -14,6 +14,7 @@ public sealed class AgentCoreHost
 
     private readonly IDialogueResponder responder;
     private readonly Func<long> clock;
+    private readonly Func<DateTimeOffset> localClock;
     private readonly Action<string> log;
     private readonly StateMirror state = new();
     private readonly SemaphoreSlim turnGate = new(1, 1);
@@ -27,11 +28,17 @@ public sealed class AgentCoreHost
     private string? activeConversationId;
     private PersonaDocument? activePersona;
     private ConversationStore? conversationStore;
+    private PersonaKnowledgeBase? activeKnowledgeBase;
 
-    public AgentCoreHost(IDialogueResponder? responder = null, Func<long>? clock = null, Action<string>? log = null)
+    public AgentCoreHost(
+        IDialogueResponder? responder = null,
+        Func<long>? clock = null,
+        Action<string>? log = null,
+        Func<DateTimeOffset>? localClock = null)
     {
         this.log = log ?? (_ => { });
-        this.responder = responder ?? DialogueResponderFactory.CreateFromEnvironment(log: this.log);
+        this.localClock = localClock ?? (() => DateTimeOffset.Now);
+        this.responder = responder ?? DialogueResponderFactory.CreateFromEnvironment(log: this.log, localClock: this.localClock);
         this.clock = clock ?? UnixTime.NowMilliseconds;
     }
 
@@ -42,6 +49,7 @@ public sealed class AgentCoreHost
     public StatePayload? WorldState => state.Read();
     public string? ActivePersonaId => activePersonaId;
     public string? ActiveConversationId => activeConversationId;
+    public KbSnapshot ActiveKnowledgeBaseSnapshot => activeKnowledgeBase?.GetSnapshot() ?? KbSnapshot.Empty;
     public IReadOnlyList<ToolDescriptor> AvailableTools
     {
         get
@@ -157,12 +165,14 @@ public sealed class AgentCoreHost
         Directory.CreateDirectory(memoryRoot);
         var store = new ConversationStore(memoryRoot, payload.PersonaId, log);
         PersonaDocument? persona = PersonaDocument.TryLoad(memoryRoot, log);
+        PersonaKnowledgeBase kb = PersonaKnowledgeBase.Load(memoryRoot, localClock, log);
 
         bool switchingSession = conversationStore is not null;
         activePersonaId = payload.PersonaId;
         activeConversationId = payload.ConversationId;
         activePersona = persona;
         conversationStore = store;
+        activeKnowledgeBase = kb;
         if (switchingSession)
         {
             lock (actionStateGate)
@@ -228,9 +238,10 @@ public sealed class AgentCoreHost
         string personaId = activePersonaId;
         PersonaDocument? persona = activePersona;
         ConversationStore store = conversationStore;
+        PersonaKnowledgeBase? kb = activeKnowledgeBase;
 
         // Offload turn execution so the channel read loop stays free to receive model.generate.result, tool.result and state updates.
-        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, cancellationToken);
+        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, kb, cancellationToken);
     }
 
     private async Task ProcessUserMessageAsync(
@@ -242,6 +253,7 @@ public sealed class AgentCoreHost
         string personaId,
         PersonaDocument? persona,
         ConversationStore store,
+        PersonaKnowledgeBase? kb,
         CancellationToken cancellationToken)
     {
         bool acquired = false;
@@ -274,7 +286,8 @@ public sealed class AgentCoreHost
                 message.CorrelationId,
                 toolsSnapshot,
                 toolClient,
-                CopyActionResult(lastActionFailure));
+                CopyActionResult(lastActionFailure),
+                kb?.GetSnapshot());
 
             DialogueDecision decision;
             try
@@ -309,6 +322,18 @@ public sealed class AgentCoreHost
 
             // Atomically persist before replying so a reconnect resend finds the saved reply (message-contract 5.4, 7.2).
             store.SaveTurn(message.Id, payload.ConversationId, payload.Text, reply, clock());
+            if (kb is not null && decision.KbUpdates is { Count: > 0 })
+            {
+                // A KB failure must never block the reply that is already saved.
+                try
+                {
+                    kb.ApplyUpdates(decision.KbUpdates, message.Id, payload.Text);
+                }
+                catch (Exception ex)
+                {
+                    log($"Failed to apply kbUpdates: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
             await channel.RespondAsync(message, MessageTypes.DialogueReply, reply, cancellationToken).ConfigureAwait(false);
 
             if (decision.Intent is not null)
