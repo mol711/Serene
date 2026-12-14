@@ -66,7 +66,9 @@ static class ChatUiTests
             "logLocationTemplate",
             "errorAuthFailed", "errorQuotaExceeded", "errorRateLimited", "errorBlockedBySafety",
             "errorTimeout", "errorNetwork", "errorProviderError", "errorSendFailed", "errorAgentUnavailable",
-            "emotionJoy", "emotionSadness", "emotionAnger", "emotionSurprise", "emotionCuriosity", "emotionBoredom"
+            "emotionJoy", "emotionSadness", "emotionAnger", "emotionSurprise", "emotionCuriosity", "emotionBoredom",
+            "voiceMicButton", "voiceStopButton", "voiceMicTooltip", "voiceStarting", "voiceListening", "voiceTranscribing",
+            "voiceNoSpeech", "voiceNoMicrophone", "voiceAsrMissing", "voiceAsrFailed", "voiceTtsUnavailable", "voiceTtsNoStyle", "voiceTtsFailed"
         };
         Check(json.Properties().Count() == expectedKeys.Length,
             $"Expected {expectedKeys.Length} keys in Chat.ja.json, got {json.Properties().Count()}");

@@ -645,6 +645,7 @@ public partial class MainWindow : Window, ISettingsHost
         });
         _ = mcpServerManager.StartEnabledServersAsync(lifetime.Token);
         StartAgentIntegration();
+        StartVoice();
         idleSearchScheduler.Start();
         StartResident();
     }
@@ -701,6 +702,7 @@ public partial class MainWindow : Window, ISettingsHost
         resumeRendererPath = null;
         CancelPendingRendererRestart();
         DiscardPendingDialogueQueue();
+        StopVoice();
         lifetime.Cancel();
         lifetime.Dispose();
         idleSearchScheduler.Dispose();

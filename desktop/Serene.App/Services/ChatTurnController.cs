@@ -111,6 +111,9 @@ internal sealed class ChatTurnController
     public event Action? ScrollToBottomRequested;
     public event Action<DialogueErrorPresentation>? ErrorShown;
     public event Action<string, bool>? PersonaSwitchDeferred;
+    // A reply for the persona on screen was added to Messages (read-aloud, V2). Not raised for replies that arrive
+    // while the persona is switching, nor on failures or cancellation.
+    public event Action<DialogueReplyPayload>? ReplyReceived;
 
     public void UpdateStrings(ChatStrings nextStrings)
     {
@@ -370,6 +373,7 @@ internal sealed class ChatTurnController
                     });
                     appendedReplyForPreviousPersona = true;
                     ScrollToBottomRequested?.Invoke();
+                    ReplyReceived?.Invoke(reply);
                 }
                 else
                 {

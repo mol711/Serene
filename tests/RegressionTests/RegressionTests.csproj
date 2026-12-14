@@ -88,6 +88,14 @@
     <Compile Include="../../desktop/Serene.App/Services/AgentTaskRunner.cs" Link="AgentTaskRunner.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentTaskManager.cs" Link="AgentTaskManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/IdleSearchScheduler.cs" Link="IdleSearchScheduler.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceWav.cs" Link="Voice/VoiceWav.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/MouthEnvelope.cs" Link="Voice/MouthEnvelope.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/SpeechText.cs" Link="Voice/SpeechText.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceSettings.cs" Link="Voice/VoiceSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/AsrServer.cs" Link="Voice/AsrServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoicevoxClient.cs" Link="Voice/VoicevoxClient.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/SpeechQueue.cs" Link="Voice/SpeechQueue.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceInputText.cs" Link="Voice/VoiceInputText.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
