@@ -740,6 +740,20 @@ GLBキャッシュIDの形式と安全なファイル名を定義する。
 | `RenderPacing.OnApplicationFocus` | 前面・背面の切り替えで `Application.targetFrameRate` を変える。 |
 | `RenderPacing.Update` | 環境変数 `SERENE_RENDER_STATS=1` のときだけ、実際の fps を 5 秒ごとに Player.log へ書く（性能の確認用）。 |
 
+## unity/Assets/Scripts/Platform/WindowPing.cs
+
+[ソース](../unity/Assets/Scripts/Platform/WindowPing.cs)
+
+マスコットモードで Windows が 3D を「応答なし」と誤って判断しないようにする。マスコットのウィンドウ（透明・最前面・前面にならない）では、Unity は描画もメッセージ処理も続けているのに、Windows は数秒で「応答なし」と判断し、止まった絵（Ghost）をかぶせる。キャラクターが止まって見え、クリックすると「応答していません」が出て、閉じると 0xCFFFFFFF で終わる。
+
+メインスレッドから毎フレーム `PeekMessage` を呼んでも直らなかった。別のスレッドから送ったメッセージを処理すると直るので、別スレッドから 1 秒ごとに自分のウィンドウへ `WM_NULL` を送る（`SendMessageTimeout`、2 秒で打ち切り）。メインスレッドが本当に止まったときは、このメッセージも処理されないので、Windows の判定・Serene の応答確認・`MainThreadWatchdog` はそのまま働く。
+
+| 関数 | 役割 |
+|---|---|
+| `Install` | 起動時に自動で見えないオブジェクトを作って取り付ける。環境変数 `SERENE_WINDOW_PING=0` のときは何もしない（比べるとき用）。 |
+| `Update` | プレイヤーのウィンドウを探し（見つかるまで 0.5 秒ごと）、送り先にする。`SERENE_WINDOW_PING_LOG=1` のときだけ、Windows が「応答なし」と判断したフレーム数を 10 秒ごとに Player.log へ書く（`[WindowPing] hung by Windows …`）。 |
+| `Ping` | 別スレッドで 1 秒ごとに `WM_NULL` を送る。終了の時（`Application.quitting`）に止まる。 |
+
 ## unity/Assets/Scripts/Platform/WindowsGlbFileDialog.cs
 
 [ソース](../unity/Assets/Scripts/Platform/WindowsGlbFileDialog.cs)
