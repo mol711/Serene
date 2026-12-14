@@ -13,19 +13,27 @@ internal sealed record ActiveAiDisplayInfo(
 // Single factory for creating IModelProvider instances from saved settings or draft UI inputs (U2 §5).
 internal static class ModelProviderFactory
 {
-    public static string GetDefaultEndpoint(string providerId) =>
-        string.Equals(AiProviderIds.Normalize(providerId), AiProviderIds.OpenAiCompatible, StringComparison.Ordinal)
-            ? OpenAiCompatibleModelProvider.DefaultEndpointUrl
-            : GeminiModelProvider.DefaultEndpointUrl;
+    // CLI providers have no endpoint: an empty string.
+    public static string GetDefaultEndpoint(string providerId) => AiProviderIds.Normalize(providerId) switch
+    {
+        AiProviderIds.OpenAiCompatible => OpenAiCompatibleModelProvider.DefaultEndpointUrl,
+        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli or AiProviderIds.AntigravityCli => string.Empty,
+        _ => GeminiModelProvider.DefaultEndpointUrl
+    };
 
-    public static string GetDefaultModel(string providerId) =>
-        string.Equals(AiProviderIds.Normalize(providerId), AiProviderIds.OpenAiCompatible, StringComparison.Ordinal)
-            ? OpenAiCompatibleModelProvider.DefaultModel
-            : GeminiModelProvider.DefaultModel;
+    // CLI providers default to an empty model name, which means "the CLI's own default model".
+    public static string GetDefaultModel(string providerId) => AiProviderIds.Normalize(providerId) switch
+    {
+        AiProviderIds.OpenAiCompatible => OpenAiCompatibleModelProvider.DefaultModel,
+        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli or AiProviderIds.AntigravityCli => string.Empty,
+        _ => GeminiModelProvider.DefaultModel
+    };
 
     public static string ResolveEffectiveEndpoint(AiConnectionSettings? settings)
     {
         string providerId = settings is null ? AiProviderIds.Gemini : AiProviderIds.Normalize(settings.Provider);
+        if (AiProviderIds.IsCli(providerId))
+            return string.Empty;
         string? configured = AiConnectionSettings.NormalizeOptionalText(settings?.Endpoint);
         return configured ?? GetDefaultEndpoint(providerId);
     }
@@ -55,10 +63,17 @@ internal static class ModelProviderFactory
     {
         SettingsStrings s = strings ?? SettingsStrings.Default;
         string providerId = settings is null ? AiProviderIds.Gemini : AiProviderIds.Normalize(settings.Provider);
-        string providerName = string.Equals(providerId, AiProviderIds.OpenAiCompatible, StringComparison.Ordinal)
-            ? s.StatusAiProviderOpenAiCompatible
-            : s.StatusAiProviderGemini;
+        string providerName = providerId switch
+        {
+            AiProviderIds.OpenAiCompatible => s.StatusAiProviderOpenAiCompatible,
+            AiProviderIds.ClaudeCli => s.StatusAiProviderClaudeCli,
+            AiProviderIds.CodexCli => s.StatusAiProviderCodexCli,
+            AiProviderIds.AntigravityCli => s.StatusAiProviderAntigravityCli,
+            _ => s.StatusAiProviderGemini
+        };
         string modelName = ResolveEffectiveModel(settings);
+        if (modelName.Length == 0)
+            modelName = s.StatusAiModelCliDefault;
         return new ActiveAiDisplayInfo(providerId, providerName, modelName);
     }
 
@@ -138,6 +153,15 @@ internal static class ModelProviderFactory
         ConcurrentDictionary<string, OpenAiResponseFormatMode>? openAiFormatCache,
         Action<string>? log)
     {
+        if (AiProviderIds.IsCli(providerId))
+        {
+            return new CliModelProvider(
+                AiProviderIds.ToCliKind(providerId),
+                modelProvider: () => modelName,
+                defaultTimeoutMsProvider: () => defaultTimeoutMs,
+                log: log);
+        }
+
         if (string.Equals(providerId, AiProviderIds.OpenAiCompatible, StringComparison.Ordinal))
         {
             return new OpenAiCompatibleModelProvider(
