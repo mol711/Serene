@@ -284,8 +284,9 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.5");
-        Check(ContractVersion.Check("1.5") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.6");
+        Check(ContractVersion.Check("1.6") == VersionCompatibility.Same);
+        Check(ContractVersion.Check("1.5") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.5"));
         Check(ContractVersion.Check("1.4") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.4"));
         Check(ContractVersion.Check("1.3") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
