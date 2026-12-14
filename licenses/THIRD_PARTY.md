@@ -20,7 +20,7 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | Universal Animation Library / Quaternius | `unity/Assets/Animations`。CC0。提供元の文書は `Quaternius-UAL.txt` |
 | Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。Kenney「Furniture Kit (2.0)」の `Models/FBX format` の FBX 140 点と同じ（ファイル名の一覧を、配布 ZIP を展開したものと照合）。CC0。提供元の文書は `Kenney-Furniture-Kit.txt`（配布 ZIP 同梱の `License.txt`） |
 | 千駄ヶ谷 篠 | `unity/Assets/3Dmodels/Sendagaya_shino`。元プロジェクト資料ではVRoid公式CC0モデルを採用と記録。出典は下記 |
-| もがな（検証用モデル v0.15） | `unity/Assets/3Dmodels/Mogana/mogana.vrm`。ハッカソンチーム（技育ハッカソン2026 Vol.7 チーム23。原案 Shingo-Shinjo）が Tripo AI で生成し、チームで修正したもの。チームが作者として、このリポジトリで配布している（第三者の素材の再配布ではない）。**Apache-2.0 は適用しない。** 利用条件は VRM のメタ情報のとおり：アバターとしての利用は別途許可した人だけ、個人の営利利用まで、改変可、再配布不可、クレジット表記が必要（[VRM Public License 1.0](https://vrm.dev/licenses/1.0/)）。検証用の一時的なモデルで、3D 担当のモデルができたら差し替える（2026-12-05）。2026-12-11 に v0.15（スカートの揺れものの修正と、脇を締めたときの服の破れの修正を入れた版）へ更新 |
+| もがな（Moganav2、VRM 版 1.0） | `unity/Assets/3Dmodels/Mogana/mogana.vrm`。チームのデザイン担当（作者名 xine）が制作したモデル。作者の同意を得て、このリポジトリで配布している（2026-12-14）。**Apache-2.0 は適用しない。** 利用条件は VRM のメタ情報のとおり：アバターとしての利用は別途許可した人だけ、法人の営利利用まで可、改変可、再配布可、クレジット表記が必要（作者 xine。[VRM Public License 1.0](https://vrm.dev/licenses/1.0/)）。2026-12-14 に、Tripo AI で生成した検証用モデル（v0.15）から差し替えた |
 | もがなのアイコン | `desktop/Serene.App/Assets/Personas/mogana/icon.ico`。チームのデザイン担当が描いた絵を、16〜256 px の .ico に変換したもの。チームが作者として、このリポジトリで配布している（第三者の素材の再配布ではない）。Apache-2.0 を適用するかは未定（デザイン担当に確認する。2026-12-12） |
 | AI生成家具・既定壁紙画像 | `unity/Assets/3Dmodels/AI_generate`、`desktop/Serene.App/Assets/DefaultWallpaper.png`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
 
