@@ -76,6 +76,7 @@ internal static class MascotWindowNative
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr hWnd, string name, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr hWnd, string name);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
@@ -172,8 +173,42 @@ internal static class MascotWindowNative
             SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         ShowWindow(hWnd, SW_SHOWNOACTIVATE);
         // A window that never takes focus still gets mouse input from the Input System.
+        if (savedBackgroundBehavior == null)
+            savedBackgroundBehavior = UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior;
         UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior =
             UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+    }
+
+    private static UnityEngine.InputSystem.InputSettings.BackgroundBehavior? savedBackgroundBehavior;
+    private const int DWMNCRP_USEWINDOWSTYLE = 0;
+    private const int DWMWCP_DEFAULT = 0;
+    private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+
+    // Leaving mascot mode while the renderer keeps running (display.set): undo what MakeMascotWindow and the mascot
+    // loop set on the window. The caller gives the window its next style and place (room window or wallpaper).
+    public static void UnmakeMascotWindow(IntPtr hWnd)
+    {
+        SetClickThrough(hWnd, false);
+        SetHidden(hWnd, false);
+        RemoveProp(hWnd, HiddenProp);
+        RemoveProp(hWnd, BoxPropX);
+        RemoveProp(hWnd, BoxPropY);
+        RemoveProp(hWnd, BoxPropWidth);
+        RemoveProp(hWnd, BoxPropHeight);
+        var blur = new DWM_BLURBEHIND { Flags = DWM_BB_ENABLE, Enable = false, Region = IntPtr.Zero };
+        DwmEnableBlurBehindWindow(hWnd, ref blur);
+        var margins = new MARGINS();
+        DwmExtendFrameIntoClientArea(hWnd, ref margins);
+        int policy = DWMNCRP_USEWINDOWSTYLE;
+        DwmSetWindowAttribute(hWnd, DWMWA_NCRENDERING_POLICY, ref policy, sizeof(int));
+        int corner = DWMWCP_DEFAULT;
+        DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+        SetWindowPos(hWnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (savedBackgroundBehavior is UnityEngine.InputSystem.InputSettings.BackgroundBehavior behavior)
+        {
+            UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior = behavior;
+            savedBackgroundBehavior = null;
+        }
     }
 
     public static void SetClickThrough(IntPtr hWnd, bool clickThrough)

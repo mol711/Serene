@@ -5,16 +5,14 @@ using Serene.Mascot;
 using Serene.Shared.Contract;
 
 // Mascot mode (character only, transparent topmost window):
-// - The desktop passes the same flag the renderer looks for, plus Direct3D 11; the room gets no arguments.
 // - Geometry: the window covers the monitor (one pixel short); the character box defaults to the bottom right,
 //   resizes around the feet, stays on the monitor, maps to a camera viewport; drag threshold; the saved box file.
 // - Speech bubble placement and display time.
-// - resident.mascotMode round trip and strings.
+// (Launch arguments and the display mode setting: DisplayModeTests.)
 static class MascotModeTests
 {
     public static (string Name, Func<Task> Run)[] All => new (string, Func<Task>)[]
     {
-        ("mascot launch flag matches the renderer and asks for Direct3D 11; room has no arguments", Sync(LaunchArguments)),
         ("mascot window defaults to the bottom right and resizes around the feet within limits", Sync(WindowGeometry)),
         ("mascot window covers the monitor; the character box stays inside it, maps to a viewport and detects drags", Sync(WindowVisibility)),
         ("mascot window position file round trips and rejects broken files", Sync(WindowFile)),
@@ -27,26 +25,12 @@ static class MascotModeTests
         ("mascot framing zooms from full body to face with Ctrl + wheel, evenly and within limits", Sync(Framing)),
         ("mascot bubble goes above the character, below when there is no room, inside the work area", Sync(BubblePlacement)),
         ("mascot bubble display time grows with the text and is capped", Sync(BubbleDuration)),
-        ("resident.mascotMode defaults off, round trips and loads its strings", Sync(Settings)),
     };
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
     static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }
 
     static readonly MascotRect Work = new(0, 0, 1920, 1040);
-
-    static void LaunchArguments()
-    {
-        Check(RendererLaunchArguments.For(false) is null, "room: no arguments (same as Lively)");
-        string mascot = RendererLaunchArguments.For(true);
-        string[] parts = mascot.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        Check(MascotLaunchOptions.Detect(parts, null), "renderer detects the desktop's flag");
-        Check(parts.Contains("-force-d3d11"), "transparent window needs Direct3D 11");
-        Check(RendererLaunchArguments.MascotFlag == MascotLaunchOptions.CommandLineFlag, "one flag");
-        Check(!MascotLaunchOptions.Detect(new[] { "-serene-mascots", "mascot" }, null), "exact flag only");
-        Check(MascotLaunchOptions.Detect(Array.Empty<string>(), "Mascot"), "environment variable, case-insensitive");
-        Check(!MascotLaunchOptions.Detect(null, null), "nothing set");
-    }
 
     static void WindowGeometry()
     {
@@ -261,31 +245,6 @@ static class MascotModeTests
         Check(MascotBubblePlacement.DisplayDuration("") == MascotBubblePlacement.MinDuration, "minimum");
         Check(MascotBubblePlacement.DisplayDuration("こんにちは") > MascotBubblePlacement.MinDuration, "grows with text");
         Check(MascotBubblePlacement.DisplayDuration(new string('あ', 1000)) == MascotBubblePlacement.MaxDuration, "capped");
-    }
-
-    static void Settings()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), "serene-mascot-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var store = new SettingsStore(directory);
-            Check(!store.LoadResidentSettings().MascotMode, "off by default");
-            store.SaveResidentSettings(new ResidentSettings { LaunchRendererOnStart = true, MascotMode = true });
-            ResidentSettings loaded = store.LoadResidentSettings();
-            Check(loaded.MascotMode && loaded.LaunchRendererOnStart && loaded.CloseToTray, "round trip");
-            File.WriteAllText(Path.Combine(directory, "settings.json"),
-                "{\"settingsVersion\":2,\"resident\":{\"launchRendererOnStart\":true}}");
-            Check(!store.LoadResidentSettings().MascotMode, "older settings.json without the key: off");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-
-        SettingsStrings s = SettingsStrings.LoadDefault();
-        Check(s.ResidentMascotMode == SettingsStrings.Default.ResidentMascotMode && s.ResidentMascotMode.Length > 0, "label in JSON");
-        Check(s.ResidentMascotModeHint == SettingsStrings.Default.ResidentMascotModeHint && s.ResidentMascotModeHint.Length > 0, "hint in JSON");
     }
 
     static void UiStall()

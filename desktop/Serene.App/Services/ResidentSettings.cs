@@ -1,4 +1,6 @@
 #nullable enable
+using Serene.Shared.Contract;
+
 namespace Serene.Desktop;
 
 // How Serene behaves as a resident (tray) app. Stored in settings.json under "resident".
@@ -11,6 +13,13 @@ internal sealed record ResidentSettings
     // Start the 3D renderer when Serene starts (manual launch and start with Windows).
     public bool LaunchRendererOnStart { get; init; }
 
-    // Show only the character on a transparent, always-on-top window instead of the room.
-    public bool MascotMode { get; init; }
+    // How the 3D is shown (DisplayModes): room = an ordinary window, wallpaper = the room on the desktop above the
+    // icons, mascot = only the character on a transparent always-on-top window. The renderer switches while it runs.
+    public string DisplayMode { get; init; } = DisplayModes.Room;
+
+    // Wallpaper only: when another app's window comes over the wallpaper, the character comes out as the mascot,
+    // and goes back into the wallpaper when the desktop is clear again.
+    public bool AutoMascot { get; init; } = true;
+
+    public bool MascotMode => DisplayMode == DisplayModes.Mascot;
 }

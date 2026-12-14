@@ -8,8 +8,6 @@ internal sealed record DeveloperViewState(
     string RendererStatus,
     bool CanStartRenderer,
     bool CanStopRenderer,
-    string WallpaperStatus,
-    bool CanChangeWallpaper,
     ImageSource? WallpaperPreview,
     string AgentActionStatus);
 
@@ -39,7 +37,8 @@ internal sealed record ResidentViewState(
     bool StartWithWindowsAvailable,
     bool CloseToTray,
     bool LaunchRendererOnStart,
-    bool MascotMode);
+    string DisplayMode,
+    bool AutoMascot);
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 
@@ -64,8 +63,6 @@ internal interface ISettingsHost
 
     void StartRenderer(Window owner);
     void StopRenderer();
-    Task ApplyWallpaperAsync();
-    Task CloseWallpaperAsync();
     void ChooseImage(Window owner);
     void OpenSettingsFolder(Window owner);
 

@@ -1,10 +1,11 @@
 #nullable enable
 using System.Windows;
 using System.Windows.Controls;
+using Serene.Shared.Contract;
 
 namespace Serene.Desktop.Settings;
 
-// "起動と終了": start with Windows, close button behavior, and starting 3D with Serene.
+// "起動と終了": start with Windows, close button behavior, starting 3D with Serene, and how the 3D is shown.
 // Each change is saved immediately.
 public partial class ResidentSectionView : UserControl
 {
@@ -30,7 +31,10 @@ public partial class ResidentSectionView : UserControl
             StartWithWindowsCheckBox.IsEnabled = state.StartWithWindowsAvailable;
             CloseToTrayCheckBox.IsChecked = state.CloseToTray;
             LaunchRendererCheckBox.IsChecked = state.LaunchRendererOnStart;
-            MascotModeCheckBox.IsChecked = state.MascotMode;
+            DisplayRoomRadio.IsChecked = state.DisplayMode == DisplayModes.Room;
+            DisplayWallpaperRadio.IsChecked = state.DisplayMode == DisplayModes.Wallpaper;
+            DisplayMascotRadio.IsChecked = state.DisplayMode == DisplayModes.Mascot;
+            AutoMascotCheckBox.IsChecked = state.AutoMascot;
         }
         finally
         {
@@ -47,8 +51,12 @@ public partial class ResidentSectionView : UserControl
         CloseToTrayCheckBox.Content = s.ResidentCloseToTray;
         CloseToTrayHintText.Text = s.ResidentCloseToTrayHint;
         LaunchRendererCheckBox.Content = s.ResidentLaunchRenderer;
-        MascotModeCheckBox.Content = s.ResidentMascotMode;
-        MascotModeHintText.Text = s.ResidentMascotModeHint;
+        DisplayModeTitleText.Text = s.ResidentDisplayModeTitle;
+        DisplayRoomRadio.Content = s.ResidentDisplayRoom;
+        DisplayWallpaperRadio.Content = s.ResidentDisplayWallpaper;
+        DisplayMascotRadio.Content = s.ResidentDisplayMascot;
+        AutoMascotText.Text = s.ResidentAutoMascot;
+        DisplayModeHintText.Text = s.ResidentDisplayModeHint;
     }
 
     // Checked/Unchecked (not Click) so that mouse, keyboard and UI Automation toggles all save.
@@ -65,7 +73,10 @@ public partial class ResidentSectionView : UserControl
         {
             CloseToTray = CloseToTrayCheckBox.IsChecked == true,
             LaunchRendererOnStart = LaunchRendererCheckBox.IsChecked == true,
-            MascotMode = MascotModeCheckBox.IsChecked == true
+            DisplayMode = DisplayMascotRadio.IsChecked == true ? DisplayModes.Mascot
+                : DisplayWallpaperRadio.IsChecked == true ? DisplayModes.Wallpaper
+                : DisplayModes.Room,
+            AutoMascot = AutoMascotCheckBox.IsChecked == true
         }));
     }
 
