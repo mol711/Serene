@@ -9,6 +9,8 @@ using UniVRM10;
 
 // What mascot mode draws: only the character, framed full-body by its own camera on a transparent background.
 // The room keeps running (layout, pipe, furniture) but is not drawn; the room camera and screen UI are turned off.
+// Mascot mode can end while the renderer keeps running (DisplayModeController destroys this component): everything
+// this component turns off or changes in the room is recorded and put back in OnDestroy.
 // One camera clears the whole window to transparent; the character camera draws into the character box (viewport)
 // with the room's tone mapping, so the colors match the room view.
 public sealed class MascotStage : MonoBehaviour
@@ -53,12 +55,38 @@ public sealed class MascotStage : MonoBehaviour
     // Face framing: from the shoulders to the top of the head.
     private const float FaceBelowNeck = 0.7f;
 
+    // --- What the room had before mascot mode (put back in OnDestroy) ---------------------------------------------
+    private readonly System.Collections.Generic.List<Behaviour> turnedOff = new System.Collections.Generic.List<Behaviour>();
+    private readonly System.Collections.Generic.Dictionary<Transform, int> originalLayers =
+        new System.Collections.Generic.Dictionary<Transform, int>();
+    private readonly System.Collections.Generic.List<(Renderer renderer, int index, Color color)> softenedRims =
+        new System.Collections.Generic.List<(Renderer, int, Color)>();
+    private bool roomPoseSaved;
+    private Vector3 roomPosition;
+    private Quaternion roomRotation;
+    private UniversalRenderPipelineAsset changedPipeline;
+    private HDRColorBufferPrecision originalPrecision;
+    private Light originalSun;
+    private AmbientMode originalAmbientMode;
+    private Color originalAmbientLight;
+    private float originalAmbientIntensity;
+    // Farther than this from the stage: the room (re)placed the character, for example when the layout loaded.
+    private const float OffStageDistance = 100f;
+
     private void Awake()
     {
+        originalSun = RenderSettings.sun;
+        originalAmbientMode = RenderSettings.ambientMode;
+        originalAmbientLight = RenderSettings.ambientLight;
+        originalAmbientIntensity = RenderSettings.ambientIntensity;
         // The default HDR buffer (32-bit R11G11B10) has no alpha: the box would be opaque black.
         // 64-bit keeps alpha. Only this run changes; the asset file is not saved.
         if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+        {
+            changedPipeline = urp;
+            originalPrecision = urp.hdrColorBufferPrecision;
             urp.hdrColorBufferPrecision = HDRColorBufferPrecision._64Bits;
+        }
 
         // Clears everything outside the character box to fully transparent.
         clearCamera = CreateCamera("MascotClearCamera", 99f);
@@ -348,17 +376,20 @@ public sealed class MascotStage : MonoBehaviour
                     if (component is ICharacterExpressionTarget target) { expressions = target; break; }
             framed = false;
             vrm = null;
-            if (actions != null) { PlaceOnStage(actions.transform); SoftenRimLight(actions.transform); }
+            if (actions != null) SoftenRimLight(actions.transform);
         }
         if (actions != null)
         {
+            // The first time, and again when the room moved the character back (the layout loaded after the start).
+            if ((actions.transform.position - StagePosition).sqrMagnitude > OffStageDistance * OffStageDistance)
+                PlaceOnStage(actions.transform);
             SetLayerRecursively(actions.transform, CharacterLayer);
-            HideRoom(actions.transform);
+            HideRoom();
         }
 
         // Safety net: lights that are still on (a lamp spawned later, or one under a kept object) stay off.
         foreach (Light other in FindObjectsByType<Light>(FindObjectsSortMode.None))
-            if (other != keyLight && other.enabled) other.enabled = false;
+            if (other != keyLight && other.enabled) TurnOff(other);
         if (RenderSettings.sun != keyLight) RenderSettings.sun = keyLight;
         if (RenderSettings.ambientMode != AmbientMode.Flat || RenderSettings.ambientLight != AmbientColor)
         {
@@ -367,10 +398,16 @@ public sealed class MascotStage : MonoBehaviour
         }
 
         foreach (Camera other in FindObjectsByType<Camera>(FindObjectsSortMode.None))
-            if (other != mascotCamera && other != clearCamera && other.enabled) other.enabled = false;
+            if (other != mascotCamera && other != clearCamera && other.enabled) TurnOff(other);
         foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
             if (canvas.isRootCanvas && canvas.renderMode != RenderMode.WorldSpace && canvas.enabled)
-                canvas.enabled = false;
+                TurnOff(canvas);
+    }
+
+    private void TurnOff(Behaviour component)
+    {
+        component.enabled = false;
+        if (!turnedOff.Contains(component)) turnedOff.Add(component);
     }
 
     // The VRoid materials (MToon) add a white "rim" matcap along the edges of every part. In the room it blends into
@@ -387,7 +424,7 @@ public sealed class MascotStage : MonoBehaviour
             System.Globalization.CultureInfo.InvariantCulture, out float parsed) ? Mathf.Clamp01(parsed) : RimMatcapScale;
     }
 
-    private static void SoftenRimLight(Transform character)
+    private void SoftenRimLight(Transform character)
     {
         float scale = RimScale();
         int changed = 0;
@@ -403,47 +440,96 @@ public sealed class MascotStage : MonoBehaviour
                 r.GetPropertyBlock(block, i);
                 block.SetColor(MatcapColorId, new Color(original.r * scale, original.g * scale, original.b * scale, original.a));
                 r.SetPropertyBlock(block, i);
+                softenedRims.Add((r, i, original));
                 changed++;
             }
         }
         Debug.Log($"[Mascot] rim matcap x{scale} on {changed} materials");
     }
 
-    private static void PlaceOnStage(Transform character)
+    // The room's place of the character is kept for the way back (the first character, or the room's new place).
+    private void PlaceOnStage(Transform character)
     {
+        roomPosition = character.position;
+        roomRotation = character.rotation;
+        roomPoseSaved = true;
+        if (actions != null && actions.CurrentAction != CharacterAction.Idle) actions.TrySetAction(CharacterAction.Idle);
         character.position = StagePosition;
-        Debug.Log($"[Mascot] character placed at {StagePosition}");
+        Debug.Log($"[Mascot] character placed at {StagePosition} (room place {roomPosition})");
     }
 
-    // The room is not loaded in mascot mode, but the scene's own room parts (floor, walls, desk, light, volume) exist.
-    // Turn off every object that draws, lights or post-processes, except the character, the mascot objects and the
-    // objects above them (the room controller and the pipe must keep running).
-    private void HideRoom(Transform character)
+    // The room stays loaded but is not drawn: the mascot camera sees only the character's layer, the room camera and
+    // lights are off (Scan). Reflection probes would still render the room into cubemaps: turn them off too.
+    // Room objects stay active, so the room controller, the furniture and the pipe keep running as they are.
+    private void HideRoom()
     {
-        foreach (Component part in FindRoomParts())
+        foreach (ReflectionProbe probe in FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None))
+            if (probe.enabled) TurnOff(probe);
+    }
+
+    private void SetLayerRecursively(Transform root, int layer)
+    {
+        if (root.gameObject.layer != layer)
         {
-            if (part == null) continue;
-            GameObject go = part.gameObject;
-            if (!go.activeSelf) continue;
-            Transform t = go.transform;
-            if (t.IsChildOf(character) || t.IsChildOf(transform) || character.IsChildOf(t) || transform.IsChildOf(t)) continue;
-            if (go.GetComponent<FurnitureEditController>() != null || go.GetComponentInChildren<RuntimePipeClient>(true) != null) continue;
-            go.SetActive(false);
+            if (!originalLayers.ContainsKey(root)) originalLayers[root] = root.gameObject.layer;
+            root.gameObject.layer = layer;
         }
-    }
-
-    private static System.Collections.Generic.IEnumerable<Component> FindRoomParts()
-    {
-        foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsSortMode.None)) yield return r;
-        foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None)) yield return l;
-        foreach (Volume v in FindObjectsByType<Volume>(FindObjectsSortMode.None)) yield return v;
-        foreach (ReflectionProbe p in FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None)) yield return p;
-    }
-
-    private static void SetLayerRecursively(Transform root, int layer)
-    {
-        if (root.gameObject.layer != layer) root.gameObject.layer = layer;
         for (int i = 0; i < root.childCount; i++) SetLayerRecursively(root.GetChild(i), layer);
+    }
+
+    // Back to the room: lights, cameras, screen UI and probes on again, the character in its room place, layers,
+    // rim light, lighting and the color buffer as they were.
+    private void OnDestroy()
+    {
+        foreach (Behaviour component in turnedOff)
+            if (component != null) component.enabled = true;
+        turnedOff.Clear();
+
+        int fallbackLayer = 0;
+        foreach (var pair in originalLayers)
+        {
+            if (pair.Key == null) continue;
+            pair.Key.gameObject.layer = pair.Value;
+            fallbackLayer = pair.Value;
+        }
+        // A model loaded during mascot mode has parts that were never on another layer: give them the room's layer.
+        if (actions != null) RestoreUnknownLayers(actions.transform, fallbackLayer);
+        originalLayers.Clear();
+
+        var block = new MaterialPropertyBlock();
+        foreach ((Renderer r, int index, Color color) in softenedRims)
+        {
+            if (r == null) continue;
+            r.GetPropertyBlock(block, index);
+            block.SetColor(MatcapColorId, color);
+            r.SetPropertyBlock(block, index);
+        }
+        softenedRims.Clear();
+
+        if (actions != null)
+        {
+            if (IsSitting) Stand();
+            if (sleepAmount > 0f && CurrentVrm() != null && vrm.Runtime != null && vrm.Runtime.Expression != null)
+                vrm.Runtime.Expression.SetWeight(ExpressionKey.Blink, 0f);
+            if (roomPoseSaved)
+            {
+                actions.transform.position = roomPosition;
+                actions.transform.rotation = roomRotation;
+            }
+        }
+
+        RenderSettings.sun = originalSun;
+        RenderSettings.ambientMode = originalAmbientMode;
+        RenderSettings.ambientLight = originalAmbientLight;
+        RenderSettings.ambientIntensity = originalAmbientIntensity;
+        if (changedPipeline != null) changedPipeline.hdrColorBufferPrecision = originalPrecision;
+        Debug.Log("[Mascot] room restored");
+    }
+
+    private void RestoreUnknownLayers(Transform root, int layer)
+    {
+        if (root.gameObject.layer == CharacterLayer) root.gameObject.layer = layer;
+        for (int i = 0; i < root.childCount; i++) RestoreUnknownLayers(root.GetChild(i), layer);
     }
 
     private void LateUpdate()

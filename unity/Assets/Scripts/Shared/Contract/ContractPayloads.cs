@@ -138,6 +138,10 @@ namespace Serene.Shared.Contract
         public string Name { get; set; }
         public string ModelId { get; set; }
         public string TaskId { get; set; }
+        // display.set (contract version 1.4): the mode the user chose, and whether a window over the wallpaper
+        // switches to mascot mode by itself.
+        public string DisplayMode { get; set; }
+        public bool? AutoMascot { get; set; }
     }
 
     // command.result (5.2)
@@ -187,6 +191,10 @@ namespace Serene.Shared.Contract
     {
         public string Id { get; set; }
         public bool EditingFurniture { get; set; }
+        // Contract version 1.4: the mode the renderer is shown in now (DisplayModes), and in mascot mode the still
+        // image of the room (without the character) that Serene sets as the Windows wallpaper. Null when unknown.
+        public string DisplayMode { get; set; }
+        public string StillImagePath { get; set; }
         public long ObservedAt { get; set; }
     }
 

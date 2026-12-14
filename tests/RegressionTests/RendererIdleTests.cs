@@ -10,23 +10,19 @@ static class RendererIdleTests
     {
         ("r3 frame rate is 60 fps focused and 30 fps in the background", Sync(FrameRates)),
         ("r3 a running renderer is found by full path, taken over and stopped by the exit flow", TakeOverRunningRenderer),
-        ("r3 a taken-over renderer's mode is read from its command line; a different or unknown mode restarts it", Sync(AdoptedMode)),
+        ("r3 a taken-over renderer that cannot switch display modes (older or unknown command line) is restarted", Sync(AdoptedMode)),
         ("r3 the command line of a running process is read", ReadCommandLine),
     };
 
     static void AdoptedMode()
     {
-        string mascotArgs = RendererLaunchArguments.For(true)!;
-        Check(RendererLaunchArguments.IsMascot($"\"C:\\Serene\\Serene Renderer.exe\" {mascotArgs}") == true, "mascot");
-        Check(RendererLaunchArguments.IsMascot("\"C:\\Serene\\Serene Renderer.exe\"") == false, "room has no arguments");
-        Check(RendererLaunchArguments.IsMascot("C:\\x\\r.exe -serene-mascot-old") == false, "a longer flag is not the flag");
-        Check(RendererLaunchArguments.IsMascot(null) is null, "unknown");
-
-        Check(!RendererLaunchArguments.NeedsModeRestart(true, mascotSetting: true));
-        Check(!RendererLaunchArguments.NeedsModeRestart(false, mascotSetting: false));
-        Check(RendererLaunchArguments.NeedsModeRestart(false, mascotSetting: true), "room running, mascot wanted");
-        Check(RendererLaunchArguments.NeedsModeRestart(true, mascotSetting: false), "mascot running, room wanted");
-        Check(RendererLaunchArguments.NeedsModeRestart(null, mascotSetting: false), "unknown restarts");
+        // Since 2026-12-14 the renderer switches display modes while it runs: a taken-over renderer is kept when it
+        // was started with the display flag and Direct3D 11, and restarted otherwise (DisplayModeTests checks more).
+        string args = RendererLaunchArguments.For("mascot", autoMascot: true);
+        Check(RendererLaunchArguments.CanSwitchAtRuntime($"\"C:\\Serene\\Serene Renderer.exe\" {args}"), "this Serene's renderer");
+        Check(!RendererLaunchArguments.CanSwitchAtRuntime("\"C:\\Serene\\Serene Renderer.exe\""), "no arguments: restart");
+        Check(!RendererLaunchArguments.CanSwitchAtRuntime("C:\\x\\r.exe -serene-display-old room -force-d3d11"), "a longer flag is not the flag");
+        Check(!RendererLaunchArguments.CanSwitchAtRuntime(null), "unknown restarts");
     }
 
     static async Task ReadCommandLine()
@@ -38,7 +34,7 @@ static class RendererIdleTests
             await Task.Delay(200);
             string? commandLine = RendererProcessService.TryReadCommandLine(ping);
             Check(commandLine is not null && commandLine.Contains("-n 30 127.0.0.1"), $"read: {commandLine}");
-            Check(RendererLaunchArguments.IsMascot(commandLine) == false, "not mascot");
+            Check(!RendererLaunchArguments.CanSwitchAtRuntime(commandLine), "not a renderer that can switch");
         }
         finally
         {

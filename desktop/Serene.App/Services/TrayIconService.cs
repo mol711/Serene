@@ -1,20 +1,23 @@
 #nullable enable
 using System.Drawing;
+using Serene.Shared.Contract;
 using Forms = System.Windows.Forms;
 
 namespace Serene.Desktop;
 
-internal sealed record TrayMenuState(bool CanStartRenderer, bool CanStopRenderer);
+// DisplayMode: the chosen display (DisplayModes), checked in the "表示" submenu.
+internal sealed record TrayMenuState(bool CanStartRenderer, bool CanStopRenderer, string DisplayMode);
 
 internal sealed record TrayActions(
     Action OpenChat,
     Action OpenSettings,
     Action StartRenderer,
     Action StopRenderer,
+    Action<string> SetDisplayMode,
     Action Exit);
 
 // Notification-area icon and its menu. Created and used on the WPF UI thread (WPF pumps the messages it needs).
-// Left click opens the chat window; right click shows: open chat, settings, start/stop 3D, exit.
+// Left click opens the chat window; right click shows: open chat, settings, start/stop 3D, display mode, exit.
 internal sealed class TrayIconService : IDisposable
 {
     // NotifyIcon.Text is limited to 63 characters.
@@ -39,15 +42,30 @@ internal sealed class TrayIconService : IDisposable
         var startRenderer = new Forms.ToolStripMenuItem(strings.TrayStartRenderer, null, (_, _) => actions.StartRenderer());
         var stopRenderer = new Forms.ToolStripMenuItem(strings.TrayStopRenderer, null, (_, _) => actions.StopRenderer());
         var exit = new Forms.ToolStripMenuItem(strings.TrayExit, null, (_, _) => actions.Exit());
+        var display = new Forms.ToolStripMenuItem(strings.TrayDisplayMenu);
+        var displayItems = new (string Mode, Forms.ToolStripMenuItem Item)[]
+        {
+            (DisplayModes.Room, new Forms.ToolStripMenuItem(strings.TrayDisplayRoom)),
+            (DisplayModes.Wallpaper, new Forms.ToolStripMenuItem(strings.TrayDisplayWallpaper)),
+            (DisplayModes.Mascot, new Forms.ToolStripMenuItem(strings.TrayDisplayMascot)),
+        };
+        foreach ((string mode, Forms.ToolStripMenuItem item) in displayItems)
+        {
+            item.Click += (_, _) => actions.SetDisplayMode(mode);
+            display.DropDownItems.Add(item);
+        }
         menu.Items.AddRange(new Forms.ToolStripItem[]
         {
-            openChat, openSettings, new Forms.ToolStripSeparator(), startRenderer, stopRenderer, new Forms.ToolStripSeparator(), exit
+            openChat, openSettings, new Forms.ToolStripSeparator(), startRenderer, stopRenderer, display,
+            new Forms.ToolStripSeparator(), exit
         });
         menu.Opening += (_, _) =>
         {
             TrayMenuState state = getState();
             startRenderer.Enabled = state.CanStartRenderer;
             stopRenderer.Enabled = state.CanStopRenderer;
+            foreach ((string mode, Forms.ToolStripMenuItem item) in displayItems)
+                item.Checked = mode == state.DisplayMode;
         };
 
         (icon, ownsIcon) = LoadIcon();

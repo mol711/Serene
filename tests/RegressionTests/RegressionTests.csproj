@@ -32,7 +32,7 @@
     <Compile Include="../../unity/Assets/Scripts/Furniture/Editing/FurnitureEditHistory.cs" Link="FurnitureEditHistory.cs" />
     <Compile Include="../../desktop/Serene.App/Configuration/DesktopOptions.cs" Link="DesktopOptions.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
-    <Compile Include="../../desktop/Serene.App/Services/LivelyWallpaperService.cs" Link="LivelyWallpaperService.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DesktopWallpaperService.cs" Link="DesktopWallpaperService.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CharacterIconResolver.cs" Link="CharacterIconResolver.cs" />
     <Compile Include="../../desktop/Serene.App/Services/IcoFileWriter.cs" Link="IcoFileWriter.cs" />
@@ -68,7 +68,8 @@
     <Compile Include="../../desktop/Serene.App/Services/RendererLaunchArguments.cs" Link="RendererLaunchArguments.cs" />
     <Compile Include="../../desktop/Serene.App/Services/MascotBubblePlacement.cs" Link="MascotBubblePlacement.cs" />
     <Compile Include="../../unity/Assets/Scripts/Mascot/MascotWindowLayout.cs" Link="MascotWindowLayout.cs" />
-    <Compile Include="../../unity/Assets/Scripts/Mascot/MascotLaunchOptions.cs" Link="MascotLaunchOptions.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/DisplayLaunchOptions.cs" Link="DisplayLaunchOptions.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/DisplayModePolicy.cs" Link="DisplayModePolicy.cs" />
     <Compile Include="../../desktop/Serene.App/Services/StartupOptions.cs" Link="StartupOptions.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AutostartRegistration.cs" Link="AutostartRegistration.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />

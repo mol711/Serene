@@ -38,22 +38,20 @@ public partial class MainWindow
         bool restartScheduled = false;
         try
         {
-            // A started renderer runs in the current setting's mode; a taken-over one in the mode it was started with.
-            bool? adoptedMascot = adopt is null
-                ? null
-                : RendererLaunchArguments.IsMascot(RendererProcessService.TryReadCommandLine(adopt));
-            bool mascot = adopt is null ? residentSettings.MascotMode : adoptedMascot == true;
+            // The renderer starts in the chosen display mode and switches while it runs (display.set on connection).
+            // A taken-over renderer from an older Serene cannot switch: start it again.
+            bool adoptedCanSwitch = adopt is null ||
+                RendererLaunchArguments.CanSwitchAtRuntime(RendererProcessService.TryReadCommandLine(adopt));
             Action onStarted = () =>
             {
                 rendererStatusText = settingsStrings.DevRendererRunning;
-                mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
-                if (adopt is not null && RendererLaunchArguments.NeedsModeRestart(adoptedMascot, residentSettings.MascotMode))
-                    RestartRendererInCurrentMode(
-                        $"Taken-over renderer runs in another mode (mascot {adoptedMascot?.ToString() ?? "unknown"}, setting {residentSettings.MascotMode}); restarting it.");
+                if (!adoptedCanSwitch)
+                    RestartRendererInCurrentMode("Taken-over renderer cannot switch display modes; restarting it.");
             };
             RendererExit exit = adopt is null
-                ? await renderer.RunAsync(executablePath, onStarted, RendererLaunchArguments.For(mascot))
+                ? await renderer.RunAsync(executablePath, onStarted,
+                    RendererLaunchArguments.For(residentSettings.DisplayMode, residentSettings.AutoMascot))
                 : await renderer.AttachAsync(adopt, executablePath, onStarted);
             sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
             rendererStatusText = exit.ExitCode == 0
@@ -73,7 +71,7 @@ public partial class MainWindow
         }
         finally
         {
-            mascotBubble?.SetMascotRunning(false);
+            EndDisplay();
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
@@ -172,10 +170,6 @@ public partial class MainWindow
         _ = RunRendererAsync(path);
     }
 
-    // Room and mascot are the same exe with different arguments: stop it and start it again in the new mode.
-    private void RestartRendererForModeChange() =>
-        RestartRendererInCurrentMode($"Display mode changed (mascot {residentSettings.MascotMode}); restarting the renderer.");
-
     // The start after the stop runs from RunRendererAsync's finally, or from ShowRuntimeLink when the pipe
     // is still connected at that moment (CanStartRenderer waits for it to close).
     private void RestartRendererInCurrentMode(string reason)
@@ -187,8 +181,7 @@ public partial class MainWindow
 
     // A connected 3D that Serene does not manage (Unity Editor Play, or one Serene could not take over) also blocks
     // starting another: both would use the same pipe.
-    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !runtimeLink.IsConnected &&
-        !wallpaperRequested && !wallpaperApplied;
+    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !runtimeLink.IsConnected;
 
     // After Serene itself crashed, the 3D it started keeps running and reconnects to the new Serene.
     // Take it over so the stop button, the exit flow and PC lock handling reach it.

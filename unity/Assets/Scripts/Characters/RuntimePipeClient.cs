@@ -158,6 +158,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        DisplayModeController.Changed -= OnDisplayChanged;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -189,6 +190,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         bodyCommands = new BodyCommandTracker(EmitBodyResult);
         expressions.ExpressionChanged += OnExpressionChanged;
         if (actions != null) actions.StateChanged += SendCharacterChanged;
+        DisplayModeController.Changed += OnDisplayChanged;
 
         if (handoff != null)
         {
@@ -206,6 +208,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        DisplayModeController.Changed -= OnDisplayChanged;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -266,6 +269,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
         Send(MessageTypes.StateChanged, new StatePayload
         {
             Room = BuildRoomState(editing, UnixTime.NowMilliseconds())
+        });
+    }
+
+    // The shown display mode changed (the user's choice, or a window over the wallpaper): Serene sets or restores
+    // the Windows wallpaper and the speech bubble from it.
+    private void OnDisplayChanged()
+    {
+        if (connectionState == null || !connectionState.IsConnected || connectionState.SnapshotPending) return;
+        Send(MessageTypes.StateChanged, new StatePayload
+        {
+            Room = BuildRoomState(furniture != null && furniture.IsDraggingFurniture, UnixTime.NowMilliseconds())
         });
     }
 
@@ -385,6 +399,17 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.ModelSet:
                 ExecuteModelSet(message, command, args);
                 return;
+            case CommandVerbs.DisplaySet:
+                DisplayModeController display = DisplayModeController.Current;
+                if (display == null || !Serene.Display.DisplayLaunchOptions.TryParse(args.DisplayMode, out Serene.Display.DisplayMode mode))
+                {
+                    Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+                    return;
+                }
+                display.Request(mode, args.AutoMascot);
+                Result(message, command, ResultStatus.Accepted, null);
+                Result(message, command, ResultStatus.Completed, null);
+                return;
             case CommandVerbs.MascotMoveDisplay:
                 // Only the mascot window can move between monitors; with one monitor there is nowhere to go.
                 MascotWindow window = MascotRuntime.IsActive ? MascotWindow.Current : null;
@@ -484,7 +509,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private void ExecuteChairAction(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args, CharacterAction seatedAction)
     {
-        // Mascot mode does not draw the room, so walking to a chair is not offered.
+        // Mascot mode does not show the room, so walking to a chair is not offered.
         if (MascotRuntime.IsActive || actions == null || furniture == null || furniture.IsLoadingLayout ||
             !actions.CanStartChairActions(seatedAction))
         {
@@ -816,6 +841,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         Id = RoomTemplate.LoadSelection().Id,
         EditingFurniture = editingFurniture,
+        DisplayMode = Serene.Display.DisplayLaunchOptions.Name(DisplayModeController.ShownMode),
+        StillImagePath = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot ? DisplayModeController.StillImagePath : null,
         ObservedAt = observedAt
     };
 

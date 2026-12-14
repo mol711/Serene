@@ -29,6 +29,7 @@
   <ItemGroup>
     <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterModelId.cs" Link="Shared\CharacterModelId.cs" />
     <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterStartupModelSelector.cs" Link="Shared\CharacterStartupModelSelector.cs" />
+    <Compile Include="..\..\unity\Assets\Scripts\Display\DisplayLaunchOptions.cs" Link="Shared\DisplayLaunchOptions.cs" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets/DefaultWallpaper.png" />

@@ -113,7 +113,20 @@ namespace Serene.Shared.Contract
         public const string ActionGesture = "action.gesture";
         public const string ModelSet = "model.set";
         public const string MascotMoveDisplay = "mascot.move_display";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay };
+        // Display mode of the renderer (contract version 1.4): args.displayMode and args.autoMascot.
+        public const string DisplaySet = "display.set";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay, DisplaySet };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // How the renderer is shown (contract version 1.4). room: an ordinary window. wallpaper: the room on the desktop,
+    // above the icons. mascot: only the character, on a transparent topmost window (the room is a still wallpaper).
+    public static class DisplayModes
+    {
+        public const string Room = "room";
+        public const string Wallpaper = "wallpaper";
+        public const string Mascot = "mascot";
+        static readonly string[] All = { Room, Wallpaper, Mascot };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
