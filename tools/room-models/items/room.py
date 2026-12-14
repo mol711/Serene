@@ -8,6 +8,8 @@ furniture fronts (-Z) face the door, matching the layout.
 Openings (the sketch layout, 2026-12-13): the window on the right wall (z 115-230, sill 60, height 180), out of
 the camera's view, and the door (x 300-385, height 205) behind the camera. The "window wall" (z = 0) keeps its
 name but has no opening now: it is the back wall the camera looks at.
+2026-12-15 (designer feedback): a second window of the same size on the left wall (z 12.5-127.5), in view, in
+place of the wall shelf. It has no curtain: a curtain rail as wide as the right one would run into the back wall.
 The origin is the centre of the floor surface (KEEP_ORIGIN), not the bottom of the floor boards.
 """
 from roomlib import box, join, material
@@ -18,6 +20,7 @@ KEEP_ORIGIN = True
 PREVIEW_HIDE = ["Room_Ceiling", "Room_Wall_Door", "Room_Wall_Right"]
 
 WINDOW_OPENING = (115, 230, 60, 240)    # u0, u1, v0, v1 on the right wall (u = room z)
+LEFT_WINDOW_OPENING = (12.5, 127.5, 60, 240)   # on the left wall (u = room z), above the bed's foot
 DOOR_OPENING = (300, 385, 0, 205)      # on the door wall (u = room x)
 WALL_T = 12.0
 
@@ -90,7 +93,7 @@ def build():
     walls = [Wall("Room_Wall_Window", "window"), Wall("Room_Wall_Door", "door"),
              Wall("Room_Wall_Left", "left"), Wall("Room_Wall_Right", "right")]
     span = {"window": W, "door": W, "left": D, "right": D}
-    openings = {"window": [], "door": [DOOR_OPENING], "left": [], "right": [WINDOW_OPENING]}
+    openings = {"window": [], "door": [DOOR_OPENING], "left": [LEFT_WINDOW_OPENING], "right": [WINDOW_OPENING]}
     for wall in walls:
         k = wall.kind
         length = span[k]

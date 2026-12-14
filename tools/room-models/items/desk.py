@@ -15,6 +15,11 @@ from mathutils import Matrix, Vector
 from roomlib import (beaded_rod, box, extruded_profile, join, material, set_pivot, sphere, swept, turned)
 from spec import DESK as D, LAPTOP as L, PALETTE
 
+# The paper on the open desk: centre (cm, desk space) and turn about Z. tools/room-textures uses the same values.
+PAPER = {"x": -4.0, "y": 16.0, "deg": -4.0}
+# Leather colours of the desk books: the bookshelf's Book0, Book1 and Book3 (items/bookshelf.py BOOK_COLOURS).
+DESK_BOOKS = [(0, "#6e2a2e"), (1, "#2c3550"), (3, "#5a3a28")]
+
 NAME = "Desk"
 
 
@@ -209,8 +214,22 @@ def _quill(x, y, z, paper, shaft_mat):
     return [vane, shaft]
 
 
+def _book_stack(cx, cy, top_h):
+    """Three books lying flat, each turned a little. Plain boxes (no bevel), so tools/room-textures maps the
+    bindings the same way as on the bookshelf."""
+    out, z = [], top_h
+    for k, ((index, colour), (w, d, h, deg)) in enumerate(zip(DESK_BOOKS, ((20, 14, 3.5, 4), (18, 13, 3.0, -7), (16, 11, 2.5, 12)))):
+        book = box(f"DeskBook{k}", (w, d, h), (cx, cy, z + h / 2), material(f"Book{index}", colour, roughness=0.7))
+        book.data.transform(Matrix.Translation((cx * 0.01, cy * 0.01, 0)) @ Matrix.Rotation(math.radians(deg), 4, "Z")
+                            @ Matrix.Translation((-cx * 0.01, -cy * 0.01, 0)))
+        out.append(book)
+        z += h
+    return out
+
+
 def _accessories_open(hw, hd, top_h, iron, wood_dark, paper, glass, brass):
-    """No hutch: laptop in front of the sitter, quill in an ink pot at the back right, a few small things."""
+    """No hutch: laptop in front of the sitter, quill in an ink pot at the back right, the paper in the middle, a
+    pen holder, a trinket box and a stack of books."""
     shell = material("LaptopShell", "#b9b6b8", roughness=0.35, metallic=0.6)
     keys = material("LaptopKeys", "#2b2a2e", roughness=0.6)
     screen = material("LaptopScreen", "#1d2230", roughness=0.2)
@@ -221,16 +240,22 @@ def _accessories_open(hw, hd, top_h, iron, wood_dark, paper, glass, brass):
                       [(0, 3.0), (0.65, 3.0), (0.8, 1.5), (0.95, 1.5), (1, 1.8)], glass, 14))
     acc.append(turned("InkPotDish", (ix, iy, top_h), (ix, iy, top_h + 0.6), [(0, 5.0), (1, 5.0)], brass, 18))
     acc += _quill(ix, iy, top_h + 2.0, paper, wood_dark)
-    # Paper on the right of the laptop, a pen holder at the back left.
-    sheet = box("Paper", (21, 29.7, 0.2), (hw - 17, -8, top_h + 0.1), paper)
-    sheet.data.transform(Matrix.Translation(((hw - 17) * 0.01, -0.08, 0)) @ Matrix.Rotation(math.radians(6), 4, "Z")
-                         @ Matrix.Translation((-(hw - 17) * 0.01, 0.08, 0)))
+    # 2026-12-15 (designer feedback): the paper lies in the middle of the desk, between the laptop and the
+    # camera (+Y), in landscape, and the right of the desk as seen from the camera (-X) gets a stack of books, the
+    # pen holder and the trinket box. The gramophone stands at the back of the other end (+X, behind the ink pot;
+    # Unity puts it on the desk prefab, RoomModelPrefabs.GramophoneOnDesk). Room-textures maps the paper with
+    # PAPER.
+    sx, sy = PAPER["x"], PAPER["y"]
+    sheet = box("Paper", (29.7, 21, 0.2), (sx, sy, top_h + 0.1), paper)
+    sheet.data.transform(Matrix.Translation((sx * 0.01, sy * 0.01, 0)) @ Matrix.Rotation(math.radians(PAPER["deg"]), 4, "Z")
+                         @ Matrix.Translation((-sx * 0.01, -sy * 0.01, 0)))
     acc.append(sheet)
-    px, py = -hw + 9, hd - 9
+    px, py = -hw + 10, -14
     acc.append(turned("PenHolder", (px, py, top_h), (px, py, top_h + 10),
                       [(0, 3.2), (0.1, 3.0), (0.9, 3.0), (1, 3.3)], iron, 12))
     for i, (dx, dy, lean) in enumerate(((-1.0, 0.5, -2.0), (1.0, -0.6, 2.5), (0.2, 1.2, 0.5))):
         acc.append(turned(f"Pen{i}", (px + dx, py + dy, top_h + 2), (px + dx + lean, py + dy, top_h + 16),
                           [(0, 0.5), (0.8, 0.5), (1, 0.3)], wood_dark if i else iron, 6))
-    acc.append(box("TrinketBox", (8, 6, 4.5), (-hw + 22, hd - 8, top_h + 2.25), brass, bevel_cm=0.4))
+    acc.append(box("TrinketBox", (8, 6, 4.5), (-24, hd - 6.5, top_h + 2.25), brass, bevel_cm=0.4))
+    acc += _book_stack(-44, 12, top_h)
     return acc
