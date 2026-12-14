@@ -98,7 +98,7 @@ flowchart TD
 |---|---|
 | Windowsの選択画像 | `%LOCALAPPDATA%/Serene/settings.json`。前回版は `.bak` |
 | Windowsログ | 同じフォルダーの `session.log`（5MB で `session.1.log`〜`.3.log` へ回す）。予期しない例外は `crash.log` |
-| 3Dのログ | Serene が起動した 3D は、1回ごとに `renderer-logs/renderer-<開始時刻>-<room または mascot>.log` へ Unity のログを書く（`-logFile`）。Serene が求めずに終わった回（クラッシュ・手で閉じた）は `-unexpected` を付けて別に残す。通常・予期しない終了それぞれ新しい 20 回分を残す。Lively や Unity Editor の 3D は従来どおり `Player.log`。3D が 4 秒以上応答しないときは、待ちの内容を `session.log` に、ミニダンプを同じフォルダーに残す（新しい 5 件）。3D 自身も、メインスレッドが 2 秒以上止まると、直前の処理名を Unity のログに書く（`[Watchdog]`） |
+| 3Dのログ | Serene が起動した 3D は、1回ごとに `renderer-logs/renderer-<開始時刻>-<起動したときの表示モード：room・wallpaper・mascot>.log` へ Unity のログを書く（`-logFile`）。起動後に表示モードを切り替えても、名前は変わらない。Serene が求めずに終わった回（クラッシュ・手で閉じた）は `-unexpected` を付けて別に残す。通常・予期しない終了それぞれ新しい 20 回分を残す。Unity Editor の 3D は従来どおり `Player.log`。3D が 4 秒以上応答しないときは、待ちの内容を `session.log` に、ミニダンプを同じフォルダーに残す（新しい 5 件）。3D 自身も、メインスレッドが 2 秒以上止まると、直前の処理名を Unity のログに書く（`[Watchdog]`） |
 | 家具・カメラ・取り込みモデル・PNG | Unityの `Application.persistentDataPath`。既定は `LocalLow/KURIBOCCHIs/Serene` |
 | GLBキャッシュ | `ImportedModels/glb-<SHA256>.glb`。IDから任意のパスは指定できない |
 | 配置 | `room2-furniture*.json`（2026-12-11 に新しい部屋へ替えたときに `phase1-` から改名。古い部屋の保存は読まずに残す）。JSONフィールド名と既存のバージョン1〜10の読み込み分岐を維持 |
