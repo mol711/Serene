@@ -518,6 +518,9 @@ public partial class MainWindow : Window, ISettingsHost
     {
         runtimeLink.ConnectionChanged += connected => Dispatcher.InvokeAsync(() =>
         {
+            sessionLog.Append(connected
+                ? $"Unity connected (contract {runtimeLink.PeerContractVersion ?? "?"}, renderer pid {renderer.ProcessId?.ToString() ?? "not started by Serene"})."
+                : "Unity disconnected.");
             ShowRuntimeLink(connected);
             RefreshCharacterIcon();
         });

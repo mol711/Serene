@@ -1,6 +1,7 @@
 #nullable enable
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 
@@ -43,8 +44,16 @@ public partial class MainWindow
                 ? null
                 : RendererLaunchArguments.IsMascot(RendererProcessService.TryReadCommandLine(adopt));
             bool mascot = adopt is null ? residentSettings.MascotMode : adoptedMascot == true;
+            // Unity's log for this run (a taken-over renderer keeps writing where it was started).
+            string? runLog = adopt is null ? PrepareRendererRunLog(mascot) : null;
+            string? launchArguments = RendererLaunchArguments.For(mascot);
+            if (runLog is not null) launchArguments = RendererRunLogs.WithLogFile(launchArguments, runLog);
             Action onStarted = () =>
             {
+                string mode = adopt is null ? (mascot ? "mascot" : "room") : (adoptedMascot is null ? "unknown" : mascot ? "mascot" : "room");
+                sessionLog.Append(adopt is null
+                    ? $"Renderer started (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}, log {(runLog is null ? "Player.log" : Path.GetFileName(runLog))})."
+                    : $"Renderer taken over (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}).");
                 rendererStatusText = settingsStrings.DevRendererRunning;
                 mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
@@ -53,9 +62,14 @@ public partial class MainWindow
                         $"Taken-over renderer runs in another mode (mascot {adoptedMascot?.ToString() ?? "unknown"}, setting {residentSettings.MascotMode}); restarting it.");
             };
             RendererExit exit = adopt is null
-                ? await renderer.RunAsync(executablePath, onStarted, RendererLaunchArguments.For(mascot))
+                ? await renderer.RunAsync(executablePath, onStarted, launchArguments)
                 : await renderer.AttachAsync(adopt, executablePath, onStarted);
-            sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
+            // A run Serene did not end (crash, or the window closed by hand) keeps its log apart from normal runs.
+            if (runLog is not null && (!exit.StopRequested || exit.ExitCode != 0))
+                runLog = RendererRunLogs.MarkUnexpected(runLog, message => sessionLog.Append(message));
+            sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested})" +
+                (exit.ExitCode == 0 ? "" : $" = {RendererRunLogs.FormatExitCodeHex(exit.ExitCode)}") +
+                (runLog is null ? "." : $"; log {Path.GetFileName(runLog)}."));
             rendererStatusText = exit.ExitCode == 0
                 ? settingsStrings.DevRendererStopped
                 : settingsStrings.FormatRendererExited(exit.ExitCode);
@@ -77,6 +91,23 @@ public partial class MainWindow
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
+    }
+
+    // Path for Unity's log of the run about to start, after old run logs are pruned; null when the folder cannot be
+    // made (Unity then writes its usual Player.log).
+    private string? PrepareRendererRunLog(bool mascot)
+    {
+        try
+        {
+            Directory.CreateDirectory(RendererRunLogs.DirectoryFor(options.SettingsDirectory));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Could not make the renderer log folder: {ex.Message}");
+            return null;
+        }
+        RendererRunLogs.Prune(options.SettingsDirectory, message => sessionLog.Append(message));
+        return RendererRunLogs.NewPath(options.SettingsDirectory, DateTimeOffset.Now, mascot);
     }
 
     // Starts the renderer again after a crash with backoff. Returns false when the crash limit stopped automatic restarts.

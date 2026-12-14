@@ -550,10 +550,12 @@ internal sealed class CharacterRosterManager : IDisposable
                     return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.SaveFailed, Detail: ex.Message);
                 }
 
+                log($"Unity is not connected; '{normalized}' is saved as the startup model.");
                 RosterChanged?.Invoke();
                 return new ModelOperationResult(true, ModelId: normalized, SavedStartupOnlyOffline: true);
             }
 
+            log($"model.set '{normalized}' sent to Unity.");
             CommandResultPayload cmdResult;
             try
             {
@@ -564,6 +566,7 @@ internal sealed class CharacterRosterManager : IDisposable
             }
             catch (TimeoutException)
             {
+                log($"model.set '{normalized}' got no answer from Unity in time.");
                 RosterChanged?.Invoke();
                 return new ModelOperationResult(false, ErrorKind: ModelOperationErrorKind.UnityTimeout);
             }
@@ -579,6 +582,7 @@ internal sealed class CharacterRosterManager : IDisposable
                     FailureReason: cmdResult.Reason);
             }
 
+            log($"Unity switched the model to '{normalized}'; it is the startup model now.");
             CharacterRosterSettings updated = settingsStore.LoadCharacterSettings(log);
             EnsureBundledIdsInOrder(updated);
             updated.StartupModelId = normalized;
