@@ -31,7 +31,7 @@ Unityのメニュー `Serene > Validate Project` をPlay停止中に実行しま
 
 ```powershell
 New-Item -ItemType Directory -Force .\artifacts | Out-Null
-& 'C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Unity.exe' -batchmode -nographics -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.Validate -logFile "$PWD\artifacts\unity-validation.log"
+& 'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe' -batchmode -nographics -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.Validate -logFile "$PWD\artifacts\unity-validation.log"
 ```
 
 初回はレジストリパッケージ取得にネットワークが必要です。成功ログの `SERENE_VALIDATION_OK` を確認してください。ビルドは `Serene > Build Windows Renderer`、またはバッチの `-executeMethod SereneBuild.BuildWindows` で行います。
