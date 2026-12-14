@@ -46,7 +46,7 @@ internal sealed record ChatStrings
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
-        "AI に認証されませんでした。設定の『AI の接続』で、API キー（Gemini など）か、CLI のログイン（Claude / Codex）を確認してください。";
+        "AI に認証されませんでした。設定の『AI の接続』で、API キー（Gemini など）か、CLI のログイン（Claude / Codex / Antigravity）を確認してください。";
     public string ErrorQuotaExceeded { get; init; } =
         "利用枠の上限に達しました。しばらく時間をおいてから試してください。";
     public string ErrorRateLimited { get; init; } =

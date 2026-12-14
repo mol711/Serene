@@ -139,9 +139,7 @@ internal static class AiConnectionTester
 
         if (AiProviderIds.IsCli(providerId))
         {
-            CliAgentKind kind = string.Equals(AiProviderIds.Normalize(providerId), AiProviderIds.ClaudeCli, StringComparison.Ordinal)
-                ? CliAgentKind.Claude
-                : CliAgentKind.Codex;
+            CliAgentKind kind = AiProviderIds.ToCliKind(providerId);
             string cliName = CliModelProvider.ExecutableName(kind);
             if (string.Equals(providerCode, CliModelProvider.ProviderCodeNotFound, StringComparison.Ordinal))
                 return s.AiTestFailedCliNotFound.Replace("{cli}", cliName, StringComparison.Ordinal);

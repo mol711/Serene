@@ -29,7 +29,8 @@ public partial class AiConnectionSectionView : UserControl
             new(AiProviderIds.Gemini, s.AiProviderOptionGemini),
             new(AiProviderIds.OpenAiCompatible, s.AiProviderOptionOpenAiCompatible),
             new(AiProviderIds.ClaudeCli, s.AiProviderOptionClaudeCli),
-            new(AiProviderIds.CodexCli, s.AiProviderOptionCodexCli)
+            new(AiProviderIds.CodexCli, s.AiProviderOptionCodexCli),
+            new(AiProviderIds.AntigravityCli, s.AiProviderOptionAntigravityCli)
         };
         ProviderComboBox.ItemsSource = providerOptions;
 
@@ -100,6 +101,7 @@ public partial class AiConnectionSectionView : UserControl
             AiProviderIds.OpenAiCompatible => s.AiModelHintOpenAi,
             AiProviderIds.ClaudeCli => s.AiModelHintClaudeCli,
             AiProviderIds.CodexCli => s.AiModelHintCodexCli,
+            AiProviderIds.AntigravityCli => s.AiModelHintAntigravityCli,
             _ => s.AiModelHintGemini
         };
 
@@ -108,6 +110,7 @@ public partial class AiConnectionSectionView : UserControl
         {
             AiProviderIds.ClaudeCli => s.AiCliHintClaude,
             AiProviderIds.CodexCli => s.AiCliHintCodex,
+            AiProviderIds.AntigravityCli => s.AiCliHintAntigravity,
             _ => string.Empty
         };
         CliHintText.Visibility = isCli ? Visibility.Visible : Visibility.Collapsed;

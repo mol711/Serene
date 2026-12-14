@@ -14,7 +14,8 @@ namespace Serene.Desktop;
 internal enum CliAgentKind
 {
     Claude,
-    Codex
+    Codex,
+    Antigravity
 }
 
 // The outcome of one CLI run: exit code, stdout, stderr, and an optional file the CLI wrote its last message to.
@@ -116,10 +117,11 @@ internal sealed class CliProcessRunner : ICliProcessRunner
 }
 
 // Model Provider that answers model.generate through a locally installed, logged-in coding CLI
-// (Claude Code `claude -p` or Codex `codex exec`) instead of an HTTP API with an API key.
-// - The CLI uses its own sign-in (Claude / ChatGPT subscription). API key variables are removed from
+// (Claude Code `claude -p`, Codex `codex exec` or Antigravity `agy -p`) instead of an HTTP API with an API key.
+// - The CLI uses its own sign-in (Claude / ChatGPT / Google account). API key variables are removed from
 //   the child environment so a stray key is never used instead of the sign-in.
-// - The CLI runs in an empty work folder with no tools (Claude) or a read-only sandbox (Codex).
+// - The CLI runs in an empty work folder with no tools (Claude), a read-only sandbox (Codex) or plan mode (Antigravity,
+//   whose headless mode also denies shell commands). Antigravity saves every conversation, so Serene deletes the one it made.
 // - Failures are classified into message-contract §5.6 codes; "not signed in" becomes auth_failed / not_logged_in.
 internal sealed class CliModelProvider : IModelProvider
 {
@@ -129,6 +131,8 @@ internal sealed class CliModelProvider : IModelProvider
 
     private static readonly string[] ClaudeKeyVariables = { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN" };
     private static readonly string[] CodexKeyVariables = { "OPENAI_API_KEY", "CODEX_API_KEY" };
+    private static readonly string[] AntigravityKeyVariables = { "GEMINI_API_KEY", "GOOGLE_API_KEY" };
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(15);
     private static readonly Regex ModelNamePattern = new("^[A-Za-z0-9._:\\-\\[\\]/]{1,100}$", RegexOptions.CultureInvariant);
 
     private readonly CliAgentKind kind;
@@ -157,9 +161,19 @@ internal sealed class CliModelProvider : IModelProvider
         this.log = log ?? (_ => { });
     }
 
-    public static string ExecutableName(CliAgentKind kind) => kind == CliAgentKind.Claude ? "claude" : "codex";
+    public static string ExecutableName(CliAgentKind kind) => kind switch
+    {
+        CliAgentKind.Claude => "claude",
+        CliAgentKind.Antigravity => "agy",
+        _ => "codex"
+    };
 
-    public static string LoginCommand(CliAgentKind kind) => kind == CliAgentKind.Claude ? "claude auth login" : "codex login";
+    public static string LoginCommand(CliAgentKind kind) => kind switch
+    {
+        CliAgentKind.Claude => "claude auth login",
+        CliAgentKind.Antigravity => "agy login",
+        _ => "codex login"
+    };
 
     // Looks for the CLI on PATH, then in the folders its official installers use.
     public static string? ResolveExecutable(CliAgentKind kind)
@@ -178,6 +192,10 @@ internal sealed class CliModelProvider : IModelProvider
         if (kind == CliAgentKind.Claude)
         {
             candidates.Add(Path.Combine(home, ".local", "bin", "claude.exe"));
+        }
+        else if (kind == CliAgentKind.Antigravity)
+        {
+            candidates.Add(Path.Combine(localAppData, "agy", "bin", "agy.exe"));
         }
         else
         {
@@ -231,15 +249,23 @@ internal sealed class CliModelProvider : IModelProvider
         timeoutCts.CancelAfter(timeoutMs);
         try
         {
-            CliRunRequest runRequest = kind == CliAgentKind.Claude
-                ? BuildClaudeRequest(executable, workDir, systemText, conversation, model)
-                : BuildCodexRequest(executable, workDir, systemText, conversation, model);
+            CliRunRequest runRequest = kind switch
+            {
+                CliAgentKind.Claude => BuildClaudeRequest(executable, workDir, systemText, conversation, model),
+                CliAgentKind.Antigravity => BuildAntigravityRequest(executable, workDir, systemText, conversation, model, timeoutMs),
+                _ => BuildCodexRequest(executable, workDir, systemText, conversation, model)
+            };
 
             log($"CLI request start: cli={ExecutableName(kind)} model={model ?? "(default)"} timeoutMs={timeoutMs}");
             CliRunResult result = await runner.RunAsync(runRequest, timeoutCts.Token).ConfigureAwait(false);
-            ModelGenerateResultPayload payload = kind == CliAgentKind.Claude
-                ? ParseClaudeResult(result)
-                : ParseCodexResult(result);
+            ModelGenerateResultPayload payload = kind switch
+            {
+                CliAgentKind.Claude => ParseClaudeResult(result),
+                CliAgentKind.Antigravity => ParseAntigravityResult(result),
+                _ => ParseCodexResult(result)
+            };
+            if (kind == CliAgentKind.Antigravity)
+                await DeleteAntigravityConversationAsync(executable, workDir, FindAntigravityConversationId(result.StandardOutput)).ConfigureAwait(false);
             if (payload.Error is not null)
                 log($"CLI request error: cli={ExecutableName(kind)} code={payload.Error.Code} providerCode={payload.Error.ProviderCode} exit={result.ExitCode}");
             return payload;
@@ -358,6 +384,119 @@ internal sealed class CliModelProvider : IModelProvider
         return new CliRunRequest(executable, args, prompt, workDir, CodexKeyVariables, lastMessagePath);
     }
 
+    private static CliRunRequest BuildAntigravityRequest(string executable, string workDir, string? systemText, string conversation, string? model, int timeoutMs)
+    {
+        int timeoutSeconds = Math.Max(1, (int)Math.Ceiling(timeoutMs / 1000.0));
+        var args = new List<string>
+        {
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            "--print-timeout", timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s",
+            "--disable-slash-commands",
+            "--mode", "plan",
+            "--effort", "low"
+        };
+        if (model is not null)
+        {
+            args.Add("--model");
+            args.Add(model);
+        }
+        // The prompt comes from stdin (stream-json); "-p=" turns on print mode with no inline prompt.
+        args.Add("-p=");
+
+        // agy has no system-prompt option, so the instructions go first in the prompt (as for Codex).
+        string prompt = systemText is null
+            ? conversation
+            : "# 指示\n" + systemText + "\n\n# 入力\n" + conversation;
+        var line = new JObject
+        {
+            ["event"] = "user",
+            ["message"] = new JObject { ["content"] = prompt }
+        };
+        return new CliRunRequest(executable, args, line.ToString(Formatting.None) + "\n", workDir, AntigravityKeyVariables, LastMessagePath: null);
+    }
+
+    // Parses `agy --output-format stream-json`: the last {"event":"result","result":{"status","response","error","finished_reason"}} line.
+    public static ModelGenerateResultPayload ParseAntigravityResult(CliRunResult run)
+    {
+        JObject? result = FindStreamEvent(run.StandardOutput, "result")?["result"] as JObject;
+        if (result is null)
+        {
+            ModelError fallback = ClassifyText(run.StandardError + "\n" + run.StandardOutput, run.ExitCode);
+            return new ModelGenerateResultPayload { Error = fallback };
+        }
+
+        string status = ((string?)result["status"] ?? string.Empty).Trim().ToUpperInvariant();
+        string response = ((string?)result["response"] ?? string.Empty).Trim();
+        string finishedReason = ((string?)result["finished_reason"] ?? string.Empty).Trim().ToLowerInvariant();
+        if (status == "SUCCESS" && finishedReason.Length == 0)
+        {
+            return response.Length == 0
+                ? ErrorResult(ModelErrorCodes.ProviderError, "empty_output", "Antigravity returned no text.")
+                : new ModelGenerateResultPayload { Text = response };
+        }
+
+        if (finishedReason == "print_timeout")
+            return ErrorResult(ModelErrorCodes.Timeout, "print_timeout", "Antigravity stopped at its print timeout.");
+
+        string error = ((string?)result["error"] ?? string.Empty).Trim();
+        ModelError classified = ClassifyText(error + "\n" + run.StandardError, run.ExitCode);
+        return new ModelGenerateResultPayload { Error = classified };
+    }
+
+    public static string? FindAntigravityConversationId(string? stdout)
+    {
+        JObject? init = FindStreamEvent(stdout, "init");
+        JObject? result = FindStreamEvent(stdout, "result")?["result"] as JObject;
+        string? id = (string?)init?["conversation_id"] ?? (string?)result?["conversation_id"];
+        return id is not null && Guid.TryParse(id, out _) ? id : null;
+    }
+
+    // Deletes the conversation this call saved (only that ID; never other conversations). Failures are only logged.
+    private async Task DeleteAntigravityConversationAsync(string executable, string workDir, string? conversationId)
+    {
+        if (conversationId is null) return;
+        using var cts = new CancellationTokenSource(CleanupTimeout);
+        try
+        {
+            var cleanup = new CliRunRequest(
+                executable,
+                new[] { "conversations", "clean", "--yes", conversationId },
+                string.Empty,
+                workDir,
+                AntigravityKeyVariables,
+                LastMessagePath: null);
+            CliRunResult result = await runner.RunAsync(cleanup, cts.Token).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+                log($"Antigravity conversation cleanup exited with {result.ExitCode}.");
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or CliExecutableNotFoundException or IOException)
+        {
+            log($"Antigravity conversation cleanup failed ({ex.GetType().Name}).");
+        }
+    }
+
+    private static JObject? FindStreamEvent(string? stdout, string eventName)
+    {
+        if (string.IsNullOrWhiteSpace(stdout)) return null;
+        string[] lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (int i = lines.Length - 1; i >= 0; i--)
+        {
+            if (!lines[i].StartsWith('{')) continue;
+            try
+            {
+                JObject obj = JObject.Parse(lines[i]);
+                if (string.Equals((string?)obj["event"], eventName, StringComparison.Ordinal))
+                    return obj;
+            }
+            catch (JsonException)
+            {
+                // Not a JSON line.
+            }
+        }
+        return null;
+    }
+
     // Parses `claude -p --output-format json`: {"type":"result","is_error":bool,"result":string,"api_error":...}.
     public static ModelGenerateResultPayload ParseClaudeResult(CliRunResult run)
     {
@@ -412,9 +551,10 @@ internal sealed class CliModelProvider : IModelProvider
         string message = Shorten(LastNonEmptyLine(raw) ?? $"The CLI exited with code {exitCode}.");
 
         if (lower.Contains("not logged in") || lower.Contains("please run /login") || lower.Contains("codex login") ||
+            lower.Contains("agy login") || lower.Contains("sign in") || lower.Contains("unauthenticated") ||
             lower.Contains("401 unauthorized") || lower.Contains("unauthorized") || lower.Contains("not signed in"))
             return new ModelError { Code = ModelErrorCodes.AuthFailed, ProviderCode = ProviderCodeNotLoggedIn, Message = message };
-        if (lower.Contains("usage limit") || lower.Contains("quota"))
+        if (lower.Contains("usage limit") || lower.Contains("quota") || lower.Contains("resource_exhausted"))
             return new ModelError { Code = ModelErrorCodes.QuotaExceeded, ProviderCode = "usage_limit", Message = message };
         if (lower.Contains("rate limit") || lower.Contains("429"))
             return new ModelError { Code = ModelErrorCodes.RateLimited, ProviderCode = "429", Message = message };

@@ -17,7 +17,7 @@ internal static class ModelProviderFactory
     public static string GetDefaultEndpoint(string providerId) => AiProviderIds.Normalize(providerId) switch
     {
         AiProviderIds.OpenAiCompatible => OpenAiCompatibleModelProvider.DefaultEndpointUrl,
-        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli => string.Empty,
+        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli or AiProviderIds.AntigravityCli => string.Empty,
         _ => GeminiModelProvider.DefaultEndpointUrl
     };
 
@@ -25,7 +25,7 @@ internal static class ModelProviderFactory
     public static string GetDefaultModel(string providerId) => AiProviderIds.Normalize(providerId) switch
     {
         AiProviderIds.OpenAiCompatible => OpenAiCompatibleModelProvider.DefaultModel,
-        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli => string.Empty,
+        AiProviderIds.ClaudeCli or AiProviderIds.CodexCli or AiProviderIds.AntigravityCli => string.Empty,
         _ => GeminiModelProvider.DefaultModel
     };
 
@@ -68,6 +68,7 @@ internal static class ModelProviderFactory
             AiProviderIds.OpenAiCompatible => s.StatusAiProviderOpenAiCompatible,
             AiProviderIds.ClaudeCli => s.StatusAiProviderClaudeCli,
             AiProviderIds.CodexCli => s.StatusAiProviderCodexCli,
+            AiProviderIds.AntigravityCli => s.StatusAiProviderAntigravityCli,
             _ => s.StatusAiProviderGemini
         };
         string modelName = ResolveEffectiveModel(settings);
@@ -155,7 +156,7 @@ internal static class ModelProviderFactory
         if (AiProviderIds.IsCli(providerId))
         {
             return new CliModelProvider(
-                string.Equals(providerId, AiProviderIds.ClaudeCli, StringComparison.Ordinal) ? CliAgentKind.Claude : CliAgentKind.Codex,
+                AiProviderIds.ToCliKind(providerId),
                 modelProvider: () => modelName,
                 defaultTimeoutMsProvider: () => defaultTimeoutMs,
                 log: log);
