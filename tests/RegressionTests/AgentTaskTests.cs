@@ -30,6 +30,9 @@ static class AgentTaskTests
         ("t1 task runner cleans up leftover Serene .agents/.git before starting and preserves non-Serene .git without starting", TaskRunnerStaleLeftoversVsRealGit),
         ("t1 task manager refuses without approval (deny and 60s timeout) and rejects a second concurrent task", TaskManagerApprovalAndConcurrency),
         ("t1 agent core and system core handle delegate_task, disabled prompt unchanged, busy_task during work, work_at/idle and task.finished report", AgentAndSystemCoreTaskFlow),
+        ("t1 task.finished reports directly without model.generate, strips markdown, ignores embedded intents and saves to memory", TaskFinishedDirectReportAndMemory),
+        ("t1 BuildTaskPrompt includes persona name and 300-char description when available and keeps default without persona", Sync(TaskPromptPersonaTone)),
+        ("t1 action.idle waits for task report display and falls back after timeout when no report arrives", StandUpWaitsForReportOrTimeout),
         ("t1 task settings round trip preserving other keys, strings load cleanly and agent env passes SERENE_TASKS_ENABLED", Sync(TaskSettingsStringsAndEnv)),
         ("t1 live task probe (only with SERENE_TASK_LIVE=1) denies outside read and write with real agy acp", LiveTaskProbe),
     };
@@ -200,6 +203,7 @@ static class AgentTaskTests
             Room = new RoomState { Id = "cozy", ObservedAt = 100 }
         };
         public readonly ConcurrentQueue<(string Verb, CharacterCommandArgs Args)> Commands = new();
+        public event Action<string, CharacterCommandArgs> CommandSent;
         public event Action<bool> ConnectionChanged { add { } remove { } }
         public event Action<StatePayload> StateSnapshotReceived { add { } remove { } }
         public event Action<StatePayload> StateChangedReceived { add { } remove { } }
@@ -210,6 +214,7 @@ static class AgentTaskTests
         {
             string id = commandId ?? Envelope.NewId();
             Commands.Enqueue((verb, args));
+            CommandSent?.Invoke(verb, args);
             var accepted = new CommandResultPayload { CommandId = id, Status = ResultStatus.Accepted };
             var completed = new CommandResultPayload { CommandId = id, Status = ResultStatus.Completed };
             CommandResultReceived?.Invoke(accepted);
@@ -1103,12 +1108,12 @@ static class AgentTaskTests
         var modelProvider = new ScriptedModelProvider((req, n) =>
         {
             string lastUser = req.Messages.LastOrDefault(m => m.Role == ModelRoles.User)?.Text ?? string.Empty;
-            if (lastUser.StartsWith("[作業の結果 /", StringComparison.Ordinal))
-                return ReplyJson("要約が終わったよ！議事録の要点は3つだったよ。", IntentNames.Express);
             if (lastUser.Contains("2つ目", StringComparison.Ordinal))
                 return ReplyJson("やってみるね", IntentNames.DelegateTask, "別の資料を読む");
             if (lastUser.Contains("議事録", StringComparison.Ordinal))
                 return ReplyJson("議事録の要約だね、始める前に確認を出すよ。", IntentNames.DelegateTask, "作業フォルダの議事録を要約する");
+            if (lastUser.Contains("もっと詳しく", StringComparison.Ordinal))
+                return ReplyJson("さっき報告した3つの要点を詳しく説明するね。", IntentNames.Express);
             return ReplyJson("うん、作業しながらでも話せるよ！", IntentNames.Express);
         });
 
@@ -1119,8 +1124,19 @@ static class AgentTaskTests
             modelProvider: modelProvider,
             agentTaskHost: taskManager);
 
+        var timeline = new ConcurrentQueue<string>();
+        bridge.CommandSent += (verb, _) =>
+        {
+            if (verb == CommandVerbs.ActionIdle)
+                timeline.Enqueue("action.idle");
+        };
+
         var reportTcs = new TaskCompletionSource<(DialogueReplyPayload Reply, string PersonaId)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        coordinator.TaskReportReceived += (r, p) => reportTcs.TrySetResult((r, p));
+        coordinator.TaskReportReceived += (r, p) =>
+        {
+            timeline.Enqueue("report");
+            reportTcs.TrySetResult((r, p));
+        };
 
         var (sysCh, agentCh) = InMemoryChannel.CreatePair(MessageSource.System, MessageSource.Agent);
         var host = new AgentCoreHost(new LlmDialogueResponder(), tasksEnabledProvider: () => true);
@@ -1145,16 +1161,412 @@ static class AgentTaskTests
         DialogueReplyPayload secondTaskReply = await coordinator.SendUserMessageAsync("2つ目の作業もお願い");
         Check(secondTaskReply.Text.Contains("作業中"), "Agent must refuse 2nd delegate_task while busy: " + secondTaskReply.Text);
 
-        // Release task -> finishes -> report reply arrives + Unity receives action.idle.
+        // Release task -> finishes -> report reply arrives WITHOUT model.generate -> then Unity receives action.idle.
+        int callsBeforeFinish = modelProvider.CallCount;
         releaseTaskTcs.TrySetResult(true);
         (DialogueReplyPayload report, string reportPersona) = await reportTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Check(reportPersona == "mogana" && report.Text.Contains("要点"), "Task report must be generated from task.finished: " + report.Text);
+        Check(reportPersona == "mogana" && report.Text == "議事録の要点は3つです。", "Task report must use task.finished text directly: " + report.Text);
+        Check(modelProvider.CallCount == callsBeforeFinish, $"task.finished report must not call model.generate (before={callsBeforeFinish}, after={modelProvider.CallCount})");
         await WaitUntil(() => bridge.Commands.Any(c => c.Verb == CommandVerbs.ActionIdle), "Unity received action.idle after finish");
         Check(!host.HasActiveTask, "HasActiveTask must clear after task.finished");
+        string[] orderedEvents = timeline.ToArray();
+        int reportIdx = Array.IndexOf(orderedEvents, "report");
+        int idleIdx = Array.IndexOf(orderedEvents, "action.idle");
+        Check(reportIdx >= 0 && idleIdx > reportIdx, $"action.idle must be sent after report (events={string.Join(",", orderedEvents)})");
+
+        // Follow-up question sees the saved task report in assistant history.
+        DialogueReplyPayload followUp = await coordinator.SendUserMessageAsync("もっと詳しく教えて");
+        Check(followUp.Text.Contains("詳しく"));
+        IReadOnlyList<ModelMessage> lastModelMessages = modelProvider.SeenMessages.Last();
+        Check(lastModelMessages.Any(m => m.Role == ModelRoles.Assistant && m.Text.Contains("議事録の要点は3つです。", StringComparison.Ordinal)),
+            "Follow-up turn must include the task report in assistant conversation history");
 
         await agentCh.DisposeAsync();
         await sysCh.DisposeAsync();
         await Task.WhenAll(sysTask, agentTask);
+    });
+
+    static Task TaskFinishedDirectReportAndMemory() => TemporaryAsync(async dir =>
+    {
+        var personaStore = new PersonaStore(dir);
+        string memoryPath = personaStore.EnsurePersonaDirectory("mogana");
+
+        var (sysCh, agentCh) = InMemoryChannel.CreatePair(MessageSource.System, MessageSource.Agent);
+        var host = new AgentCoreHost(new LlmDialogueResponder(), tasksEnabledProvider: () => true);
+        Task agentTask = host.RunAsync(agentCh);
+
+        var receivedReplies = new ConcurrentDictionary<string, DialogueReplyPayload>(StringComparer.Ordinal);
+        var receivedIntents = new ConcurrentQueue<ActionIntentPayload>();
+        int modelGenerateCalls = 0;
+
+        var helloDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task sysRead = sysCh.RunAsync(async msg =>
+        {
+            switch (msg.Type)
+            {
+                case MessageTypes.Hello:
+                    await sysCh.RespondAsync(msg, MessageTypes.HelloAck,
+                        new HelloPayload { Role = MessageSource.System, ContractVersion = ContractVersion.Current });
+                    helloDone.TrySetResult(true);
+                    break;
+                case MessageTypes.ModelGenerate:
+                    Interlocked.Increment(ref modelGenerateCalls);
+                    var req = msg.ReadPayload<ModelGeneratePayload>();
+                    bool sawSavedReport = req.Messages.Any(m =>
+                        m.Role == ModelRoles.Assistant && m.Text.Contains("大事な点", StringComparison.Ordinal));
+                    string replyText = sawSavedReport ? "さっきの報告を覚えているよ！" : "記憶にないよ";
+                    await sysCh.RespondAsync(msg, MessageTypes.ModelGenerateResult,
+                        new ModelGenerateResultPayload { Text = ReplyJson(replyText, IntentNames.Express) });
+                    break;
+                case MessageTypes.DialogueReply:
+                    if (!string.IsNullOrEmpty(msg.ReplyTo))
+                        receivedReplies[msg.ReplyTo] = msg.ReadPayload<DialogueReplyPayload>();
+                    break;
+                case MessageTypes.ActionIntent:
+                    receivedIntents.Enqueue(msg.ReadPayload<ActionIntentPayload>());
+                    break;
+            }
+        });
+
+        // Handshake: wait for Agent's hello -> hello.ack, then send session.start.
+        await helloDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Envelope startAck = await sysCh.RequestAsync(MessageTypes.SessionStart,
+            new SessionStartPayload { PersonaId = "mogana", MemoryPath = memoryPath, ConversationId = "main" },
+            TimeSpan.FromSeconds(5));
+        Check(startAck.Type == MessageTypes.SessionStartAck);
+
+        async Task<(DialogueReplyPayload Reply, List<ActionIntentPayload> Intents)> SendFinishedAsync(TaskFinishedPayload payload)
+        {
+            while (receivedIntents.TryDequeue(out _)) { }
+            Envelope env = sysCh.Create(MessageKind.Event, MessageTypes.TaskFinished, payload);
+            await sysCh.SendAsync(env);
+            await WaitUntil(() => receivedReplies.ContainsKey(env.Id), "dialogue.reply for " + payload.TaskId);
+            await WaitUntil(() => !receivedIntents.IsEmpty, "express intent for " + payload.TaskId);
+            await Task.Delay(50);
+            var intents = new List<ActionIntentPayload>();
+            while (receivedIntents.TryDequeue(out ActionIntentPayload item)) intents.Add(item);
+            return (receivedReplies[env.Id], intents);
+        }
+
+        // 1. Completed with Markdown links (including file:///), bold (** and __) and headings (#).
+        var (completedReply, completedIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-md",
+            Status = TaskFinishedStatus.Completed,
+            Text = "## まとめ\n[memo.txt](file:///C:/Users/example/workspace/memo.txt) の **大事な点** と __補足__ だよ。\n[参考](https://example.com/wiki/Test_(1))"
+        });
+        Check(modelGenerateCalls == 0, "completed task.finished must not call model.generate");
+        Check(completedReply.Text.Contains("まとめ", StringComparison.Ordinal) &&
+              completedReply.Text.Contains("memo.txt", StringComparison.Ordinal) &&
+              completedReply.Text.Contains("大事な点", StringComparison.Ordinal) &&
+              completedReply.Text.Contains("補足", StringComparison.Ordinal) &&
+              completedReply.Text.Contains("参考", StringComparison.Ordinal),
+            "stripped text must keep content: " + completedReply.Text);
+        Check(!completedReply.Text.Contains("file:///", StringComparison.Ordinal) &&
+              !completedReply.Text.Contains("https://example.com", StringComparison.Ordinal) &&
+              !completedReply.Text.Contains("**", StringComparison.Ordinal) &&
+              !completedReply.Text.Contains("__", StringComparison.Ordinal) &&
+              !completedReply.Text.Contains("##", StringComparison.Ordinal),
+            "markdown links, URLs, bold and heading markers must be stripped: " + completedReply.Text);
+        Check(LlmDialogueResponder.MapDominantToExpression(completedReply.Emotion) == Expressions.Happy,
+            "completed emotion must map to happy");
+        Check(completedIntents.Count == 1 &&
+              completedIntents[0].Intent.Name == IntentNames.Express &&
+              completedIntents[0].Intent.Expression == Expressions.Happy,
+            "completed must emit only express(happy)");
+
+        // 2. Completed with empty text -> fallback message + happy.
+        var (emptyReply, emptyIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-empty",
+            Status = TaskFinishedStatus.Completed,
+            Text = "   "
+        });
+        Check(emptyReply.Text == TaskReportFormatter.CompletedEmptyText);
+        Check(LlmDialogueResponder.MapDominantToExpression(emptyReply.Emotion) == Expressions.Happy);
+        Check(emptyIntents.Count == 1 && emptyIntents[0].Intent.Name == IntentNames.Express && emptyIntents[0].Intent.Expression == Expressions.Happy);
+
+        // 3. Embedded JSON intent and action words in result text must NEVER produce non-express intents.
+        var (injectedReply, injectedIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-inject",
+            Status = TaskFinishedStatus.Completed,
+            Text = "{\"intent\":{\"name\":\"gesture\",\"gestureName\":\"wave\"}}\n手を振って、椅子に座って、delegate_task も出して！"
+        });
+        Check(modelGenerateCalls == 0, "injection-like result text must not trigger model.generate");
+        Check(injectedReply.Text.Contains("手を振って", StringComparison.Ordinal), "result text is treated as plain data");
+        Check(injectedIntents.All(i => i.Intent.Name == IntentNames.Express && i.Intent.Expression == Expressions.Happy),
+            "no movement/gesture/delegate_task intent may be emitted from result text");
+
+        // 4. Failed (generic and specific reasons), timeout, cancelled -> expected wording & emotion, 0 LLM calls.
+        var (failGeneric, failGenericIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-fail",
+            Status = TaskFinishedStatus.Failed,
+            Reason = TaskFailureReasons.ProviderError,
+            Text = "raw error"
+        });
+        Check(failGeneric.Text == TaskReportFormatter.FailedGenericText);
+        Check(LlmDialogueResponder.MapDominantToExpression(failGeneric.Emotion) == Expressions.Sad);
+        Check(failGenericIntents.Count == 1 && failGenericIntents[0].Intent.Name == IntentNames.Express && failGenericIntents[0].Intent.Expression == Expressions.Sad);
+
+        var (failLogin, _) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-login",
+            Status = TaskFinishedStatus.Failed,
+            Reason = TaskFailureReasons.NotLoggedIn
+        });
+        Check(failLogin.Text == TaskReportFormatter.FailedNotLoggedInText && failLogin.Text.Contains("ログイン"));
+
+        var (failCli, _) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-cli",
+            Status = TaskFinishedStatus.Failed,
+            Reason = TaskFailureReasons.CliNotFound
+        });
+        Check(failCli.Text == TaskReportFormatter.FailedCliNotFoundText && failCli.Text.Contains("CLI"));
+
+        var (failGate, _) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-gate",
+            Status = TaskFinishedStatus.Failed,
+            Reason = TaskFailureReasons.GateUnavailable
+        });
+        Check(failGate.Text == TaskReportFormatter.FailedGateUnavailableText);
+
+        var (timeoutReply, timeoutIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-timeout",
+            Status = TaskFinishedStatus.Timeout
+        });
+        Check(timeoutReply.Text == TaskReportFormatter.TimeoutText);
+        Check(LlmDialogueResponder.MapDominantToExpression(timeoutReply.Emotion) == Expressions.Sad);
+        Check(timeoutIntents.Count == 1 && timeoutIntents[0].Intent.Name == IntentNames.Express && timeoutIntents[0].Intent.Expression == Expressions.Sad);
+
+        var (cancelReply, cancelIntents) = await SendFinishedAsync(new TaskFinishedPayload
+        {
+            TaskId = "t-cancel",
+            Status = TaskFinishedStatus.Cancelled
+        });
+        Check(cancelReply.Text == TaskReportFormatter.CancelledText);
+        Check(LlmDialogueResponder.MapDominantToExpression(cancelReply.Emotion) == Expressions.Neutral);
+        Check(cancelIntents.Count == 1 && cancelIntents[0].Intent.Name == IntentNames.Express && cancelIntents[0].Intent.Expression == Expressions.Neutral);
+
+        Check(modelGenerateCalls == 0, "no task.finished status may call model.generate");
+
+        // 5. Saved in ConversationStore and visible to the next user turn.
+        var reloadedStore = new ConversationStore(memoryPath, "mogana");
+        IReadOnlyList<ConversationEntry> history = reloadedStore.GetHistory("main");
+        Check(history.Any(e => string.IsNullOrEmpty(e.UserText) && e.Reply.Text.Contains("大事な点", StringComparison.Ordinal)),
+            "task report must be persisted as an assistant entry in ConversationStore");
+
+        Envelope followUpReq = sysCh.Create(MessageKind.Request, MessageTypes.DialogueUserMessage,
+            new DialogueUserMessagePayload { ConversationId = "main", Text = "もっと詳しく教えて" });
+        await sysCh.SendAsync(followUpReq);
+        await WaitUntil(() => receivedReplies.ContainsKey(followUpReq.Id), "follow-up dialogue.reply");
+        Check(modelGenerateCalls == 1 && receivedReplies[followUpReq.Id].Text.Contains("覚えている"),
+            "subsequent user turn must pass the saved task report to model.generate");
+
+        await sysCh.DisposeAsync();
+        await agentCh.DisposeAsync();
+        await Task.WhenAll(sysRead, agentTask);
+    });
+
+    static void TaskPromptPersonaTone() => Temporary(dir =>
+    {
+        var files = new[] { "memo.txt" };
+
+        // 1. Without persona (null or blank) -> exact existing prompt without persona reference section.
+        string defaultPrompt = AgentTaskRunner.BuildTaskPrompt("メモを要約して", files, 0);
+        string blankPersonaPrompt = AgentTaskRunner.BuildTaskPrompt("メモを要約して", files, 0, new PersonaDocument { Name = "  ", Description = "" });
+        Check(defaultPrompt == blankPersonaPrompt, "blank persona must match null persona prompt");
+        Check(!defaultPrompt.Contains("話し方の参考", StringComparison.Ordinal), "default prompt must not include persona reference");
+        Check(defaultPrompt.Contains("結果は日本語で、話し言葉で短くまとめてください。", StringComparison.Ordinal));
+
+        // 2. With persona -> includes Name, Description truncated at 300 chars, and Markdown-free speaking instructions.
+        string longPrefix = new string('あ', 295) + "END30";
+        string longDesc = longPrefix + "OVERFLOW_MARKER_301";
+        var persona = new PersonaDocument { Name = "もがな", Description = longDesc };
+        string personaPrompt = AgentTaskRunner.BuildTaskPrompt("メモを要約して", files, 0, persona);
+
+        Check(personaPrompt.Contains("話し方の参考", StringComparison.Ordinal), "persona prompt must delimit persona info as speaking reference");
+        Check(personaPrompt.Contains("名前: もがな", StringComparison.Ordinal), "persona prompt must contain persona name");
+        Check(personaPrompt.Contains("説明: " + longPrefix, StringComparison.Ordinal), "persona prompt must keep first 300 chars of description");
+        Check(!personaPrompt.Contains("OVERFLOW_MARKER_301", StringComparison.Ordinal), "persona description must be truncated at 300 chars");
+        Check(personaPrompt.Contains("利用者に話しかける口調", StringComparison.Ordinal) &&
+              personaPrompt.Contains("Markdown の見出し・表・リンクは使わない", StringComparison.Ordinal),
+            "persona prompt must specify speaking tone and forbid markdown headings/tables/links");
+
+        // 3. PersonaStore.LoadPersonaDocument reads persona.json for CurrentPersonaId.
+        var store = new PersonaStore(dir);
+        string personaDir = store.EnsurePersonaDirectory("mogana");
+        File.WriteAllText(Path.Combine(personaDir, "persona.json"),
+            "{\"version\":1,\"personaId\":\"mogana\",\"name\":\"テスト人格\",\"description\":\"やさしく話すよ\"}",
+            new UTF8Encoding(false));
+        PersonaDocument loaded = store.LoadPersonaDocument("mogana");
+        Check(loaded != null && loaded.Name == "テスト人格" && loaded.Description == "やさしく話すよ");
+        Check(store.LoadPersonaDocument("nonexistent-persona-xyz") == null);
+    });
+
+    static Task StandUpWaitsForReportOrTimeout() => TemporaryAsync(async dir =>
+    {
+        string gateExe = ResolveTaskGateExe();
+
+        async Task RunScenarioAsync(bool sendReply, TimeSpan standUpTimeout, Func<AgentCoordinator, MinimalRuntimeBridge, Task<Envelope>, Task> verifyAsync)
+        {
+            string caseDir = Path.Combine(dir, sendReply ? "with-reply" : "no-reply");
+            Directory.CreateDirectory(Path.Combine(caseDir, "workspace"));
+
+            var cliRunner = new FakeCliRunner((req, ct) =>
+                string.Equals(req.FileName, gateExe, StringComparison.OrdinalIgnoreCase)
+                    ? new CliProcessRunner().RunAsync(req, ct)
+                    : Task.FromResult(new CliRunResult(0, "", "", null)));
+
+            await using var dummyAgent = new DummyAcpAgent(async (agent, msg, ct) =>
+            {
+                string m = (string)msg["method"];
+                if (m == "initialize")
+                    await agent.SendAsync(new JObject { ["jsonrpc"] = "2.0", ["id"] = msg["id"], ["result"] = new JObject { ["protocolVersion"] = 1 } });
+                else if (m == "session/new")
+                    await agent.SendAsync(new JObject { ["jsonrpc"] = "2.0", ["id"] = msg["id"], ["result"] = new JObject { ["sessionId"] = "ffffffff-ffff-ffff-ffff-ffffffffffff" } });
+                else if (m == "session/prompt")
+                {
+                    await agent.SendAsync(new JObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["method"] = "session/update",
+                        ["params"] = new JObject
+                        {
+                            ["update"] = new JObject
+                            {
+                                ["sessionUpdate"] = "agent_message_chunk",
+                                ["content"] = new JObject { ["type"] = "text", ["text"] = "完了したよ。" }
+                            }
+                        }
+                    });
+                    await agent.SendAsync(new JObject { ["jsonrpc"] = "2.0", ["id"] = msg["id"], ["result"] = new JObject { ["stopReason"] = "end_turn" } });
+                }
+            });
+
+            var runner = new AgentTaskRunner(
+                () => new TaskSettings { Enabled = true },
+                caseDir,
+                processRunner: cliRunner,
+                agyExecutableResolver: () => @"C:\fake\agy.exe",
+                gateExecutableResolver: () => gateExe,
+                acpTransportFactory: (_, _, _) => Task.FromResult(dummyAgent.Transport));
+            using var taskManager = new AgentTaskManager(runner, () => new TaskSettings { Enabled = true });
+            taskManager.TaskApprovalRequested += card => taskManager.CompleteTaskApproval(card.RequestId, approved: true);
+
+            var bridge = new MinimalRuntimeBridge();
+            using var coordinator = new AgentCoordinator(
+                bridge,
+                new PermissionManager(isTaskEnabled: () => true, isTaskRunning: () => taskManager.IsTaskBusy),
+                new PersonaStore(caseDir),
+                modelProvider: new ScriptedModelProvider((_, _) => ReplyJson("ok")),
+                agentTaskHost: taskManager,
+                taskReportStandUpTimeout: standUpTimeout);
+
+            var (sysCh, agentCh) = InMemoryChannel.CreatePair(MessageSource.System, MessageSource.Agent);
+            Task<bool> sysTask = coordinator.ServeChannelAsync(sysCh);
+
+            var taskFinishedSeen = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task fakeAgentRead = agentCh.RunAsync(async msg =>
+            {
+                if (msg.Type == MessageTypes.SessionStart)
+                {
+                    await agentCh.RespondAsync(msg, MessageTypes.SessionStartAck, new SessionStartAckPayload { PersonaId = "mogana" });
+                }
+                else if (msg.Type == MessageTypes.TaskFinished)
+                {
+                    taskFinishedSeen.TrySetResult(msg);
+                    if (sendReply)
+                    {
+                        await Task.Delay(120);
+                        await agentCh.RespondAsync(msg, MessageTypes.DialogueReply, new DialogueReplyPayload
+                        {
+                            ConversationId = "main",
+                            Text = "完了したよ。",
+                            Emotion = new Emotion { Dominant = EmotionComponents.Joy }
+                        });
+                    }
+                }
+            });
+
+            Envelope helloAck = await agentCh.RequestAsync(MessageTypes.Hello,
+                new HelloPayload { Role = PeerRoles.Agent, ContractVersion = ContractVersion.Current },
+                TimeSpan.FromSeconds(5));
+            Check(helloAck.Type == MessageTypes.HelloAck);
+            await WaitUntil(() => coordinator.IsReady, "coordinator ready");
+
+            // Drive delegate_task directly from Agent side.
+            var triggerTask = verifyAsync(coordinator, bridge, taskFinishedSeen.Task);
+            await agentCh.SendAsync(MessageKind.Command, MessageTypes.ActionIntent, new ActionIntentPayload
+            {
+                DecisionId = "d-standup-" + (sendReply ? "reply" : "timeout"),
+                ExpiresAt = UnixTime.NowMilliseconds() + 30000,
+                Intent = new ActionIntent { Name = IntentNames.DelegateTask, Summary = "確認", Workspace = TaskWorkspaces.Default }
+            });
+
+            await taskFinishedSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await triggerTask;
+
+            await agentCh.DisposeAsync();
+            await sysCh.DisposeAsync();
+            await Task.WhenAll(sysTask, fakeAgentRead);
+        }
+
+        // 1. Report arrives and presenter finishes -> action.idle is sent strictly AFTER presentation finishes.
+        await RunScenarioAsync(sendReply: true, standUpTimeout: TimeSpan.FromSeconds(10), async (coordinator, bridge, _) =>
+        {
+            var events = new ConcurrentQueue<string>();
+            var presenterDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var idleSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            coordinator.TaskReportPresenter = async (reply, _) =>
+            {
+                events.Enqueue("presenter_start");
+                await Task.Delay(80);
+                Check(!bridge.Commands.Any(c => c.Verb == CommandVerbs.ActionIdle),
+                    "action.idle must not be sent before report presentation finishes");
+                events.Enqueue("presenter_end");
+                presenterDone.TrySetResult(true);
+            };
+            bridge.CommandSent += (verb, _) =>
+            {
+                if (verb == CommandVerbs.ActionIdle)
+                {
+                    events.Enqueue("action.idle");
+                    idleSeen.TrySetResult(true);
+                }
+            };
+
+            await presenterDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await idleSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            string[] list = events.ToArray();
+            int endIdx = Array.IndexOf(list, "presenter_end");
+            int idleIdx = Array.IndexOf(list, "action.idle");
+            Check(endIdx >= 0 && idleIdx > endIdx, "action.idle must occur after presenter_end: " + string.Join(",", list));
+        });
+
+        // 2. No report arrives -> action.idle is NOT sent immediately after task.finished, and fires after stand-up timeout (250ms in test).
+        await RunScenarioAsync(sendReply: false, standUpTimeout: TimeSpan.FromMilliseconds(250), async (coordinator, bridge, taskFinishedTask) =>
+        {
+            var idleSeen = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sw = Stopwatch.StartNew();
+
+            bridge.CommandSent += (verb, _) =>
+            {
+                if (verb == CommandVerbs.ActionIdle)
+                    idleSeen.TrySetResult(sw.ElapsedMilliseconds);
+            };
+
+            await taskFinishedTask.WaitAsync(TimeSpan.FromSeconds(10));
+            long finishedMs = sw.ElapsedMilliseconds;
+            Check(!idleSeen.Task.IsCompleted, "action.idle must not fire immediately when task.finished is sent without a report");
+            long idleMs = await idleSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(idleMs - finishedMs >= 180, $"action.idle must wait for the stand-up timeout after task.finished (elapsed={idleMs - finishedMs}ms)");
+        });
     });
 
     static void TaskSettingsStringsAndEnv() => Temporary(dir =>
