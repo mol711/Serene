@@ -91,7 +91,8 @@ public static class DialogueOutputSchema
                             IntentNames.Sit,
                             IntentNames.Work,
                             IntentNames.Gesture,
-                            IntentNames.MoveDisplay)
+                            IntentNames.MoveDisplay,
+                            IntentNames.DelegateTask)
                     },
                     ["furnitureId"] = new JObject
                     {
@@ -103,6 +104,21 @@ public static class DialogueOutputSchema
                         ["enum"] = new JArray(
                             Gestures.Wave,
                             Gestures.Nod)
+                    },
+                    ["summary"] = new JObject
+                    {
+                        ["type"] = "string"
+                    },
+                    ["kind"] = new JObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JArray(
+                            TaskKinds.Task,
+                            TaskKinds.Search)
+                    },
+                    ["query"] = new JObject
+                    {
+                        ["type"] = "string"
                     }
                 },
                 ["required"] = new JArray("name")
@@ -117,6 +133,37 @@ public static class DialogueOutputSchema
                     ["argumentsJson"] = new JObject { ["type"] = "string" }
                 },
                 ["required"] = new JArray("name", "argumentsJson")
+            },
+            ["kbUpdates"] = new JObject
+            {
+                ["type"] = "array",
+                ["description"] = "Optional knowledge base updates explicitly requested by the user in this turn.",
+                ["items"] = new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["op"] = new JObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JArray(
+                                KbUpdateOps.SetRelationship,
+                                KbUpdateOps.RememberUserFact,
+                                KbUpdateOps.Forget)
+                        },
+                        ["key"] = new JObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JArray(
+                                KbRelationshipKeys.SpeechStyle,
+                                KbRelationshipKeys.UserCallName)
+                        },
+                        ["value"] = new JObject { ["type"] = "string" },
+                        ["text"] = new JObject { ["type"] = "string" },
+                        ["note_id"] = new JObject { ["type"] = "string" }
+                    },
+                    ["required"] = new JArray("op")
+                }
             }
         },
         ["required"] = new JArray("reply", "emotion", "intent")

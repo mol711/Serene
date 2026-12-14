@@ -23,6 +23,21 @@ internal sealed class AgentCoordinator : IDisposable
     public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan SessionStartTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DialogueTimeout = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan TaskReportStandUpTimeout = TimeSpan.FromSeconds(10);
+
+    private sealed class PendingTaskReport
+    {
+        public PendingTaskReport(string conversationId, string personaId)
+        {
+            ConversationId = conversationId;
+            PersonaId = personaId;
+        }
+
+        public string ConversationId { get; }
+        public string PersonaId { get; }
+        public TaskCompletionSource<bool> Displayed { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class PendingDialogue
     {
@@ -176,6 +191,7 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly PersonaStore personaStore;
     private PersonaResolver personaResolver;
     private readonly IMcpToolHost? mcpToolHost;
+    private readonly IAgentTaskHost? agentTaskHost;
     private readonly Func<string, string>? personaDisplayNameResolver;
     private readonly object providerGate = new();
     private ProviderLease activeProviderLease;
@@ -184,7 +200,10 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly string defaultConversationId;
     private readonly Func<long> clock;
     private readonly Action<string> log;
+    private readonly TimeSpan taskReportStandUpTimeout;
+    private readonly CancellationTokenSource disposeCts = new();
     private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PendingTaskReport> pendingTaskReports = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string ConversationId, CancellationTokenSource Cts)> activeToolRequests = new(StringComparer.Ordinal);
@@ -212,7 +231,9 @@ internal sealed class AgentCoordinator : IDisposable
         PersonaResolver? personaResolver = null,
         bool ownsModelProvider = false,
         IMcpToolHost? mcpToolHost = null,
-        Func<string, string>? personaDisplayNameResolver = null)
+        Func<string, string>? personaDisplayNameResolver = null,
+        IAgentTaskHost? agentTaskHost = null,
+        TimeSpan? taskReportStandUpTimeout = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
@@ -220,7 +241,11 @@ internal sealed class AgentCoordinator : IDisposable
         this.defaultPersonaId = defaultPersonaId;
         this.personaResolver = personaResolver ?? new PersonaResolver(defaultPersonaId);
         this.mcpToolHost = mcpToolHost;
+        this.agentTaskHost = agentTaskHost;
         this.personaDisplayNameResolver = personaDisplayNameResolver;
+        this.taskReportStandUpTimeout = taskReportStandUpTimeout is { } customTimeout && customTimeout >= TimeSpan.Zero
+            ? customTimeout
+            : TaskReportStandUpTimeout;
         activePersonaId = defaultPersonaId;
         this.defaultConversationId = defaultConversationId;
         this.clock = clock ?? UnixTime.NowMilliseconds;
@@ -248,6 +273,8 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<string>? PersonaChanged;
     public event Action<ModelError?>? ModelGenerateCompleted;
     public event Action<bool>? ToolUsageChanged;
+    public event Action<DialogueReplyPayload, string>? TaskReportReceived;
+    public Func<DialogueReplyPayload, string, Task>? TaskReportPresenter { get; set; }
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
@@ -497,6 +524,7 @@ internal sealed class AgentCoordinator : IDisposable
             try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
             CancelAllActiveModelRequests();
             CancelAllActiveToolRequests();
+            CompleteAllPendingTaskReports(displayed: false);
 
             bool wasActive;
             lock (personaGate)
@@ -734,6 +762,24 @@ internal sealed class AgentCoordinator : IDisposable
 
         if (match is null)
         {
+            if (!string.IsNullOrEmpty(message.ReplyTo) &&
+                pendingTaskReports.TryRemove(message.ReplyTo, out PendingTaskReport? taskReport))
+            {
+                if (!string.Equals(reply.ConversationId, taskReport.ConversationId, StringComparison.Ordinal))
+                {
+                    log($"Ignored task report dialogue.reply for {message.ReplyTo}: conversationId '{reply.ConversationId}' != '{taskReport.ConversationId}'.");
+                    taskReport.Displayed.TrySetResult(false);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(reply.Text))
+                {
+                    log($"Ignored empty task report dialogue.reply for {message.ReplyTo}.");
+                    taskReport.Displayed.TrySetResult(false);
+                    return;
+                }
+                _ = DeliverTaskReportAsync(taskReport, reply);
+                return;
+            }
             log($"Ignored dialogue.reply with unmatched replyTo={message.ReplyTo ?? "null"}.");
             return;
         }
@@ -755,6 +801,34 @@ internal sealed class AgentCoordinator : IDisposable
             log($"Ignored duplicate dialogue.reply for {match.MessageId}.");
     }
 
+    private async Task DeliverTaskReportAsync(PendingTaskReport taskReport, DialogueReplyPayload reply)
+    {
+        try
+        {
+            Func<DialogueReplyPayload, string, Task>? presenter = TaskReportPresenter;
+            if (presenter is not null)
+                await presenter(reply, taskReport.PersonaId).ConfigureAwait(false);
+            TaskReportReceived?.Invoke(reply, taskReport.PersonaId);
+        }
+        catch (Exception ex)
+        {
+            log($"Task report presentation failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            taskReport.Displayed.TrySetResult(true);
+        }
+    }
+
+    private void CompleteAllPendingTaskReports(bool displayed)
+    {
+        foreach (KeyValuePair<string, PendingTaskReport> entry in pendingTaskReports.ToArray())
+        {
+            if (pendingTaskReports.TryRemove(entry))
+                entry.Value.Displayed.TrySetResult(displayed);
+        }
+    }
+
     private void HandleError(ErrorPayload error)
     {
         log($"Agent reported {error.Code}: {error.Message}");
@@ -762,7 +836,12 @@ internal sealed class AgentCoordinator : IDisposable
         PendingDialogue? match = pendingDialogues.Values.FirstOrDefault(
             p => string.Equals(p.MessageId, error.RelatedId, StringComparison.Ordinal));
         if (match is not null && pendingDialogues.TryRemove(new KeyValuePair<string, PendingDialogue>(match.ConversationId, match)))
+        {
             match.Completion.TrySetException(new ContractErrorException(error));
+            return;
+        }
+        if (pendingTaskReports.TryRemove(error.RelatedId, out PendingTaskReport? report))
+            report.Displayed.TrySetResult(false);
     }
 
     private void HandleModelGenerate(IMessageChannel channel, Envelope message, CancellationToken sessionToken)
@@ -1028,6 +1107,24 @@ internal sealed class AgentCoordinator : IDisposable
             return;
         }
 
+        if (string.Equals(payload.Intent!.Name, IntentNames.DelegateTask, StringComparison.Ordinal))
+        {
+            if (agentTaskHost is null)
+            {
+                var disabled = new ActionResultPayload
+                {
+                    DecisionId = payload.DecisionId,
+                    Status = ResultStatus.Rejected,
+                    Reason = ResultReasons.Disabled
+                };
+                await SendActionResultAsync(channel, disabled, message.CorrelationId, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            _ = ExecuteDelegateTaskAsync(payload, message.CorrelationId);
+            return;
+        }
+
         TranslatedCommand translated = CommandTranslator.Translate(payload.Intent!);
         string commandId = Envelope.NewId();
         var tracked = new TrackedCommand(payload.DecisionId, message.CorrelationId);
@@ -1036,6 +1133,269 @@ internal sealed class AgentCoordinator : IDisposable
 
         // Run Pipe B dispatch in the background so Pipe A stays responsive to other messages.
         _ = DispatchCommandAsync(channel, commandId, tracked, translated, cancellationToken);
+    }
+
+    private async Task ExecuteDelegateTaskAsync(ActionIntentPayload payload, string? correlationId)
+    {
+        string decisionId = payload.DecisionId;
+        string summary = payload.Intent?.Summary?.Trim() ?? string.Empty;
+        string kind = string.IsNullOrWhiteSpace(payload.Intent?.Kind) ? TaskKinds.Task : payload.Intent!.Kind!.Trim();
+        string? query = payload.Intent?.Query?.Trim();
+        string personaId = CurrentPersonaId;
+        PersonaDocument? persona = personaStore.LoadPersonaDocument(personaId);
+        string personaName = personaDisplayNameResolver is not null
+            ? personaDisplayNameResolver(personaId)
+            : personaStore.ResolveAssistantDisplayName(personaId);
+
+        bool sentWorkAtToUnity = false;
+        try
+        {
+            AgentTaskDelegationResult outcome = await agentTaskHost!.ExecuteDelegatedTaskAsync(
+                decisionId,
+                summary,
+                personaName,
+                onApprovedAndStartingAsync: async startedPayload =>
+                {
+                    IMessageChannel? currentChannel = Volatile.Read(ref activeChannel);
+                    if (currentChannel is not null)
+                    {
+                        await SendActionResultAsync(
+                            currentChannel,
+                            new ActionResultPayload
+                            {
+                                DecisionId = decisionId,
+                                Status = ResultStatus.Accepted
+                            },
+                            correlationId,
+                            CancellationToken.None).ConfigureAwait(false);
+
+                        try
+                        {
+                            await currentChannel.SendAsync(
+                                MessageKind.Event,
+                                MessageTypes.TaskStarted,
+                                startedPayload,
+                                correlationId,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                        {
+                            log($"Could not send task.started ({startedPayload.TaskId}): {ex.Message}");
+                        }
+                    }
+
+                    if (runtimeBridge.IsConnected)
+                    {
+                        sentWorkAtToUnity = true;
+                        _ = SendTaskUnityCommandAsync(
+                            CommandVerbs.ActionWorkAt,
+                            new CharacterCommandArgs { TaskId = startedPayload.TaskId },
+                            decisionId,
+                            correlationId);
+                    }
+                },
+                CancellationToken.None,
+                persona: persona,
+                kind: kind,
+                query: query).ConfigureAwait(false);
+
+            IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
+            if (outcome.State == AgentTaskDelegationState.Rejected)
+            {
+                if (finishChannel is not null)
+                {
+                    await SendActionResultAsync(
+                        finishChannel,
+                        new ActionResultPayload
+                        {
+                            DecisionId = decisionId,
+                            Status = ResultStatus.Rejected,
+                            Reason = outcome.RejectReason ?? ResultReasons.Denied
+                        },
+                        correlationId,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                return;
+            }
+
+            AgentTaskRunResult runResult = outcome.RunResult!;
+            PendingTaskReport? pendingReport = null;
+            if (finishChannel is not null)
+            {
+                var finishedPayload = new TaskFinishedPayload
+                {
+                    TaskId = runResult.TaskId,
+                    Status = runResult.Status,
+                    Text = runResult.Text,
+                    Reason = runResult.Reason,
+                    Search = runResult.Search
+                };
+                Envelope finishedEnvelope = finishChannel.Create(
+                    MessageKind.Event,
+                    MessageTypes.TaskFinished,
+                    finishedPayload,
+                    correlationId);
+
+                var trackedReport = new PendingTaskReport(defaultConversationId, CurrentPersonaId);
+                pendingTaskReports[finishedEnvelope.Id] = trackedReport;
+                try
+                {
+                    await finishChannel.SendAsync(finishedEnvelope, CancellationToken.None).ConfigureAwait(false);
+                    pendingReport = trackedReport;
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    pendingTaskReports.TryRemove(finishedEnvelope.Id, out _);
+                    trackedReport.Displayed.TrySetResult(false);
+                    log($"Could not send task.finished ({runResult.TaskId}): {ex.Message}");
+                }
+
+                await SendActionResultAsync(
+                    finishChannel,
+                    new ActionResultPayload
+                    {
+                        DecisionId = decisionId,
+                        Status = ResultStatus.Completed
+                    },
+                    correlationId,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
+            // Stand up only after the task report dialogue.reply has been displayed (up to 10s timeout).
+            // On user cancellation or shutdown, keep the previous immediate behavior.
+            bool shouldWaitForReport = sentWorkAtToUnity &&
+                pendingReport is not null &&
+                !string.Equals(runResult.Status, TaskFinishedStatus.Cancelled, StringComparison.Ordinal) &&
+                Volatile.Read(ref disposed) == 0;
+
+            if (shouldWaitForReport)
+            {
+                await WaitForTaskReportDisplayAsync(pendingReport!, runResult.TaskId).ConfigureAwait(false);
+            }
+
+            if (sentWorkAtToUnity && runtimeBridge.IsConnected &&
+                !string.Equals(runtimeBridge.State?.Character?.ControlledBy, ControlledBy.User, StringComparison.Ordinal))
+            {
+                _ = SendTaskUnityCommandAsync(
+                    CommandVerbs.ActionIdle,
+                    new CharacterCommandArgs(),
+                    decisionId,
+                    correlationId);
+            }
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected error executing delegate_task decision={decisionId}: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // Runs an autonomous idle web search (origin: auto) without approval card or Unity work_at (message-contract §5.11).
+    public async Task<bool> TryExecuteAutoSearchAsync(string query, CancellationToken cancellationToken = default)
+    {
+        if (agentTaskHost is null || !IsReady || HasPendingDialogue || HasPendingPersonaSwitch || agentTaskHost.IsTaskBusy)
+            return false;
+
+        try
+        {
+            AgentTaskDelegationResult outcome = await agentTaskHost.TryExecuteAutoSearchAsync(
+                query,
+                onStartingAsync: async startedPayload =>
+                {
+                    IMessageChannel? currentChannel = Volatile.Read(ref activeChannel);
+                    if (currentChannel is not null)
+                    {
+                        try
+                        {
+                            await currentChannel.SendAsync(
+                                MessageKind.Event,
+                                MessageTypes.TaskStarted,
+                                startedPayload,
+                                correlationId: null,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                        {
+                            log($"Could not send auto search task.started ({startedPayload.TaskId}): {ex.Message}");
+                        }
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (outcome.State != AgentTaskDelegationState.Finished || outcome.RunResult is null)
+                return false;
+
+            AgentTaskRunResult runResult = outcome.RunResult;
+            IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
+            if (finishChannel is not null)
+            {
+                var finishedPayload = new TaskFinishedPayload
+                {
+                    TaskId = runResult.TaskId,
+                    Status = runResult.Status,
+                    Text = runResult.Text,
+                    Reason = runResult.Reason,
+                    Search = runResult.Search
+                };
+                try
+                {
+                    await finishChannel.SendAsync(
+                        MessageKind.Event,
+                        MessageTypes.TaskFinished,
+                        finishedPayload,
+                        correlationId: null,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    log($"Could not send auto search task.finished ({runResult.TaskId}): {ex.Message}");
+                }
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected error executing auto search: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+    }
+
+    private async Task WaitForTaskReportDisplayAsync(PendingTaskReport pendingReport, string taskId)
+    {
+        if (pendingReport.Displayed.Task.IsCompleted)
+            return;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(disposeCts.Token);
+            Task delayTask = Task.Delay(taskReportStandUpTimeout, timeoutCts.Token);
+            Task finished = await Task.WhenAny(pendingReport.Displayed.Task, delayTask).ConfigureAwait(false);
+            timeoutCts.Cancel();
+            if (finished != pendingReport.Displayed.Task && !disposeCts.IsCancellationRequested)
+            {
+                log($"Task {taskId}: timed out after {taskReportStandUpTimeout.TotalSeconds:0.#}s waiting for report display; sending action.idle.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down; proceed immediately.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutting down; proceed immediately.
+        }
+    }
+
+    private async Task SendTaskUnityCommandAsync(string verb, CharacterCommandArgs args, string decisionId, string? correlationId)
+    {
+        try
+        {
+            await runtimeBridge.SendCommandAsync(verb, args, decisionId, correlationId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"Task Unity command '{verb}' did not complete: {ex.Message}");
+        }
     }
 
     private async Task DispatchCommandAsync(IMessageChannel channel, string commandId, TrackedCommand tracked,
@@ -1357,6 +1717,8 @@ internal sealed class AgentCoordinator : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        try { disposeCts.Cancel(); } catch (ObjectDisposedException) { }
+        CompleteAllPendingTaskReports(displayed: false);
         runtimeBridge.StateSnapshotReceived -= OnUnityStateSnapshot;
         runtimeBridge.StateChangedReceived -= OnUnityStateChanged;
         runtimeBridge.CommandResultReceived -= OnUnityCommandResult;

@@ -12,9 +12,11 @@ public partial class AiConnectionSectionView : UserControl
 
     private readonly ISettingsHost host;
     private readonly List<ProviderOption> providerOptions;
+    private readonly List<ProviderOption> taskCliOptions;
     private AiConnectionViewState savedState;
     private bool clearStoredKeyRequested;
     private bool isLoadingState;
+    private bool isLoadingTaskState;
     private bool isTesting;
     private CancellationTokenSource? activeTestCts;
 
@@ -34,9 +36,16 @@ public partial class AiConnectionSectionView : UserControl
         };
         ProviderComboBox.ItemsSource = providerOptions;
 
+        taskCliOptions = new List<ProviderOption>
+        {
+            new(TaskCliIds.Antigravity, s.TasksCliOptionAntigravity)
+        };
+        TasksCliComboBox.ItemsSource = taskCliOptions;
+
         ApplyStrings();
         savedState = host.GetAiConnectionState();
         LoadStateIntoForm(savedState);
+        LoadTaskStateIntoForm(host.GetTaskSettingsState());
         Unloaded += OnUnloaded;
     }
 
@@ -54,6 +63,79 @@ public partial class AiConnectionSectionView : UserControl
         TestConnectionButton.Content = s.AiTestButton;
         SaveButton.Content = s.AiSaveButton;
         RevertButton.Content = s.AiRevertButton;
+        TasksSectionTitleText.Text = s.TasksSectionTitle;
+        TasksEnabledCheckBox.Content = s.TasksEnableCheck;
+        TasksEnableHintText.Text = s.TasksEnableHint;
+        TasksIdleSearchCheckBox.Content = s.TasksIdleSearchCheck;
+        TasksIdleSearchHintText.Text = s.TasksIdleSearchHint;
+        TasksCliLabelText.Text = s.TasksCliLabel;
+        TasksCliHintText.Text = s.TasksCliHint;
+        TasksWorkspaceLabelText.Text = s.TasksWorkspaceLabel;
+        TasksWorkspaceHintText.Text = s.TasksWorkspaceHint;
+        OpenTaskWorkspaceButton.Content = s.TasksOpenWorkspaceButton;
+    }
+
+    private void LoadTaskStateIntoForm(TaskSettingsViewState state)
+    {
+        isLoadingTaskState = true;
+        try
+        {
+            TasksEnabledCheckBox.IsChecked = state.Enabled;
+            TasksIdleSearchCheckBox.IsChecked = state.IdleSearchEnabled;
+            int cliIndex = taskCliOptions.FindIndex(
+                o => string.Equals(o.Id, state.Cli, StringComparison.OrdinalIgnoreCase));
+            TasksCliComboBox.SelectedIndex = cliIndex >= 0 ? cliIndex : 0;
+            TasksWorkspacePathTextBox.Text = state.WorkspacePath;
+            TasksRestartNoticeText.Text = string.Empty;
+            TasksRestartNoticeText.Visibility = Visibility.Collapsed;
+            TasksFeedbackText.Text = string.Empty;
+            TasksFeedbackText.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            isLoadingTaskState = false;
+        }
+    }
+
+    private string SelectedTaskCliId =>
+        (TasksCliComboBox.SelectedItem as ProviderOption)?.Id ?? TaskCliIds.Antigravity;
+
+    private void SaveTaskSettingsFromControls()
+    {
+        if (isLoadingTaskState) return;
+        bool enabled = TasksEnabledCheckBox.IsChecked == true;
+        bool idleSearchEnabled = TasksIdleSearchCheckBox.IsChecked == true;
+        TaskSettingsSaveResult result = host.SaveTaskSettings(new TaskSettingsSaveRequest(enabled, SelectedTaskCliId, idleSearchEnabled));
+
+        TasksFeedbackText.Text = result.Message;
+        string brushKey = result.Succeeded ? "SettingsStatusOkTextBrush" : "SettingsStatusErrorTextBrush";
+        if (TryFindResource(brushKey) is Brush brush)
+            TasksFeedbackText.Foreground = brush;
+        TasksFeedbackText.Visibility = Visibility.Visible;
+
+        if (result.Succeeded && result.RestartRequired)
+        {
+            TasksRestartNoticeText.Text = host.SettingsStrings.TasksRestartRequiredNotice;
+            TasksRestartNoticeText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TasksRestartNoticeText.Text = string.Empty;
+            TasksRestartNoticeText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void TasksEnabledCheckBox_Changed(object sender, RoutedEventArgs e) => SaveTaskSettingsFromControls();
+
+    private void TasksIdleSearchCheckBox_Changed(object sender, RoutedEventArgs e) => SaveTaskSettingsFromControls();
+
+    private void TasksCliComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveTaskSettingsFromControls();
+
+    private void OpenTaskWorkspace_Click(object sender, RoutedEventArgs e)
+    {
+        Window? owner = Window.GetWindow(this);
+        if (owner is not null)
+            host.OpenTaskWorkspaceFolder(owner);
     }
 
     private void LoadStateIntoForm(AiConnectionViewState state)

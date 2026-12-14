@@ -186,6 +186,24 @@ internal sealed class ChatTurnController
         StateChanged?.Invoke();
     }
 
+    // Appends an assistant-originated message (e.g. a background task report on task.finished, T1 §3).
+    public void AppendAssistantMessage(string text, string? emotionDominant, string personaId)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        if (!string.Equals(personaId, ActivePersonaId, StringComparison.Ordinal)) return;
+
+        var bubble = new ChatDisplayMessage
+        {
+            IsUser = false,
+            Sender = AssistantDisplayName,
+            Text = text.Trim(),
+            EmotionLabel = strings.GetEmotionLabel(emotionDominant)
+        };
+        InsertBeforeFirstQueuedBubble(bubble);
+        StateChanged?.Invoke();
+        ScrollToBottomRequested?.Invoke();
+    }
+
     public Task<ChatSubmitOutcome> SubmitAsync(
         string? rawInput,
         Action clearInput,

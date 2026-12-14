@@ -131,7 +131,7 @@ internal sealed class CliModelProvider : IModelProvider
 
     private static readonly string[] ClaudeKeyVariables = { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN" };
     private static readonly string[] CodexKeyVariables = { "OPENAI_API_KEY", "CODEX_API_KEY" };
-    private static readonly string[] AntigravityKeyVariables = { "GEMINI_API_KEY", "GOOGLE_API_KEY" };
+    internal static readonly string[] AntigravityKeyVariables = { "GEMINI_API_KEY", "GOOGLE_API_KEY" };
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(15);
     private static readonly Regex ModelNamePattern = new("^[A-Za-z0-9._:\\-\\[\\]/]{1,100}$", RegexOptions.CultureInvariant);
 
@@ -453,26 +453,35 @@ internal sealed class CliModelProvider : IModelProvider
     }
 
     // Deletes the conversation this call saved (only that ID; never other conversations). Failures are only logged.
-    private async Task DeleteAntigravityConversationAsync(string executable, string workDir, string? conversationId)
+    private Task DeleteAntigravityConversationAsync(string executable, string workDir, string? conversationId) =>
+        DeleteAntigravityConversationAsync(runner, executable, workDir, conversationId, log);
+
+    internal static async Task DeleteAntigravityConversationAsync(
+        ICliProcessRunner processRunner,
+        string executable,
+        string workDir,
+        string? conversationId,
+        Action<string>? log = null)
     {
-        if (conversationId is null) return;
+        if (string.IsNullOrWhiteSpace(conversationId) || !Guid.TryParse(conversationId.Trim(), out _)) return;
+        string trimmedId = conversationId.Trim();
         using var cts = new CancellationTokenSource(CleanupTimeout);
         try
         {
             var cleanup = new CliRunRequest(
                 executable,
-                new[] { "conversations", "clean", "--yes", conversationId },
+                new[] { "conversations", "clean", "--yes", trimmedId },
                 string.Empty,
                 workDir,
                 AntigravityKeyVariables,
                 LastMessagePath: null);
-            CliRunResult result = await runner.RunAsync(cleanup, cts.Token).ConfigureAwait(false);
+            CliRunResult result = await processRunner.RunAsync(cleanup, cts.Token).ConfigureAwait(false);
             if (result.ExitCode != 0)
-                log($"Antigravity conversation cleanup exited with {result.ExitCode}.");
+                log?.Invoke($"Antigravity conversation cleanup exited with {result.ExitCode}.");
         }
         catch (Exception ex) when (ex is OperationCanceledException or CliExecutableNotFoundException or IOException)
         {
-            log($"Antigravity conversation cleanup failed ({ex.GetType().Name}).");
+            log?.Invoke($"Antigravity conversation cleanup failed ({ex.GetType().Name}).");
         }
     }
 

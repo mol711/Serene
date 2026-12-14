@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using Serene.Agent.Core;
 using Serene.Shared;
 using Serene.Shared.Contract;
 
@@ -23,8 +24,12 @@ public partial class MainWindow : Window, ISettingsHost
     private readonly SessionLog sessionLog;
     private readonly PersonaStore personaStore;
     private readonly McpServerManager mcpServerManager;
+    private readonly AgentTaskRunner agentTaskRunner;
+    private readonly AgentTaskManager agentTaskManager;
+    private readonly IdleSearchScheduler idleSearchScheduler;
     private readonly CharacterRosterManager characterRosterManager;
     private AiConnectionSettings? aiSettings;
+    private TaskSettings taskSettings = TaskSettings.Default;
     private string activePersonaId;
     private readonly AgentCoordinator agentCoordinator;
     private readonly AgentRuntime agentRuntime;
@@ -52,6 +57,7 @@ public partial class MainWindow : Window, ISettingsHost
         settingsStrings = SettingsStrings.LoadDefault(log: message => sessionLog.Append("SettingsStrings " + message));
         settings.MigrateToCurrentVersion(message => sessionLog.Append("Settings " + message));
         aiSettings = settings.LoadAiSettings(message => sessionLog.Append("Settings " + message));
+        taskSettings = settings.LoadTaskSettings(message => sessionLog.Append("Settings " + message));
         string initialProviderId = aiSettings is null ? AiProviderIds.Gemini : AiProviderIds.Normalize(aiSettings.Provider);
         ResolvedApiKey initialKeyState = secretsStore.ResolveApiKey(initialProviderId, message => sessionLog.Append("Secrets " + message));
         if (initialKeyState.DecryptionFailed)
@@ -74,9 +80,22 @@ public partial class MainWindow : Window, ISettingsHost
             aiSettings,
             secretsStore,
             log: message => sessionLog.Append("AI " + message));
+        agentTaskRunner = new AgentTaskRunner(
+            taskSettingsProvider: () => taskSettings,
+            settingsDirectory: options.SettingsDirectory,
+            stringsProvider: () => chatStrings,
+            log: message => sessionLog.Append("Task " + message));
+        agentTaskManager = new AgentTaskManager(
+            agentTaskRunner,
+            taskSettingsProvider: () => taskSettings,
+            stringsProvider: () => chatStrings,
+            log: message => sessionLog.Append("Task " + message));
         agentCoordinator = new AgentCoordinator(
             new RuntimeLinkCommandBridge(runtimeLink),
-            new PermissionManager(isFurnitureEditing: () => runtimeLink.State?.Room?.EditingFurniture == true),
+            new PermissionManager(
+                isFurnitureEditing: () => runtimeLink.State?.Room?.EditingFurniture == true,
+                isTaskEnabled: () => taskSettings.Enabled,
+                isTaskRunning: () => agentTaskManager.IsTaskBusy),
             personaStore,
             defaultPersonaId: activePersonaId,
             log: message => sessionLog.Append("PipeA " + message),
@@ -84,13 +103,27 @@ public partial class MainWindow : Window, ISettingsHost
             personaResolver: personaResolver,
             ownsModelProvider: true,
             mcpToolHost: mcpServerManager,
-            personaDisplayNameResolver: personaId => personaStore.ResolveAssistantDisplayName(personaId, chatStrings));
+            personaDisplayNameResolver: personaId => personaStore.ResolveAssistantDisplayName(personaId, chatStrings),
+            agentTaskHost: agentTaskManager);
         agentRuntime = new AgentRuntime(
             agentCoordinator,
             options.AgentInProcess,
             options.AgentExecutable,
             log: message => sessionLog.Append("AgentRuntime " + message),
-            agentTimeoutMsProvider: () => AgentRuntime.ResolveChildTimeoutMs(aiSettings));
+            agentTimeoutMsProvider: () => AgentRuntime.ResolveChildTimeoutMs(aiSettings),
+            tasksEnabledProvider: () => taskSettings.Enabled);
+        idleSearchScheduler = new IdleSearchScheduler(
+            taskSettingsProvider: () => taskSettings,
+            canStartProvider: () =>
+                agentCoordinator.IsReady &&
+                !agentCoordinator.HasPendingDialogue &&
+                !agentCoordinator.HasPendingPersonaSwitch &&
+                !agentTaskManager.IsTaskBusy &&
+                !isWaitingForReply,
+            topicsProvider: () => PersonaDocument.GetValidSearchTopics(personaStore.LoadPersonaDocument(agentCoordinator.CurrentPersonaId)),
+            executeSearchAsync: (topic, ct) => agentCoordinator.TryExecuteAutoSearchAsync(topic, ct),
+            minIntervalBetweenSearches: IdleSearchScheduler.DefaultIdleThreshold,
+            log: message => sessionLog.Append("IdleSearch " + message));
         characterRosterManager = new CharacterRosterManager(
             options.SettingsDirectory,
             settings,
@@ -282,6 +315,58 @@ public partial class MainWindow : Window, ISettingsHost
             settingsStrings,
             log: message => sessionLog.Append("AiTest " + message),
             cancellationToken: cancellationToken);
+    }
+
+    TaskSettingsViewState ISettingsHost.GetTaskSettingsState() => new(
+        Enabled: taskSettings.Enabled,
+        Cli: TaskCliIds.Normalize(taskSettings.Cli),
+        WorkspacePath: taskSettings.ResolveWorkspacePath(options.SettingsDirectory, message => sessionLog.Append("Task " + message)),
+        IdleSearchEnabled: taskSettings.IdleSearchEnabled);
+
+    TaskSettingsSaveResult ISettingsHost.SaveTaskSettings(TaskSettingsSaveRequest request)
+    {
+        bool previousEnabled = taskSettings.Enabled;
+        var next = new TaskSettings
+        {
+            Enabled = request.Enabled,
+            IdleSearchEnabled = request.IdleSearchEnabled,
+            Cli = TaskCliIds.Normalize(request.Cli),
+            Workspace = taskSettings.Workspace
+        };
+
+        try
+        {
+            settings.SaveTaskSettings(next);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Failed to save task settings ({ex.GetType().Name}).");
+            RecordStatusError(settingsStrings.TasksSaveFailedMessage);
+            return new TaskSettingsSaveResult(false, settingsStrings.TasksSaveFailedMessage);
+        }
+
+        taskSettings = next;
+
+        bool restartRequired = false;
+        if (previousEnabled != next.Enabled && !options.AgentInProcess)
+        {
+            if (isWaitingForReply || agentCoordinator.HasPendingDialogue || isAgentRestarting)
+            {
+                restartRequired = true;
+            }
+            else
+            {
+                _ = ((ISettingsHost)this).RestartAgentAsync();
+            }
+        }
+
+        return new TaskSettingsSaveResult(true, settingsStrings.TasksSavedMessage, RestartRequired: restartRequired);
+    }
+
+    void ISettingsHost.OpenTaskWorkspaceFolder(Window owner)
+    {
+        string workspacePath = taskSettings.ResolveWorkspacePath(options.SettingsDirectory, message => sessionLog.Append("Task " + message));
+        OpenDirectoryInExplorer(owner, workspacePath);
     }
 
     DeveloperViewState ISettingsHost.GetDeveloperState() => new(
@@ -560,6 +645,7 @@ public partial class MainWindow : Window, ISettingsHost
         });
         _ = mcpServerManager.StartEnabledServersAsync(lifetime.Token);
         StartAgentIntegration();
+        idleSearchScheduler.Start();
         StartResident();
     }
 
@@ -617,6 +703,8 @@ public partial class MainWindow : Window, ISettingsHost
         DiscardPendingDialogueQueue();
         lifetime.Cancel();
         lifetime.Dispose();
+        idleSearchScheduler.Dispose();
+        agentTaskManager.Shutdown(TimeSpan.FromSeconds(3));
         characterRosterManager.Dispose();
         mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));
         agentRuntime.Shutdown(TimeSpan.FromSeconds(2));

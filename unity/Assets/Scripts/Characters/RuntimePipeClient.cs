@@ -584,10 +584,12 @@ public sealed class RuntimePipeClient : MonoBehaviour
             ? furniture.FindNearestStatusDisplay(targetChair)
             : null;
 
+        bool keepWorkingUntilInterrupted = seatedAction == CharacterAction.Working && !string.IsNullOrEmpty(args.TaskId);
         int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, selection.SelectedFurnitureId);
         if (!actions.TryStartChairCommand(targetChair, seatedAction, matchedCorners, targetPose.Hips, targetPose.Approach,
             targetPose.Forward, activeFurniture, () => furniture != null && furniture.IsDraggingFurniture,
-            workDisplay, controller, (status, reason) => CompleteBodyCommand(token, status, reason)))
+            workDisplay, controller, (status, reason) => CompleteBodyCommand(token, status, reason),
+            keepWorkingUntilInterrupted))
         {
             bodyCommands.Fail(token, ResultReasons.NotPossible);
         }

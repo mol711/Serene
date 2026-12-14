@@ -32,6 +32,22 @@ internal sealed record AiConnectionSaveResult(
     string Message,
     bool TimeoutRestartRequired = false);
 
+internal sealed record TaskSettingsViewState(
+    bool Enabled,
+    string Cli,
+    string WorkspacePath,
+    bool IdleSearchEnabled = false);
+
+internal sealed record TaskSettingsSaveRequest(
+    bool Enabled,
+    string Cli,
+    bool IdleSearchEnabled = false);
+
+internal sealed record TaskSettingsSaveResult(
+    bool Succeeded,
+    string Message,
+    bool RestartRequired = false);
+
 internal sealed record ResidentViewState(
     bool StartWithWindows,
     bool StartWithWindowsAvailable,
@@ -57,6 +73,9 @@ internal interface ISettingsHost
     AiConnectionViewState GetAiConnectionState();
     AiConnectionSaveResult SaveAiConnection(AiConnectionSaveRequest request);
     Task<AiConnectionTestResult> TestAiConnectionAsync(AiConnectionSaveRequest draft, CancellationToken cancellationToken = default);
+    TaskSettingsViewState GetTaskSettingsState();
+    TaskSettingsSaveResult SaveTaskSettings(TaskSettingsSaveRequest request);
+    void OpenTaskWorkspaceFolder(Window owner);
 
     void OpenLogFolder(Window owner);
     Task RestartAgentAsync();

@@ -22,13 +22,22 @@ internal sealed class PermissionManager
 {
     private readonly Func<long> clock;
     private readonly Func<bool>? isFurnitureEditing;
+    private readonly Func<bool>? isTaskEnabled;
+    private readonly Func<bool>? isTaskRunning;
     private readonly DuplicateFilter seenDecisions;
 
-    public PermissionManager(Func<long>? clock = null, Func<bool>? isFurnitureEditing = null, DuplicateFilter? seenDecisions = null)
+    public PermissionManager(
+        Func<long>? clock = null,
+        Func<bool>? isFurnitureEditing = null,
+        DuplicateFilter? seenDecisions = null,
+        Func<bool>? isTaskEnabled = null,
+        Func<bool>? isTaskRunning = null)
     {
         this.clock = clock ?? UnixTime.NowMilliseconds;
         this.isFurnitureEditing = isFurnitureEditing;
         this.seenDecisions = seenDecisions ?? new DuplicateFilter();
+        this.isTaskEnabled = isTaskEnabled;
+        this.isTaskRunning = isTaskRunning;
     }
 
     public PermissionDecision Evaluate(ActionIntentPayload payload, StatePayload? state)
@@ -77,6 +86,27 @@ internal sealed class PermissionManager
                         return PermissionDecision.Reject(ResultReasons.NotPossible);
                 }
                 break;
+            case IntentNames.DelegateTask:
+                // 5.10 / 5.11 / 6.1: summary (<= 200 chars), workspace ("default" or omitted),
+                // optional kind ("task" / "search", omitted -> "task"), and query (required for "search", <= 100 chars).
+                string? summary = intent.Summary?.Trim();
+                if (string.IsNullOrEmpty(summary) || summary.Length > 200)
+                    return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                if (!string.IsNullOrEmpty(intent.Workspace) && !TaskWorkspaces.IsKnown(intent.Workspace))
+                    return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                string? kind = string.IsNullOrWhiteSpace(intent.Kind) ? TaskKinds.Task : intent.Kind.Trim();
+                if (!TaskKinds.IsKnown(kind))
+                    return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                if (string.Equals(kind, TaskKinds.Search, StringComparison.Ordinal))
+                {
+                    if (!WebSearchResultParser.IsValidQuery(intent.Query))
+                        return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                }
+                if (isTaskEnabled is not null && !isTaskEnabled())
+                    return PermissionDecision.Reject(ResultReasons.Disabled);
+                if (isTaskRunning is not null && isTaskRunning())
+                    return PermissionDecision.Reject(ResultReasons.BusyTask);
+                return PermissionDecision.Allow();
             default:
                 return PermissionDecision.Reject(ResultReasons.UnknownIntent);
         }
@@ -87,6 +117,10 @@ internal sealed class PermissionManager
             : state?.Room?.EditingFurniture == true;
         if (IsBodyIntent(intent.Name) && editing)
             return PermissionDecision.Reject(ResultReasons.Busy);
+
+        // 6.4-5: refuse body actions while a background task is running; express is allowed (contract version 1.5).
+        if (IsBodyIntent(intent.Name) && isTaskRunning is not null && isTaskRunning())
+            return PermissionDecision.Reject(ResultReasons.BusyTask);
 
         return PermissionDecision.Allow();
     }

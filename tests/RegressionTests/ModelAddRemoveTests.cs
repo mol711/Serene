@@ -190,7 +190,7 @@ static class ModelAddRemoveTests
 
     static async Task Contract13RosterRoundTripAnd12PeerCompatibility()
     {
-        // 1. Round-trip roster.set, roster.set.result and state.snapshot models[] under version 1.3.
+        // 1. Round-trip roster.set, roster.set.result and state.snapshot models[] under version 1.3+.
         Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 3);
         Check(MessageCatalog.TryGet(MessageTypes.RosterSet, out var setEntry) &&
               setEntry.Kind == MessageKind.Request && setEntry.PayloadType == typeof(RosterSetPayload));

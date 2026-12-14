@@ -239,7 +239,7 @@ static class McpTests
 
     static Task Contract13And12Compatibility() => TemporaryAsync(async dir =>
     {
-        // 1.3 added the MCP types; 1.4 (display.set) keeps them.
+        // 1.3 added the MCP types; later versions (1.4 display.set, 1.5 tasks) keep them.
         Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 3);
         Check(ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));

@@ -135,6 +135,20 @@ internal sealed record SettingsStrings
     public string AiTestFailedCliNotFound { get; init; } = "{cli} が見つかりません（provider_error / cli_not_found）。インストールされているか確認してください。";
     public string AiTestFailedCliNotLoggedIn { get; init; } = "{cli} にログインしていません（auth_failed）。ターミナルで「{command}」を実行してログインしてから、もう一度試してください。";
     public string AiTestFailedCancelled { get; init; } = "接続テストを中断しました（cancelled）。";
+    public string TasksSectionTitle { get; init; } = "作業";
+    public string TasksEnableCheck { get; init; } = "作業を頼めるようにする";
+    public string TasksEnableHint { get; init; } = "会話から、作業フォルダのファイルを読む・要約する・Web で調べる作業を任せられます（書き込みやコマンドは実行しません）。作業を始める前に毎回確認カードが出ます。";
+    public string TasksIdleSearchCheck { get; init; } = "留守の間に話題を集める";
+    public string TasksIdleSearchHint { get; init; } = "会話の入力が 30 分以上ないとき、キャラクターが興味のある話題を1日に最大3回まで Web で調べて覚えます。利用者の発言や個人情報は検索に使いません。";
+    public string TasksCliLabel { get; init; } = "作業に使う CLI";
+    public string TasksCliOptionAntigravity { get; init; } = "Antigravity CLI（agy・Google ログインが必要）";
+    public string TasksCliHint { get; init; } = "Antigravity CLI（agy）にログインしている必要があります。まだならターミナルで「agy login」を実行してください。作業ごとの会話は終わった後に自動で消去されます。";
+    public string TasksWorkspaceLabel { get; init; } = "作業フォルダ";
+    public string TasksWorkspaceHint { get; init; } = "読んでほしいファイルはこのフォルダに入れてから話しかけてください。このフォルダの外のファイルは読めません。";
+    public string TasksOpenWorkspaceButton { get; init; } = "フォルダを開く";
+    public string TasksSavedMessage { get; init; } = "作業の設定を保存しました。";
+    public string TasksSaveFailedMessage { get; init; } = "作業の設定を保存できませんでした。";
+    public string TasksRestartRequiredNotice { get; init; } = "AI 処理を再起動すると反映されます";
 
     public string DevSectionTitle { get; init; } = "開発者向け";
     public string DevRendererGroupTitle { get; init; } = "3D 表示";
@@ -469,6 +483,20 @@ internal sealed record SettingsStrings
                 AiTestFailedCliNotFound = ReadString(obj, "aiTestFailedCliNotFound", Default.AiTestFailedCliNotFound),
                 AiTestFailedCliNotLoggedIn = ReadString(obj, "aiTestFailedCliNotLoggedIn", Default.AiTestFailedCliNotLoggedIn),
                 AiTestFailedCancelled = ReadString(obj, "aiTestFailedCancelled", Default.AiTestFailedCancelled),
+                TasksSectionTitle = ReadString(obj, "tasksSectionTitle", Default.TasksSectionTitle),
+                TasksEnableCheck = ReadString(obj, "tasksEnableCheck", Default.TasksEnableCheck),
+                TasksEnableHint = ReadString(obj, "tasksEnableHint", Default.TasksEnableHint),
+                TasksIdleSearchCheck = ReadString(obj, "tasksIdleSearchCheck", Default.TasksIdleSearchCheck),
+                TasksIdleSearchHint = ReadString(obj, "tasksIdleSearchHint", Default.TasksIdleSearchHint),
+                TasksCliLabel = ReadString(obj, "tasksCliLabel", Default.TasksCliLabel),
+                TasksCliOptionAntigravity = ReadString(obj, "tasksCliOptionAntigravity", Default.TasksCliOptionAntigravity),
+                TasksCliHint = ReadString(obj, "tasksCliHint", Default.TasksCliHint),
+                TasksWorkspaceLabel = ReadString(obj, "tasksWorkspaceLabel", Default.TasksWorkspaceLabel),
+                TasksWorkspaceHint = ReadString(obj, "tasksWorkspaceHint", Default.TasksWorkspaceHint),
+                TasksOpenWorkspaceButton = ReadString(obj, "tasksOpenWorkspaceButton", Default.TasksOpenWorkspaceButton),
+                TasksSavedMessage = ReadString(obj, "tasksSavedMessage", Default.TasksSavedMessage),
+                TasksSaveFailedMessage = ReadString(obj, "tasksSaveFailedMessage", Default.TasksSaveFailedMessage),
+                TasksRestartRequiredNotice = ReadString(obj, "tasksRestartRequiredNotice", Default.TasksRestartRequiredNotice),
 
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
                 DevRendererGroupTitle = ReadString(obj, "devRendererGroupTitle", Default.DevRendererGroupTitle),

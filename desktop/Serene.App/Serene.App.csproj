@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Serene.Agent.Core\Serene.Agent.Core.csproj" />
     <ProjectReference Include="..\Serene.Agent\Serene.Agent.csproj" ReferenceOutputAssembly="false" Condition="'$(SereneExcludeAgentFromPublish)' != 'true'" />
+    <ProjectReference Include="..\Serene.TaskGate\Serene.TaskGate.csproj" ReferenceOutputAssembly="false" Condition="'$(SereneExcludeTaskGateFromPublish)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterModelId.cs" Link="Shared\CharacterModelId.cs" />
@@ -47,5 +48,18 @@
           DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true"
           Condition="Exists('..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.exe')" />
+  </Target>
+
+  <Target Name="CopyTaskGateExecutable" AfterTargets="Build" Condition="'$(SereneExcludeTaskGateFromPublish)' != 'true'">
+    <ItemGroup>
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.exe" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.dll" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.deps.json" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TaskGateFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.exe')" />
   </Target>
 </Project>

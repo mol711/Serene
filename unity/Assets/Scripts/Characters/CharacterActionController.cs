@@ -17,6 +17,7 @@ public sealed class CharacterActionController : MonoBehaviour
         public System.Func<bool> IsDraggingFurniture;
         public FurnitureStatusDisplay WorkDisplay;
         public string Controller;
+        public bool KeepWorkingUntilInterrupted;
 
         public bool IsChairUnchanged() =>
             Chair != null && Chair.isActiveAndEnabled &&
@@ -267,13 +268,14 @@ public sealed class CharacterActionController : MonoBehaviour
     internal bool TryStartChairCommand(EditableFurniture chair, CharacterAction seatedAction, Vector3[] precomputedCorners,
         Vector3 hipsPosition, Vector3 approach, Vector3 forward, IReadOnlyList<EditableFurniture> furniture,
         System.Func<bool> isDraggingFurniture, FurnitureStatusDisplay workDisplay, string controller,
-        System.Action<string, string> outcome)
+        System.Action<string, string> outcome, bool keepWorkingUntilInterrupted = false)
     {
         if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
             precomputedCorners == null || precomputedCorners.Length == 0) return false;
 
         return StartChairActionCore(chair, seatedAction, precomputedCorners, hipsPosition, approach, forward,
-            furniture, isDraggingFurniture, workDisplay, controller, ResultReasons.Superseded, outcome);
+            furniture, isDraggingFurniture, workDisplay, controller, ResultReasons.Superseded, outcome,
+            keepWorkingUntilInterrupted);
     }
 
     internal void AdoptSeatedCommand(string controller) =>
@@ -308,7 +310,7 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool StartChairActionCore(EditableFurniture chair, CharacterAction seatedAction, Vector3[] corners,
         Vector3 hipsPosition, Vector3 approach, Vector3 forward, IReadOnlyList<EditableFurniture> furniture,
         System.Func<bool> isDraggingFurniture, FurnitureStatusDisplay workDisplay, string controller,
-        string interruptReason, System.Action<string, string> outcome)
+        string interruptReason, System.Action<string, string> outcome, bool keepWorkingUntilInterrupted = false)
     {
         if (standingUp || seated)
         {
@@ -328,7 +330,8 @@ public sealed class CharacterActionController : MonoBehaviour
                 Furniture = furniture,
                 IsDraggingFurniture = isDraggingFurniture,
                 WorkDisplay = workDisplay,
-                Controller = controller
+                Controller = controller,
+                KeepWorkingUntilInterrupted = keepWorkingUntilInterrupted
             };
             standUpNextAction = CharacterAction.Idle;
             standUpController = ControlledBy.None;
@@ -352,7 +355,7 @@ public sealed class CharacterActionController : MonoBehaviour
         UpdateReportedState(CharacterAction.Walking, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         workDisplay?.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Ready);
         movement = StartCoroutine(WalkAndSit(chair, seatedAction, corners, hipsPosition, forward, approach,
-            furniture, isDraggingFurniture, workDisplay));
+            furniture, isDraggingFurniture, workDisplay, keepWorkingUntilInterrupted));
         return true;
     }
 
@@ -361,7 +364,7 @@ public sealed class CharacterActionController : MonoBehaviour
 
     private IEnumerator WalkAndSit(EditableFurniture chair, CharacterAction seatedAction, Vector3[] corners, Vector3 hipsPosition, Vector3 forward,
         Vector3 approach, IReadOnlyList<EditableFurniture> furniture, System.Func<bool> isDraggingFurniture,
-        FurnitureStatusDisplay workDisplay)
+        FurnitureStatusDisplay workDisplay, bool keepWorkingUntilInterrupted = false)
     {
         Vector3 chairPosition = chair.transform.position;
         Quaternion chairRotation = chair.transform.rotation;
@@ -524,6 +527,13 @@ public sealed class CharacterActionController : MonoBehaviour
         {
             if (workDisplay != null && workDisplay.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Working))
                 activeWorkDisplay = workDisplay;
+            if (keepWorkingUntilInterrupted)
+            {
+                // Task-backed work (message-contract 5.10, version 1.5): keep working until superseded by action.idle, user override or layout change.
+                while (ChairIsUnchanged()) yield return null;
+                Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+                yield break;
+            }
             float remaining = 5f;
             while (remaining > 0f && ChairIsUnchanged())
             {
@@ -779,7 +789,7 @@ public sealed class CharacterActionController : MonoBehaviour
             UpdateReportedState(CharacterAction.Walking, null, next.Controller, updateAction: true, updateSeat: true);
             next.WorkDisplay?.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Ready);
             movement = StartCoroutine(WalkAndSit(next.Chair, next.SeatedAction, corners, hipsPosition, forward, approach,
-                next.Furniture, next.IsDraggingFurniture, next.WorkDisplay));
+                next.Furniture, next.IsDraggingFurniture, next.WorkDisplay, next.KeepWorkingUntilInterrupted));
             yield break;
         }
 
