@@ -64,6 +64,7 @@
     <Compile Include="../../desktop/Serene.App/Services/SingleInstanceGuard.cs" Link="SingleInstanceGuard.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ResidentSettings.cs" Link="ResidentSettings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/RendererLaunchArguments.cs" Link="RendererLaunchArguments.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererRunLogs.cs" Link="RendererRunLogs.cs" />
     <Compile Include="../../desktop/Serene.App/Services/MascotBubblePlacement.cs" Link="MascotBubblePlacement.cs" />
     <Compile Include="../../unity/Assets/Scripts/Mascot/MascotWindowLayout.cs" Link="MascotWindowLayout.cs" />
     <Compile Include="../../unity/Assets/Scripts/Mascot/MascotLaunchOptions.cs" Link="MascotLaunchOptions.cs" />
