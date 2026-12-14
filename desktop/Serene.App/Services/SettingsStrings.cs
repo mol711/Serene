@@ -138,6 +138,8 @@ internal sealed record SettingsStrings
     public string TasksSectionTitle { get; init; } = "作業";
     public string TasksEnableCheck { get; init; } = "作業を頼めるようにする";
     public string TasksEnableHint { get; init; } = "会話から、作業フォルダのファイルを読む・要約する・Web で調べる作業を任せられます（書き込みやコマンドは実行しません）。作業を始める前に毎回確認カードが出ます。";
+    public string TasksIdleSearchCheck { get; init; } = "留守の間に話題を集める";
+    public string TasksIdleSearchHint { get; init; } = "会話の入力が 30 分以上ないとき、キャラクターが興味のある話題を1日に最大3回まで Web で調べて覚えます。利用者の発言や個人情報は検索に使いません。";
     public string TasksCliLabel { get; init; } = "作業に使う CLI";
     public string TasksCliOptionAntigravity { get; init; } = "Antigravity CLI（agy・Google ログインが必要）";
     public string TasksCliHint { get; init; } = "Antigravity CLI（agy）にログインしている必要があります。まだならターミナルで「agy login」を実行してください。作業ごとの会話は終わった後に自動で消去されます。";
@@ -484,6 +486,8 @@ internal sealed record SettingsStrings
                 TasksSectionTitle = ReadString(obj, "tasksSectionTitle", Default.TasksSectionTitle),
                 TasksEnableCheck = ReadString(obj, "tasksEnableCheck", Default.TasksEnableCheck),
                 TasksEnableHint = ReadString(obj, "tasksEnableHint", Default.TasksEnableHint),
+                TasksIdleSearchCheck = ReadString(obj, "tasksIdleSearchCheck", Default.TasksIdleSearchCheck),
+                TasksIdleSearchHint = ReadString(obj, "tasksIdleSearchHint", Default.TasksIdleSearchHint),
                 TasksCliLabel = ReadString(obj, "tasksCliLabel", Default.TasksCliLabel),
                 TasksCliOptionAntigravity = ReadString(obj, "tasksCliOptionAntigravity", Default.TasksCliOptionAntigravity),
                 TasksCliHint = ReadString(obj, "tasksCliHint", Default.TasksCliHint),

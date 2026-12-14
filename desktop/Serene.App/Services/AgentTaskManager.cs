@@ -9,7 +9,9 @@ internal sealed record AgentTaskApprovalCardRequest(
     string RequestId,
     string PersonaDisplayName,
     string Summary,
-    string WorkspacePath);
+    string WorkspacePath,
+    string Kind = TaskKinds.Task,
+    string? Query = null);
 
 internal sealed record AgentTaskStatusSnapshot(
     bool IsVisible,
@@ -57,7 +59,14 @@ internal interface IAgentTaskHost
         string personaDisplayName,
         Func<TaskStartedPayload, Task> onApprovedAndStartingAsync,
         CancellationToken cancellationToken,
-        PersonaDocument? persona = null);
+        PersonaDocument? persona = null,
+        string kind = TaskKinds.Task,
+        string? query = null);
+
+    Task<AgentTaskDelegationResult> TryExecuteAutoSearchAsync(
+        string query,
+        Func<TaskStartedPayload, Task> onStartingAsync,
+        CancellationToken cancellationToken);
 }
 
 // Coordinates single-task concurrency, U4-style 60s user approval (reusing McpToolApprovalGate),
@@ -69,7 +78,7 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
     private readonly Func<ChatStrings> stringsProvider;
     private readonly McpToolApprovalGate approvalGate;
     private readonly Action<string> log;
-    private readonly ConcurrentDictionary<string, (string Summary, string WorkspacePath)> pendingMetadataByDecision = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string Summary, string WorkspacePath, string Kind, string? Query)> pendingMetadataByDecision = new(StringComparer.Ordinal);
     private readonly object activeGate = new();
     private CancellationTokenSource? activeTaskCts;
     private Task? activeRunTask;
@@ -121,7 +130,9 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
         string personaDisplayName,
         Func<TaskStartedPayload, Task> onApprovedAndStartingAsync,
         CancellationToken cancellationToken,
-        PersonaDocument? persona = null)
+        PersonaDocument? persona = null,
+        string kind = TaskKinds.Task,
+        string? query = null)
     {
         if (Volatile.Read(ref disposed) != 0)
             return AgentTaskDelegationResult.Rejected(ResultReasons.Disabled);
@@ -134,9 +145,14 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
 
         try
         {
-            string workspacePath = runner.ResolveCurrentWorkspacePath();
+            string normalizedKind = string.IsNullOrWhiteSpace(kind) ? TaskKinds.Task : kind.Trim();
+            bool isSearch = string.Equals(normalizedKind, TaskKinds.Search, StringComparison.Ordinal);
+            string workspacePath = isSearch
+                ? runner.ResolveCurrentSearchWorkspacePath()
+                : runner.ResolveCurrentWorkspacePath();
             string cleanSummary = (summary ?? string.Empty).Trim();
-            pendingMetadataByDecision[decisionId] = (cleanSummary, workspacePath);
+            string? cleanQuery = isSearch ? WebSearchResultParser.NormalizeQuery(query) : null;
+            pendingMetadataByDecision[decisionId] = (cleanSummary, workspacePath, normalizedKind, cleanQuery);
 
             McpToolApprovalOutcome outcome;
             try
@@ -199,7 +215,7 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
                         Message: progress,
                         StartedAt: startedAt,
                         FinalStatus: null));
-                }, persona);
+                }, persona, kind: normalizedKind, query: cleanQuery, origin: SearchOrigins.User);
 
                 lock (activeGate) activeRunTask = runTask;
                 AgentTaskRunResult result = await runTask.ConfigureAwait(false);
@@ -213,6 +229,77 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
                     StartedAt: startedAt,
                     FinalStatus: result.Status));
 
+                return AgentTaskDelegationResult.Finished(result);
+            }
+            finally
+            {
+                lock (activeGate)
+                {
+                    if (ReferenceEquals(activeTaskCts, taskCts))
+                        activeTaskCts = null;
+                    activeRunTask = null;
+                }
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref busyFlag, 0);
+        }
+    }
+
+    // Runs an autonomous idle search without showing an approval card (K2 Part 2, message-contract §5.11).
+    public async Task<AgentTaskDelegationResult> TryExecuteAutoSearchAsync(
+        string query,
+        Func<TaskStartedPayload, Task> onStartingAsync,
+        CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+            return AgentTaskDelegationResult.Rejected(ResultReasons.Disabled);
+
+        if (!taskSettingsProvider().IdleSearchEnabled)
+            return AgentTaskDelegationResult.Rejected(ResultReasons.Disabled);
+
+        string cleanQuery = WebSearchResultParser.NormalizeQuery(query);
+        if (cleanQuery.Length == 0 || cleanQuery.Length > WebSearchResultParser.MaxQueryLength)
+            return AgentTaskDelegationResult.Rejected(ResultReasons.UnknownIntent);
+
+        if (Interlocked.CompareExchange(ref busyFlag, 1, 0) != 0)
+            return AgentTaskDelegationResult.Rejected(ResultReasons.BusyTask);
+
+        try
+        {
+            string taskId = Envelope.NewId();
+            var startedPayload = new TaskStartedPayload
+            {
+                TaskId = taskId,
+                DecisionId = null,
+                Summary = cleanQuery
+            };
+
+            using var taskCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<AgentTaskRunResult> runTask;
+            lock (activeGate)
+            {
+                if (Volatile.Read(ref disposed) != 0)
+                    return AgentTaskDelegationResult.Rejected(ResultReasons.Disabled);
+                activeTaskCts = taskCts;
+            }
+
+            try
+            {
+                await onStartingAsync(startedPayload).ConfigureAwait(false);
+                runTask = runner.RunAsync(
+                    taskId,
+                    cleanQuery,
+                    taskCts.Token,
+                    onProgress: null,
+                    persona: null,
+                    kind: TaskKinds.Search,
+                    query: cleanQuery,
+                    origin: SearchOrigins.Auto);
+
+                lock (activeGate) activeRunTask = runTask;
+                AgentTaskRunResult result = await runTask.ConfigureAwait(false);
                 return AgentTaskDelegationResult.Finished(result);
             }
             finally
@@ -250,10 +337,10 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
 
     private void OnGateApprovalRequested(McpToolApprovalRequest raw)
     {
-        (string summary, string workspace) = pendingMetadataByDecision.TryGetValue(raw.ConversationId, out var meta)
+        (string summary, string workspace, string kind, string? query) = pendingMetadataByDecision.TryGetValue(raw.ConversationId, out var meta)
             ? meta
-            : (string.Empty, runner.ResolveCurrentWorkspacePath());
-        var card = new AgentTaskApprovalCardRequest(raw.RequestId, raw.PersonaDisplayName, summary, workspace);
+            : (string.Empty, runner.ResolveCurrentWorkspacePath(), TaskKinds.Task, null);
+        var card = new AgentTaskApprovalCardRequest(raw.RequestId, raw.PersonaDisplayName, summary, workspace, kind, query);
         TaskApprovalRequested?.Invoke(card);
     }
 
@@ -273,6 +360,8 @@ internal sealed class AgentTaskManager : IAgentTaskHost, IDisposable
             strings.TaskErrorNotLoggedIn,
         TaskFinishedStatus.Failed when string.Equals(reason, TaskFailureReasons.GateUnavailable, StringComparison.Ordinal) =>
             strings.TaskErrorGateUnavailable,
+        TaskFinishedStatus.Failed when string.Equals(reason, TaskFailureReasons.InvalidSearchResult, StringComparison.Ordinal) =>
+            strings.TaskErrorInvalidSearchResult,
         _ => strings.TaskStatusFailed
     };
 }

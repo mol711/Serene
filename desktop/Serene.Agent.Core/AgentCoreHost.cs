@@ -15,6 +15,7 @@ public sealed class AgentCoreHost
     private readonly IDialogueResponder responder;
     private readonly Func<long> clock;
     private readonly Func<bool> tasksEnabledProvider;
+    private readonly Func<DateTimeOffset> localClock;
     private readonly Action<string> log;
     private readonly StateMirror state = new();
     private readonly SemaphoreSlim turnGate = new(1, 1);
@@ -24,20 +25,24 @@ public sealed class AgentCoreHost
     private readonly Queue<string> sentIntentDecisionOrder = new();
     private ActionResultPayload? pendingActionFailure;
     private string? activeTaskId;
+    private readonly HashSet<string> autoTaskIds = new(StringComparer.Ordinal);
     private IReadOnlyList<ToolDescriptor> availableTools = Array.Empty<ToolDescriptor>();
     private string? activePersonaId;
     private string? activeConversationId;
     private PersonaDocument? activePersona;
     private ConversationStore? conversationStore;
+    private PersonaKnowledgeBase? activeKnowledgeBase;
 
     public AgentCoreHost(
         IDialogueResponder? responder = null,
         Func<long>? clock = null,
         Action<string>? log = null,
-        Func<bool>? tasksEnabledProvider = null)
+        Func<bool>? tasksEnabledProvider = null,
+        Func<DateTimeOffset>? localClock = null)
     {
         this.log = log ?? (_ => { });
-        this.responder = responder ?? DialogueResponderFactory.CreateFromEnvironment(log: this.log);
+        this.localClock = localClock ?? (() => DateTimeOffset.Now);
+        this.responder = responder ?? DialogueResponderFactory.CreateFromEnvironment(log: this.log, localClock: this.localClock);
         this.clock = clock ?? UnixTime.NowMilliseconds;
         this.tasksEnabledProvider = tasksEnabledProvider ?? LlmDialogueResponder.ResolveTasksEnabledFromEnvironment;
     }
@@ -58,6 +63,7 @@ public sealed class AgentCoreHost
             lock (actionStateGate) return !string.IsNullOrEmpty(activeTaskId);
         }
     }
+    public KbSnapshot ActiveKnowledgeBaseSnapshot => activeKnowledgeBase?.GetSnapshot() ?? KbSnapshot.Empty;
     public IReadOnlyList<ToolDescriptor> AvailableTools
     {
         get
@@ -179,12 +185,14 @@ public sealed class AgentCoreHost
         Directory.CreateDirectory(memoryRoot);
         var store = new ConversationStore(memoryRoot, payload.PersonaId, log);
         PersonaDocument? persona = PersonaDocument.TryLoad(memoryRoot, log);
+        PersonaKnowledgeBase kb = PersonaKnowledgeBase.Load(memoryRoot, localClock, log);
 
         bool switchingSession = conversationStore is not null;
         activePersonaId = payload.PersonaId;
         activeConversationId = payload.ConversationId;
         activePersona = persona;
         conversationStore = store;
+        activeKnowledgeBase = kb;
         if (switchingSession)
         {
             lock (actionStateGate)
@@ -250,9 +258,10 @@ public sealed class AgentCoreHost
         string personaId = activePersonaId;
         PersonaDocument? persona = activePersona;
         ConversationStore store = conversationStore;
+        PersonaKnowledgeBase? kb = activeKnowledgeBase;
 
         // Offload turn execution so the channel read loop stays free to receive model.generate.result, tool.result and state updates.
-        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, cancellationToken);
+        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, kb, cancellationToken);
     }
 
     private async Task ProcessUserMessageAsync(
@@ -264,6 +273,7 @@ public sealed class AgentCoreHost
         string personaId,
         PersonaDocument? persona,
         ConversationStore store,
+        PersonaKnowledgeBase? kb,
         CancellationToken cancellationToken)
     {
         bool acquired = false;
@@ -301,7 +311,8 @@ public sealed class AgentCoreHost
                 toolClient,
                 CopyActionResult(lastActionFailure),
                 TasksEnabled: tasksEnabled,
-                IsTaskRunning: isTaskRunning);
+                IsTaskRunning: isTaskRunning,
+                KnowledgeBase: kb?.GetSnapshot());
 
             DialogueDecision decision;
             try
@@ -355,6 +366,18 @@ public sealed class AgentCoreHost
 
             // Atomically persist before replying so a reconnect resend finds the saved reply (message-contract 5.4, 7.2).
             store.SaveTurn(message.Id, payload.ConversationId, payload.Text, reply, clock());
+            if (kb is not null && decision.KbUpdates is { Count: > 0 })
+            {
+                // A KB failure must never block the reply that is already saved.
+                try
+                {
+                    kb.ApplyUpdates(decision.KbUpdates, message.Id, payload.Text);
+                }
+                catch (Exception ex)
+                {
+                    log($"Failed to apply kbUpdates: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
             await channel.RespondAsync(message, MessageTypes.DialogueReply, reply, cancellationToken).ConfigureAwait(false);
 
             if (effectiveIntent is not null)
@@ -396,7 +419,10 @@ public sealed class AgentCoreHost
         if (payload is null) return;
         lock (actionStateGate)
         {
-            activeTaskId = string.IsNullOrWhiteSpace(payload.TaskId) ? "active" : payload.TaskId.Trim();
+            string taskId = string.IsNullOrWhiteSpace(payload.TaskId) ? "active" : payload.TaskId.Trim();
+            activeTaskId = taskId;
+            if (string.IsNullOrWhiteSpace(payload.DecisionId))
+                autoTaskIds.Add(taskId);
         }
         log($"task.started taskId={payload.TaskId ?? "-"} decisionId={payload.DecisionId ?? "-"}");
         TaskStartedReceived?.Invoke(payload);
@@ -408,10 +434,14 @@ public sealed class AgentCoreHost
         CancellationToken cancellationToken)
     {
         TaskFinishedPayload payload = message.ReadPayload<TaskFinishedPayload>();
+        bool isAuto;
         lock (actionStateGate)
         {
-            if (string.IsNullOrEmpty(payload.TaskId) || string.Equals(activeTaskId, payload.TaskId.Trim(), StringComparison.Ordinal))
+            string? trimmedId = string.IsNullOrWhiteSpace(payload.TaskId) ? null : payload.TaskId.Trim();
+            if (trimmedId is null || string.Equals(activeTaskId, trimmedId, StringComparison.Ordinal))
                 activeTaskId = null;
+            bool trackedAuto = trimmedId is not null && autoTaskIds.Remove(trimmedId);
+            isAuto = trackedAuto || string.Equals(payload.Search?.Origin, SearchOrigins.Auto, StringComparison.Ordinal);
         }
         log($"task.finished taskId={payload.TaskId ?? "-"} status={payload.Status ?? "-"} reason={payload.Reason ?? "-"}");
         TaskFinishedReceived?.Invoke(payload);
@@ -421,8 +451,9 @@ public sealed class AgentCoreHost
 
         string conversationId = activeConversationId;
         ConversationStore store = conversationStore;
+        PersonaKnowledgeBase? kb = activeKnowledgeBase;
 
-        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, cancellationToken);
+        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, kb, isAuto, cancellationToken);
     }
 
     private async Task ProcessTaskFinishedAsync(
@@ -431,6 +462,8 @@ public sealed class AgentCoreHost
         TaskFinishedPayload payload,
         string conversationId,
         ConversationStore store,
+        PersonaKnowledgeBase? kb,
+        bool isAuto,
         CancellationToken cancellationToken)
     {
         bool acquired = false;
@@ -438,6 +471,26 @@ public sealed class AgentCoreHost
         {
             await turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
+
+            if (kb is not null &&
+                string.Equals(payload.Status, TaskFinishedStatus.Completed, StringComparison.Ordinal) &&
+                payload.Search is not null)
+            {
+                try
+                {
+                    string? noteId = kb.ApplySearchResult(payload.Search);
+                    if (noteId is not null)
+                        log($"Saved web search story note '{noteId}' to KB.");
+                }
+                catch (Exception ex)
+                {
+                    log($"Failed to save web search result to KB: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+
+            // message-contract 5.11: auto idle collection writes to KB without sending a report reply.
+            if (isAuto)
+                return;
 
             TaskReportMessage report = TaskReportFormatter.Build(payload);
             var reply = new DialogueReplyPayload

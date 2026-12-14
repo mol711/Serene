@@ -110,6 +110,8 @@ namespace Serene.Shared.Contract
         public string GestureName { get; set; }
         public string Summary { get; set; }
         public string Workspace { get; set; }
+        public string Kind { get; set; }
+        public string Query { get; set; }
     }
 
     // action.result (5.1, 6.5)
@@ -280,12 +282,28 @@ namespace Serene.Shared.Contract
         public string Summary { get; set; }
     }
 
-    // task.finished (5.1, 5.10, contract version 1.5)
+    // task.finished (5.1, 5.10, 5.11, contract version 1.5, 1.6)
     public sealed class TaskFinishedPayload
     {
         public string TaskId { get; set; }
         public string Status { get; set; }
         public string Text { get; set; }
         public string Reason { get; set; }
+        public TaskSearchResult Search { get; set; }
+    }
+
+    // task.finished.search (5.11, contract version 1.6)
+    public sealed class TaskSearchResult
+    {
+        public string Query { get; set; }
+        public string Summary { get; set; }
+        public List<TaskSearchSource> Sources { get; set; }
+        public string Origin { get; set; }
+    }
+
+    public sealed class TaskSearchSource
+    {
+        public string Label { get; set; }
+        public string Url { get; set; }
     }
 }

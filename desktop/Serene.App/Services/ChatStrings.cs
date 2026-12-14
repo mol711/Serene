@@ -44,10 +44,14 @@ internal sealed record ChatStrings
     public string ToolApprovalAllowOnceButton { get; init; } = "今回だけ許可";
     public string ToolApprovalTimeoutHint { get; init; } = "60秒以内に選ばないと自動で許可しないになります";
     public string TaskApprovalTitleTemplate { get; init; } = "{name} が作業を始めようとしています";
+    public string TaskApprovalSearchTitleTemplate { get; init; } = "{name} が Web を検索しようとしています";
     public string TaskApprovalSummaryLabel { get; init; } = "作業の内容";
+    public string TaskApprovalSearchQueryLabel { get; init; } = "検索の言葉";
+    public string TaskApprovalSearchQueryTemplate { get; init; } = "「{query}」を検索します";
     public string TaskApprovalWorkspaceLabel { get; init; } = "作業フォルダ";
     public string TaskApprovalAccessLabel { get; init; } = "権限";
     public string TaskApprovalAccessReadOnly { get; init; } = "読むだけ";
+    public string TaskApprovalAccessWebSearch { get; init; } = "Web 検索のみ";
     public string TaskApprovalCancelButton { get; init; } = "やめる";
     public string TaskApprovalStartButton { get; init; } = "始める";
     public string TaskApprovalTimeoutHint { get; init; } = "60秒以内に選ばないと自動でやめるになります";
@@ -69,6 +73,7 @@ internal sealed record ChatStrings
     public string TaskErrorGateUnavailable { get; init; } = "安全確認（門番）を開始できなかったため、作業を中止しました。";
     public string TaskErrorWorkspaceConflict { get; init; } = "作業フォルダに既存の .git または .agents があるため、作業を開始できませんでした。";
     public string TaskErrorProviderFailed { get; init; } = "作業の実行中にエラーが起きました。";
+    public string TaskErrorInvalidSearchResult { get; init; } = "検索結果を正しく読み取れませんでした。";
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
@@ -167,10 +172,14 @@ internal sealed record ChatStrings
                 ToolApprovalAllowOnceButton = ReadString(obj, "toolApprovalAllowOnceButton", Default.ToolApprovalAllowOnceButton),
                 ToolApprovalTimeoutHint = ReadString(obj, "toolApprovalTimeoutHint", Default.ToolApprovalTimeoutHint),
                 TaskApprovalTitleTemplate = ReadString(obj, "taskApprovalTitleTemplate", Default.TaskApprovalTitleTemplate),
+                TaskApprovalSearchTitleTemplate = ReadString(obj, "taskApprovalSearchTitleTemplate", Default.TaskApprovalSearchTitleTemplate),
                 TaskApprovalSummaryLabel = ReadString(obj, "taskApprovalSummaryLabel", Default.TaskApprovalSummaryLabel),
+                TaskApprovalSearchQueryLabel = ReadString(obj, "taskApprovalSearchQueryLabel", Default.TaskApprovalSearchQueryLabel),
+                TaskApprovalSearchQueryTemplate = ReadString(obj, "taskApprovalSearchQueryTemplate", Default.TaskApprovalSearchQueryTemplate),
                 TaskApprovalWorkspaceLabel = ReadString(obj, "taskApprovalWorkspaceLabel", Default.TaskApprovalWorkspaceLabel),
                 TaskApprovalAccessLabel = ReadString(obj, "taskApprovalAccessLabel", Default.TaskApprovalAccessLabel),
                 TaskApprovalAccessReadOnly = ReadString(obj, "taskApprovalAccessReadOnly", Default.TaskApprovalAccessReadOnly),
+                TaskApprovalAccessWebSearch = ReadString(obj, "taskApprovalAccessWebSearch", Default.TaskApprovalAccessWebSearch),
                 TaskApprovalCancelButton = ReadString(obj, "taskApprovalCancelButton", Default.TaskApprovalCancelButton),
                 TaskApprovalStartButton = ReadString(obj, "taskApprovalStartButton", Default.TaskApprovalStartButton),
                 TaskApprovalTimeoutHint = ReadString(obj, "taskApprovalTimeoutHint", Default.TaskApprovalTimeoutHint),
@@ -192,6 +201,7 @@ internal sealed record ChatStrings
                 TaskErrorGateUnavailable = ReadString(obj, "taskErrorGateUnavailable", Default.TaskErrorGateUnavailable),
                 TaskErrorWorkspaceConflict = ReadString(obj, "taskErrorWorkspaceConflict", Default.TaskErrorWorkspaceConflict),
                 TaskErrorProviderFailed = ReadString(obj, "taskErrorProviderFailed", Default.TaskErrorProviderFailed),
+                TaskErrorInvalidSearchResult = ReadString(obj, "taskErrorInvalidSearchResult", Default.TaskErrorInvalidSearchResult),
                 LogLocationTemplate = ReadString(obj, "logLocationTemplate", Default.LogLocationTemplate),
                 ErrorAuthFailed = ReadString(obj, "errorAuthFailed", Default.ErrorAuthFailed),
                 ErrorQuotaExceeded = ReadString(obj, "errorQuotaExceeded", Default.ErrorQuotaExceeded),
@@ -258,6 +268,22 @@ internal sealed record ChatStrings
         return TaskApprovalTitleTemplate.Contains("{name}", StringComparison.Ordinal)
             ? TaskApprovalTitleTemplate.Replace("{name}", safeName, StringComparison.Ordinal)
             : TaskApprovalTitleTemplate;
+    }
+
+    public string FormatSearchApprovalTitle(string personaDisplayName)
+    {
+        string safeName = string.IsNullOrWhiteSpace(personaDisplayName) ? SenderAssistant : personaDisplayName;
+        return TaskApprovalSearchTitleTemplate.Contains("{name}", StringComparison.Ordinal)
+            ? TaskApprovalSearchTitleTemplate.Replace("{name}", safeName, StringComparison.Ordinal)
+            : TaskApprovalSearchTitleTemplate;
+    }
+
+    public string FormatSearchApprovalQuery(string query)
+    {
+        string safeQuery = string.IsNullOrWhiteSpace(query) ? string.Empty : query.Trim();
+        return TaskApprovalSearchQueryTemplate.Contains("{query}", StringComparison.Ordinal)
+            ? TaskApprovalSearchQueryTemplate.Replace("{query}", safeQuery, StringComparison.Ordinal)
+            : safeQuery;
     }
 
     public string FormatTaskReadingFile(string fileName)

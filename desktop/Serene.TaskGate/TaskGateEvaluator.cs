@@ -10,7 +10,7 @@ public sealed class TaskGateConfig
     [JsonProperty("workspaceRoot")]
     public string WorkspaceRoot { get; set; } = string.Empty;
 
-    [JsonProperty("allowedTools")]
+    [JsonProperty("allowedTools", ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<string> AllowedTools { get; set; } = new(TaskGateEvaluator.DefaultAllowedTools);
 
     [JsonProperty("allowWebSearch")]

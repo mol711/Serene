@@ -87,12 +87,21 @@ internal sealed class PermissionManager
                 }
                 break;
             case IntentNames.DelegateTask:
-                // 5.10 / 6.1: summary (<= 200 chars), workspace ("default" or omitted).
+                // 5.10 / 5.11 / 6.1: summary (<= 200 chars), workspace ("default" or omitted),
+                // optional kind ("task" / "search", omitted -> "task"), and query (required for "search", <= 100 chars).
                 string? summary = intent.Summary?.Trim();
                 if (string.IsNullOrEmpty(summary) || summary.Length > 200)
                     return PermissionDecision.Reject(ResultReasons.UnknownIntent);
                 if (!string.IsNullOrEmpty(intent.Workspace) && !TaskWorkspaces.IsKnown(intent.Workspace))
                     return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                string? kind = string.IsNullOrWhiteSpace(intent.Kind) ? TaskKinds.Task : intent.Kind.Trim();
+                if (!TaskKinds.IsKnown(kind))
+                    return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                if (string.Equals(kind, TaskKinds.Search, StringComparison.Ordinal))
+                {
+                    if (!WebSearchResultParser.IsValidQuery(intent.Query))
+                        return PermissionDecision.Reject(ResultReasons.UnknownIntent);
+                }
                 if (isTaskEnabled is not null && !isTaskEnabled())
                     return PermissionDecision.Reject(ResultReasons.Disabled);
                 if (isTaskRunning is not null && isTaskRunning())

@@ -247,9 +247,26 @@ public partial class MainWindow
     private void ShowTaskApprovalCard(AgentTaskApprovalCardRequest request)
     {
         activeTaskApprovalRequestId = request.RequestId;
-        TaskApprovalTitleText.Text = chatStrings.FormatTaskApprovalTitle(request.PersonaDisplayName);
-        TaskApprovalSummaryText.Text = request.Summary;
-        TaskApprovalWorkspaceText.Text = request.WorkspacePath;
+        bool isSearch = string.Equals(request.Kind, TaskKinds.Search, StringComparison.Ordinal);
+        if (isSearch)
+        {
+            string queryText = !string.IsNullOrWhiteSpace(request.Query) ? request.Query : request.Summary;
+            TaskApprovalTitleText.Text = chatStrings.FormatSearchApprovalTitle(request.PersonaDisplayName);
+            TaskApprovalAccessValueText.Text = chatStrings.TaskApprovalAccessWebSearch;
+            TaskApprovalSummaryLabelText.Text = chatStrings.TaskApprovalSearchQueryLabel;
+            TaskApprovalSummaryText.Text = chatStrings.FormatSearchApprovalQuery(queryText);
+            TaskApprovalWorkspaceText.Text = string.Empty;
+            TaskApprovalWorkspaceRow.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            TaskApprovalTitleText.Text = chatStrings.FormatTaskApprovalTitle(request.PersonaDisplayName);
+            TaskApprovalAccessValueText.Text = chatStrings.TaskApprovalAccessReadOnly;
+            TaskApprovalSummaryLabelText.Text = chatStrings.TaskApprovalSummaryLabel;
+            TaskApprovalSummaryText.Text = request.Summary;
+            TaskApprovalWorkspaceText.Text = request.WorkspacePath;
+            TaskApprovalWorkspaceRow.Visibility = Visibility.Visible;
+        }
         TaskApprovalCard.Visibility = Visibility.Visible;
     }
 
@@ -428,6 +445,7 @@ public partial class MainWindow
     private async Task SendDialogueAsync()
     {
         if (dialogueController is null) return;
+        idleSearchScheduler.RecordUserInput();
         ChatSubmitOutcome outcome = await dialogueController.SubmitAsync(
             DialogueInput.Text,
             ClearDialogueInput,

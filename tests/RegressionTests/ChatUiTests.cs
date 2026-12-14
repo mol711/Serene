@@ -53,15 +53,16 @@ static class ChatUiTests
             "toolApprovalTitleTemplate", "toolApprovalToolLabel", "toolApprovalArgumentsLabel",
             "toolApprovalArgumentsEmpty", "toolApprovalDenyButton", "toolApprovalAllowOnceButton",
             "toolApprovalTimeoutHint",
-            "taskApprovalTitleTemplate", "taskApprovalSummaryLabel", "taskApprovalWorkspaceLabel",
-            "taskApprovalAccessLabel", "taskApprovalAccessReadOnly", "taskApprovalCancelButton",
+            "taskApprovalTitleTemplate", "taskApprovalSearchTitleTemplate", "taskApprovalSummaryLabel",
+            "taskApprovalSearchQueryLabel", "taskApprovalSearchQueryTemplate", "taskApprovalWorkspaceLabel",
+            "taskApprovalAccessLabel", "taskApprovalAccessReadOnly", "taskApprovalAccessWebSearch", "taskApprovalCancelButton",
             "taskApprovalStartButton", "taskApprovalTimeoutHint", "taskCancelButton",
             "taskProgressPreparing", "taskProgressStarting", "taskProgressRunning",
             "taskProgressReadingFileTemplate", "taskProgressReadingFileGeneric",
             "taskProgressSearchingWeb", "taskProgressResearching", "taskProgressDeniedOutside",
             "taskStatusCompleted", "taskStatusCancelled", "taskStatusTimeout", "taskStatusFailed",
             "taskErrorCliNotFound", "taskErrorNotLoggedIn", "taskErrorGateUnavailable",
-            "taskErrorWorkspaceConflict", "taskErrorProviderFailed",
+            "taskErrorWorkspaceConflict", "taskErrorProviderFailed", "taskErrorInvalidSearchResult",
             "logLocationTemplate",
             "errorAuthFailed", "errorQuotaExceeded", "errorRateLimited", "errorBlockedBySafety",
             "errorTimeout", "errorNetwork", "errorProviderError", "errorSendFailed", "errorAgentUnavailable",
@@ -348,7 +349,7 @@ static class ChatUiTests
 
     static void DefaultPersonaMoganaAndAssistantDisplayName() => Temporary(dir =>
     {
-        // 1. Default persona provisions bundled mogana/persona.json with name "もがな" and "（仮）" description.
+        // 1. Default persona provisions bundled mogana/persona.json with name "もがな" and the Mogana persona description.
         var store = new PersonaStore(dir);
         string moganaDir = store.EnsurePersonaDirectory();
         Check(Path.GetFileName(moganaDir) == "mogana");
@@ -358,7 +359,8 @@ static class ChatUiTests
         JObject moganaJson = JObject.Parse(File.ReadAllText(moganaFile, Encoding.UTF8));
         Check((string)moganaJson["personaId"] == "mogana");
         Check((string)moganaJson["name"] == "もがな");
-        Check(((string)moganaJson["description"]).StartsWith("（仮）", StringComparison.Ordinal));
+        Check(((string)moganaJson["description"]).StartsWith("居場所をくれた利用者に恩返しがしたい", StringComparison.Ordinal));
+        Check(moganaJson["searchTopics"] is JArray { Count: > 0 }, "mogana persona must ship searchTopics");
 
         // 2. Bundled shino sample still exists and provisions cleanly when selected.
         string shinoDir = store.EnsurePersonaDirectory("shino");

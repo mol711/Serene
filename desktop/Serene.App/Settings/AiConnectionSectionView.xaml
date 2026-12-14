@@ -153,6 +153,18 @@
                 </StackPanel>
 
                 <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <CheckBox x:Name="TasksIdleSearchCheckBox"
+                              FontSize="{StaticResource SettingsBodyFontSize}"
+                              Foreground="{StaticResource SettingsValueTextBrush}"
+                              Checked="TasksIdleSearchCheckBox_Changed"
+                              Unchecked="TasksIdleSearchCheckBox_Changed" />
+                    <TextBlock x:Name="TasksIdleSearchHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
                     <TextBlock x:Name="TasksCliLabelText"
                                Style="{StaticResource SettingsFormFieldLabelStyle}" />
                     <ComboBox x:Name="TasksCliComboBox"

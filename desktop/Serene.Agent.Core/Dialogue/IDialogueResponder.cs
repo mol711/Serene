@@ -18,12 +18,14 @@ public sealed record DialogueRequest(
     IToolClient? ToolClient = null,
     ActionResultPayload? LastActionFailure = null,
     bool TasksEnabled = false,
-    bool IsTaskRunning = false);
+    bool IsTaskRunning = false,
+    KbSnapshot? KnowledgeBase = null);
 
 public sealed record DialogueDecision(
     string ReplyText,
     Emotion? Emotion,
-    ActionIntent? Intent);
+    ActionIntent? Intent,
+    IReadOnlyList<KbUpdate>? KbUpdates = null);
 
 public interface IDialogueResponder
 {

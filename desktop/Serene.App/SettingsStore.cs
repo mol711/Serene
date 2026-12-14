@@ -104,6 +104,7 @@ internal sealed class SettingsStore
     private const string ResidentMascotModeKey = "mascotMode";
     private const string TasksKey = "tasks";
     private const string TasksEnabledKey = "enabled";
+    private const string TasksIdleSearchEnabledKey = "idleSearchEnabled";
     private const string TasksCliKey = "cli";
     private const string TasksWorkspaceKey = "workspace";
     private const string ResidentDisplayModeKey = "displayMode";
@@ -636,6 +637,16 @@ internal sealed class SettingsStore
                 log?.Invoke($"settings.json tasks.{TasksEnabledKey} is not a boolean; using {defaults.Enabled}.");
         }
 
+        bool idleSearchEnabled = defaults.IdleSearchEnabled;
+        if (obj.TryGetValue(TasksIdleSearchEnabledKey, StringComparison.Ordinal, out JToken? idleToken) &&
+            idleToken.Type != JTokenType.Null)
+        {
+            if (idleToken.Type == JTokenType.Boolean)
+                idleSearchEnabled = (bool)idleToken;
+            else
+                log?.Invoke($"settings.json tasks.{TasksIdleSearchEnabledKey} is not a boolean; using {defaults.IdleSearchEnabled}.");
+        }
+
         string cli = defaults.Cli;
         if (obj.TryGetValue(TasksCliKey, StringComparison.Ordinal, out JToken? cliToken) &&
             cliToken.Type != JTokenType.Null)
@@ -658,12 +669,13 @@ internal sealed class SettingsStore
         return new TaskSettings
         {
             Enabled = enabled,
+            IdleSearchEnabled = idleSearchEnabled,
             Cli = cli,
             Workspace = workspace
         };
     }
 
-    // Saves "tasks" while preserving all other keys in settings.json (T1 §5).
+    // Saves "tasks" while preserving all other keys in settings.json (T1 §5, K2).
     public void SaveTaskSettings(TaskSettings taskSettings)
     {
         if (taskSettings is null) throw new ArgumentNullException(nameof(taskSettings));
@@ -677,6 +689,7 @@ internal sealed class SettingsStore
             root[TasksKey] = new JObject
             {
                 [TasksEnabledKey] = taskSettings.Enabled,
+                [TasksIdleSearchEnabledKey] = taskSettings.IdleSearchEnabled,
                 [TasksCliKey] = cli,
                 [TasksWorkspaceKey] = workspace is null ? JValue.CreateNull() : new JValue(workspace)
             };

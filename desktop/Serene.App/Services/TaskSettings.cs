@@ -18,8 +18,10 @@ internal static class TaskCliIds
 internal sealed record TaskSettings
 {
     public const string DefaultWorkspaceFolderName = "workspace";
+    public const string DefaultSearchWorkspaceFolderName = "search-workspace";
 
     public bool Enabled { get; init; } = false;
+    public bool IdleSearchEnabled { get; init; } = false;
     public string Cli { get; init; } = TaskCliIds.Antigravity;
     public string? Workspace { get; init; }
 
@@ -50,6 +52,12 @@ internal sealed record TaskSettings
         return dedicated;
     }
 
+    public string ResolveSearchWorkspacePath(string settingsDirectory) =>
+        GetDefaultSearchWorkspacePath(settingsDirectory);
+
     public static string GetDefaultWorkspacePath(string settingsDirectory) =>
         Path.GetFullPath(Path.Combine(settingsDirectory, DefaultWorkspaceFolderName));
+
+    public static string GetDefaultSearchWorkspacePath(string settingsDirectory) =>
+        Path.GetFullPath(Path.Combine(settingsDirectory, DefaultSearchWorkspaceFolderName));
 }

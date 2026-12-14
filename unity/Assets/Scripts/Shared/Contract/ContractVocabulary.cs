@@ -270,13 +270,14 @@ namespace Serene.Shared.Contract
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
-    // task.finished failure reasons (message-contract 5.10, contract version 1.5).
+    // task.finished failure reasons (message-contract 5.10, 5.11, contract version 1.5, 1.6).
     public static class TaskFailureReasons
     {
         public const string CliNotFound = "cli_not_found";
         public const string NotLoggedIn = "not_logged_in";
         public const string GateUnavailable = "gate_unavailable";
         public const string ProviderError = "provider_error";
+        public const string InvalidSearchResult = "invalid_search_result";
     }
 
     // delegate_task workspace identifiers (message-contract 6.1, contract version 1.5).
@@ -284,6 +285,24 @@ namespace Serene.Shared.Contract
     {
         public const string Default = "default";
         static readonly string[] All = { Default };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // delegate_task kind values (message-contract 5.11, 6.1, contract version 1.6).
+    public static class TaskKinds
+    {
+        public const string Task = "task";
+        public const string Search = "search";
+        static readonly string[] All = { Task, Search };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
+    }
+
+    // task.finished.search.origin values (message-contract 5.11, contract version 1.6).
+    public static class SearchOrigins
+    {
+        public const string User = "user";
+        public const string Auto = "auto";
+        static readonly string[] All = { User, Auto };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
