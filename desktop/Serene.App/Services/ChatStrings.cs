@@ -43,6 +43,32 @@ internal sealed record ChatStrings
     public string ToolApprovalDenyButton { get; init; } = "許可しない";
     public string ToolApprovalAllowOnceButton { get; init; } = "今回だけ許可";
     public string ToolApprovalTimeoutHint { get; init; } = "60秒以内に選ばないと自動で許可しないになります";
+    public string TaskApprovalTitleTemplate { get; init; } = "{name} が作業を始めようとしています";
+    public string TaskApprovalSummaryLabel { get; init; } = "作業の内容";
+    public string TaskApprovalWorkspaceLabel { get; init; } = "作業フォルダ";
+    public string TaskApprovalAccessLabel { get; init; } = "権限";
+    public string TaskApprovalAccessReadOnly { get; init; } = "読むだけ";
+    public string TaskApprovalCancelButton { get; init; } = "やめる";
+    public string TaskApprovalStartButton { get; init; } = "始める";
+    public string TaskApprovalTimeoutHint { get; init; } = "60秒以内に選ばないと自動でやめるになります";
+    public string TaskCancelButton { get; init; } = "中断";
+    public string TaskProgressPreparing { get; init; } = "作業を準備しています…";
+    public string TaskProgressStarting { get; init; } = "作業を開始しています…";
+    public string TaskProgressRunning { get; init; } = "作業を進めています…";
+    public string TaskProgressReadingFileTemplate { get; init; } = "「{file}」を読んでいます…";
+    public string TaskProgressReadingFileGeneric { get; init; } = "ファイルを読んでいます…";
+    public string TaskProgressSearchingWeb { get; init; } = "Web を調べています…";
+    public string TaskProgressResearching { get; init; } = "詳しく調べています…";
+    public string TaskProgressDeniedOutside { get; init; } = "作業フォルダの外なので読めませんでした";
+    public string TaskStatusCompleted { get; init; } = "作業が完了しました";
+    public string TaskStatusCancelled { get; init; } = "作業を中断しました";
+    public string TaskStatusTimeout { get; init; } = "作業が時間切れになりました（5分）";
+    public string TaskStatusFailed { get; init; } = "作業に失敗しました";
+    public string TaskErrorCliNotFound { get; init; } = "agy が見つかりません。Antigravity CLI がインストールされているか確認してください。";
+    public string TaskErrorNotLoggedIn { get; init; } = "agy にログインしていません。ターミナルで「agy login」を実行してログインしてください。";
+    public string TaskErrorGateUnavailable { get; init; } = "安全確認（門番）を開始できなかったため、作業を中止しました。";
+    public string TaskErrorWorkspaceConflict { get; init; } = "作業フォルダに既存の .git または .agents があるため、作業を開始できませんでした。";
+    public string TaskErrorProviderFailed { get; init; } = "作業の実行中にエラーが起きました。";
     public string LogLocationTemplate { get; init; } = "ログの場所: {path}";
 
     public string ErrorAuthFailed { get; init; } =
@@ -140,6 +166,32 @@ internal sealed record ChatStrings
                 ToolApprovalDenyButton = ReadString(obj, "toolApprovalDenyButton", Default.ToolApprovalDenyButton),
                 ToolApprovalAllowOnceButton = ReadString(obj, "toolApprovalAllowOnceButton", Default.ToolApprovalAllowOnceButton),
                 ToolApprovalTimeoutHint = ReadString(obj, "toolApprovalTimeoutHint", Default.ToolApprovalTimeoutHint),
+                TaskApprovalTitleTemplate = ReadString(obj, "taskApprovalTitleTemplate", Default.TaskApprovalTitleTemplate),
+                TaskApprovalSummaryLabel = ReadString(obj, "taskApprovalSummaryLabel", Default.TaskApprovalSummaryLabel),
+                TaskApprovalWorkspaceLabel = ReadString(obj, "taskApprovalWorkspaceLabel", Default.TaskApprovalWorkspaceLabel),
+                TaskApprovalAccessLabel = ReadString(obj, "taskApprovalAccessLabel", Default.TaskApprovalAccessLabel),
+                TaskApprovalAccessReadOnly = ReadString(obj, "taskApprovalAccessReadOnly", Default.TaskApprovalAccessReadOnly),
+                TaskApprovalCancelButton = ReadString(obj, "taskApprovalCancelButton", Default.TaskApprovalCancelButton),
+                TaskApprovalStartButton = ReadString(obj, "taskApprovalStartButton", Default.TaskApprovalStartButton),
+                TaskApprovalTimeoutHint = ReadString(obj, "taskApprovalTimeoutHint", Default.TaskApprovalTimeoutHint),
+                TaskCancelButton = ReadString(obj, "taskCancelButton", Default.TaskCancelButton),
+                TaskProgressPreparing = ReadString(obj, "taskProgressPreparing", Default.TaskProgressPreparing),
+                TaskProgressStarting = ReadString(obj, "taskProgressStarting", Default.TaskProgressStarting),
+                TaskProgressRunning = ReadString(obj, "taskProgressRunning", Default.TaskProgressRunning),
+                TaskProgressReadingFileTemplate = ReadString(obj, "taskProgressReadingFileTemplate", Default.TaskProgressReadingFileTemplate),
+                TaskProgressReadingFileGeneric = ReadString(obj, "taskProgressReadingFileGeneric", Default.TaskProgressReadingFileGeneric),
+                TaskProgressSearchingWeb = ReadString(obj, "taskProgressSearchingWeb", Default.TaskProgressSearchingWeb),
+                TaskProgressResearching = ReadString(obj, "taskProgressResearching", Default.TaskProgressResearching),
+                TaskProgressDeniedOutside = ReadString(obj, "taskProgressDeniedOutside", Default.TaskProgressDeniedOutside),
+                TaskStatusCompleted = ReadString(obj, "taskStatusCompleted", Default.TaskStatusCompleted),
+                TaskStatusCancelled = ReadString(obj, "taskStatusCancelled", Default.TaskStatusCancelled),
+                TaskStatusTimeout = ReadString(obj, "taskStatusTimeout", Default.TaskStatusTimeout),
+                TaskStatusFailed = ReadString(obj, "taskStatusFailed", Default.TaskStatusFailed),
+                TaskErrorCliNotFound = ReadString(obj, "taskErrorCliNotFound", Default.TaskErrorCliNotFound),
+                TaskErrorNotLoggedIn = ReadString(obj, "taskErrorNotLoggedIn", Default.TaskErrorNotLoggedIn),
+                TaskErrorGateUnavailable = ReadString(obj, "taskErrorGateUnavailable", Default.TaskErrorGateUnavailable),
+                TaskErrorWorkspaceConflict = ReadString(obj, "taskErrorWorkspaceConflict", Default.TaskErrorWorkspaceConflict),
+                TaskErrorProviderFailed = ReadString(obj, "taskErrorProviderFailed", Default.TaskErrorProviderFailed),
                 LogLocationTemplate = ReadString(obj, "logLocationTemplate", Default.LogLocationTemplate),
                 ErrorAuthFailed = ReadString(obj, "errorAuthFailed", Default.ErrorAuthFailed),
                 ErrorQuotaExceeded = ReadString(obj, "errorQuotaExceeded", Default.ErrorQuotaExceeded),
@@ -198,6 +250,30 @@ internal sealed record ChatStrings
         return ToolApprovalTitleTemplate.Contains("{name}", StringComparison.Ordinal)
             ? ToolApprovalTitleTemplate.Replace("{name}", safeName, StringComparison.Ordinal)
             : ToolApprovalTitleTemplate;
+    }
+
+    public string FormatTaskApprovalTitle(string personaDisplayName)
+    {
+        string safeName = string.IsNullOrWhiteSpace(personaDisplayName) ? SenderAssistant : personaDisplayName;
+        return TaskApprovalTitleTemplate.Contains("{name}", StringComparison.Ordinal)
+            ? TaskApprovalTitleTemplate.Replace("{name}", safeName, StringComparison.Ordinal)
+            : TaskApprovalTitleTemplate;
+    }
+
+    public string FormatTaskReadingFile(string fileName)
+    {
+        string safeFile = string.IsNullOrWhiteSpace(fileName) ? string.Empty : fileName.Trim();
+        if (string.IsNullOrEmpty(safeFile))
+            return TaskProgressReadingFileGeneric;
+        return TaskProgressReadingFileTemplate.Contains("{file}", StringComparison.Ordinal)
+            ? TaskProgressReadingFileTemplate.Replace("{file}", safeFile, StringComparison.Ordinal)
+            : TaskProgressReadingFileGeneric;
+    }
+
+    public static string FormatTaskElapsed(TimeSpan elapsed)
+    {
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
     }
 
     public string? GetEmotionLabel(string? dominant) => dominant switch

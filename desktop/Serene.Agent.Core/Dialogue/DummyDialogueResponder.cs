@@ -18,7 +18,14 @@ public sealed class DummyDialogueResponder : IDialogueResponder
         string text = request.UserText ?? string.Empty;
         DialogueDecision decision;
 
-        if (text.Contains("手を振", StringComparison.Ordinal))
+        if (text.StartsWith("[作業の結果", StringComparison.Ordinal))
+        {
+            decision = new DialogueDecision(
+                ReplyText: "（ダミー）作業が終わりました。",
+                Emotion: CreateEmotion(EmotionComponents.Joy, joy: 0.7, curiosity: 0.2, valence: 0.5, arousal: 0.4),
+                Intent: new ActionIntent { Name = IntentNames.Express, Expression = Expressions.Happy });
+        }
+        else if (text.Contains("手を振", StringComparison.Ordinal))
         {
             decision = new DialogueDecision(
                 ReplyText: "（ダミー）手を振りますね。",

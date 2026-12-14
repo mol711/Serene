@@ -130,5 +130,73 @@
                    Style="{StaticResource SettingsMutedTextStyle}"
                    Margin="{StaticResource SettingsFormFeedbackMargin}"
                    Visibility="Collapsed" />
+
+        <!-- 作業（T1 §5） -->
+        <Border BorderBrush="{StaticResource SettingsRowDividerBrush}"
+                BorderThickness="0,1,0,0"
+                Margin="0,24,0,0"
+                Padding="0,20,0,0">
+            <StackPanel>
+                <TextBlock x:Name="TasksSectionTitleText"
+                           Style="{StaticResource SettingsHeadingTextStyle}" />
+
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <CheckBox x:Name="TasksEnabledCheckBox"
+                              FontSize="{StaticResource SettingsBodyFontSize}"
+                              Foreground="{StaticResource SettingsValueTextBrush}"
+                              Checked="TasksEnabledCheckBox_Changed"
+                              Unchecked="TasksEnabledCheckBox_Changed" />
+                    <TextBlock x:Name="TasksEnableHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="TasksCliLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <ComboBox x:Name="TasksCliComboBox"
+                              Style="{StaticResource SettingsFormComboBoxStyle}"
+                              DisplayMemberPath="Label"
+                              SelectionChanged="TasksCliComboBox_SelectionChanged" />
+                    <TextBlock x:Name="TasksCliHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <StackPanel Margin="{StaticResource SettingsFormFieldMargin}">
+                    <TextBlock x:Name="TasksWorkspaceLabelText"
+                               Style="{StaticResource SettingsFormFieldLabelStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TasksWorkspacePathTextBox"
+                                 Grid.Column="0"
+                                 IsReadOnly="True"
+                                 Style="{StaticResource SettingsFormTextBoxStyle}" />
+                        <Button x:Name="OpenTaskWorkspaceButton"
+                                Grid.Column="1"
+                                Style="{StaticResource ChatSecondaryButtonStyle}"
+                                Margin="{StaticResource SettingsFormInlineGapMargin}"
+                                Click="OpenTaskWorkspace_Click" />
+                    </Grid>
+                    <TextBlock x:Name="TasksWorkspaceHintText"
+                               Style="{StaticResource SettingsMutedTextStyle}"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource SettingsFormHintMargin}" />
+                </StackPanel>
+
+                <TextBlock x:Name="TasksRestartNoticeText"
+                           Style="{StaticResource SettingsFormWarningTextStyle}"
+                           Visibility="Collapsed" />
+                <TextBlock x:Name="TasksFeedbackText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           Margin="{StaticResource SettingsFormFeedbackMargin}"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
     </StackPanel>
 </UserControl>

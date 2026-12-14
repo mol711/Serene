@@ -21,6 +21,7 @@ internal sealed class AgentRuntime : IAsyncDisposable
     private readonly RestartPolicy restartPolicy;
     private readonly Func<IDialogueResponder> responderFactory;
     private readonly Func<int?>? agentTimeoutMsProvider;
+    private readonly Func<bool>? tasksEnabledProvider;
     private readonly Action<string> log;
     private readonly object lifecycleGate = new();
     private CancellationTokenSource? runCts;
@@ -38,7 +39,8 @@ internal sealed class AgentRuntime : IAsyncDisposable
         RestartPolicy? restartPolicy = null,
         Func<IDialogueResponder>? responderFactory = null,
         Action<string>? log = null,
-        Func<int?>? agentTimeoutMsProvider = null)
+        Func<int?>? agentTimeoutMsProvider = null,
+        Func<bool>? tasksEnabledProvider = null)
     {
         this.coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         this.inProcess = inProcess;
@@ -46,6 +48,7 @@ internal sealed class AgentRuntime : IAsyncDisposable
         this.restartPolicy = restartPolicy ?? new RestartPolicy();
         this.log = log ?? (_ => { });
         this.agentTimeoutMsProvider = agentTimeoutMsProvider;
+        this.tasksEnabledProvider = tasksEnabledProvider;
         this.responderFactory = responderFactory ?? (() => DialogueResponderFactory.CreateFromEnvironment(log: m => this.log("Agent(inproc) " + m)));
 
         coordinator.ReadyChanged += ready =>
@@ -167,7 +170,10 @@ internal sealed class AgentRuntime : IAsyncDisposable
             sideBLog: m => log("PipeA(mem/agent) " + m));
 
         SetActiveChannel(systemChannel);
-        var host = new AgentCoreHost(responderFactory(), log: m => log("Agent(inproc) " + m));
+        var host = new AgentCoreHost(
+            responderFactory(),
+            log: m => log("Agent(inproc) " + m),
+            tasksEnabledProvider: tasksEnabledProvider);
         Task agentTask = Task.Run(async () =>
         {
             try { await host.RunAsync(agentChannel, stop).ConfigureAwait(false); }
@@ -241,7 +247,8 @@ internal sealed class AgentRuntime : IAsyncDisposable
     internal static ProcessStartInfo BuildAgentProcessStartInfo(
         string executablePath,
         string pipeName,
-        int? modelTimeoutMs = null)
+        int? modelTimeoutMs = null,
+        bool tasksEnabled = false)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -260,6 +267,9 @@ internal sealed class AgentRuntime : IAsyncDisposable
                 modelTimeoutMs.Value.ToString(CultureInfo.InvariantCulture);
         }
 
+        startInfo.Environment[LlmDialogueResponder.TasksEnabledEnvironmentVariable] =
+            tasksEnabled ? "1" : "0";
+
         return startInfo;
     }
 
@@ -268,7 +278,8 @@ internal sealed class AgentRuntime : IAsyncDisposable
         ProcessStartInfo startInfo = BuildAgentProcessStartInfo(
             agentExecutablePath,
             pipeName,
-            agentTimeoutMsProvider?.Invoke());
+            agentTimeoutMsProvider?.Invoke(),
+            tasksEnabledProvider?.Invoke() == true);
 
         Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Failed to start Serene.Agent process.");

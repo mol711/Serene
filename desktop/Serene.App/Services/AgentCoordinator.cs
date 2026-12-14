@@ -176,6 +176,7 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly PersonaStore personaStore;
     private PersonaResolver personaResolver;
     private readonly IMcpToolHost? mcpToolHost;
+    private readonly IAgentTaskHost? agentTaskHost;
     private readonly Func<string, string>? personaDisplayNameResolver;
     private readonly object providerGate = new();
     private ProviderLease activeProviderLease;
@@ -185,6 +186,7 @@ internal sealed class AgentCoordinator : IDisposable
     private readonly Func<long> clock;
     private readonly Action<string> log;
     private readonly ConcurrentDictionary<string, PendingDialogue> pendingDialogues = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string ConversationId, string PersonaId)> pendingTaskReports = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TrackedCommand> activeCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> activeModelRequests = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string ConversationId, CancellationTokenSource Cts)> activeToolRequests = new(StringComparer.Ordinal);
@@ -212,7 +214,8 @@ internal sealed class AgentCoordinator : IDisposable
         PersonaResolver? personaResolver = null,
         bool ownsModelProvider = false,
         IMcpToolHost? mcpToolHost = null,
-        Func<string, string>? personaDisplayNameResolver = null)
+        Func<string, string>? personaDisplayNameResolver = null,
+        IAgentTaskHost? agentTaskHost = null)
     {
         this.runtimeBridge = runtimeBridge ?? throw new ArgumentNullException(nameof(runtimeBridge));
         this.permissionManager = permissionManager ?? throw new ArgumentNullException(nameof(permissionManager));
@@ -220,6 +223,7 @@ internal sealed class AgentCoordinator : IDisposable
         this.defaultPersonaId = defaultPersonaId;
         this.personaResolver = personaResolver ?? new PersonaResolver(defaultPersonaId);
         this.mcpToolHost = mcpToolHost;
+        this.agentTaskHost = agentTaskHost;
         this.personaDisplayNameResolver = personaDisplayNameResolver;
         activePersonaId = defaultPersonaId;
         this.defaultConversationId = defaultConversationId;
@@ -248,6 +252,7 @@ internal sealed class AgentCoordinator : IDisposable
     public event Action<string>? PersonaChanged;
     public event Action<ModelError?>? ModelGenerateCompleted;
     public event Action<bool>? ToolUsageChanged;
+    public event Action<DialogueReplyPayload, string>? TaskReportReceived;
 
     public bool IsReady => Volatile.Read(ref activeChannel) is not null;
     public bool HasPendingDialogue => !pendingDialogues.IsEmpty || Volatile.Read(ref activeDialogueCount) > 0;
@@ -734,6 +739,22 @@ internal sealed class AgentCoordinator : IDisposable
 
         if (match is null)
         {
+            if (!string.IsNullOrEmpty(message.ReplyTo) &&
+                pendingTaskReports.TryRemove(message.ReplyTo, out (string ConversationId, string PersonaId) taskReport))
+            {
+                if (!string.Equals(reply.ConversationId, taskReport.ConversationId, StringComparison.Ordinal))
+                {
+                    log($"Ignored task report dialogue.reply for {message.ReplyTo}: conversationId '{reply.ConversationId}' != '{taskReport.ConversationId}'.");
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(reply.Text))
+                {
+                    log($"Ignored empty task report dialogue.reply for {message.ReplyTo}.");
+                    return;
+                }
+                TaskReportReceived?.Invoke(reply, taskReport.PersonaId);
+                return;
+            }
             log($"Ignored dialogue.reply with unmatched replyTo={message.ReplyTo ?? "null"}.");
             return;
         }
@@ -1028,6 +1049,24 @@ internal sealed class AgentCoordinator : IDisposable
             return;
         }
 
+        if (string.Equals(payload.Intent!.Name, IntentNames.DelegateTask, StringComparison.Ordinal))
+        {
+            if (agentTaskHost is null)
+            {
+                var disabled = new ActionResultPayload
+                {
+                    DecisionId = payload.DecisionId,
+                    Status = ResultStatus.Rejected,
+                    Reason = ResultReasons.Disabled
+                };
+                await SendActionResultAsync(channel, disabled, message.CorrelationId, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            _ = ExecuteDelegateTaskAsync(payload, message.CorrelationId);
+            return;
+        }
+
         TranslatedCommand translated = CommandTranslator.Translate(payload.Intent!);
         string commandId = Envelope.NewId();
         var tracked = new TrackedCommand(payload.DecisionId, message.CorrelationId);
@@ -1036,6 +1075,149 @@ internal sealed class AgentCoordinator : IDisposable
 
         // Run Pipe B dispatch in the background so Pipe A stays responsive to other messages.
         _ = DispatchCommandAsync(channel, commandId, tracked, translated, cancellationToken);
+    }
+
+    private async Task ExecuteDelegateTaskAsync(ActionIntentPayload payload, string? correlationId)
+    {
+        string decisionId = payload.DecisionId;
+        string summary = payload.Intent?.Summary?.Trim() ?? string.Empty;
+        string personaId = CurrentPersonaId;
+        string personaName = personaDisplayNameResolver is not null
+            ? personaDisplayNameResolver(personaId)
+            : personaStore.ResolveAssistantDisplayName(personaId);
+
+        bool sentWorkAtToUnity = false;
+        try
+        {
+            AgentTaskDelegationResult outcome = await agentTaskHost!.ExecuteDelegatedTaskAsync(
+                decisionId,
+                summary,
+                personaName,
+                onApprovedAndStartingAsync: async startedPayload =>
+                {
+                    IMessageChannel? currentChannel = Volatile.Read(ref activeChannel);
+                    if (currentChannel is not null)
+                    {
+                        await SendActionResultAsync(
+                            currentChannel,
+                            new ActionResultPayload
+                            {
+                                DecisionId = decisionId,
+                                Status = ResultStatus.Accepted
+                            },
+                            correlationId,
+                            CancellationToken.None).ConfigureAwait(false);
+
+                        try
+                        {
+                            await currentChannel.SendAsync(
+                                MessageKind.Event,
+                                MessageTypes.TaskStarted,
+                                startedPayload,
+                                correlationId,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                        {
+                            log($"Could not send task.started ({startedPayload.TaskId}): {ex.Message}");
+                        }
+                    }
+
+                    if (runtimeBridge.IsConnected)
+                    {
+                        sentWorkAtToUnity = true;
+                        _ = SendTaskUnityCommandAsync(
+                            CommandVerbs.ActionWorkAt,
+                            new CharacterCommandArgs { TaskId = startedPayload.TaskId },
+                            decisionId,
+                            correlationId);
+                    }
+                },
+                CancellationToken.None).ConfigureAwait(false);
+
+            IMessageChannel? finishChannel = Volatile.Read(ref activeChannel);
+            if (outcome.State == AgentTaskDelegationState.Rejected)
+            {
+                if (finishChannel is not null)
+                {
+                    await SendActionResultAsync(
+                        finishChannel,
+                        new ActionResultPayload
+                        {
+                            DecisionId = decisionId,
+                            Status = ResultStatus.Rejected,
+                            Reason = outcome.RejectReason ?? ResultReasons.Denied
+                        },
+                        correlationId,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                return;
+            }
+
+            AgentTaskRunResult runResult = outcome.RunResult!;
+            if (finishChannel is not null)
+            {
+                var finishedPayload = new TaskFinishedPayload
+                {
+                    TaskId = runResult.TaskId,
+                    Status = runResult.Status,
+                    Text = runResult.Text,
+                    Reason = runResult.Reason
+                };
+                Envelope finishedEnvelope = finishChannel.Create(
+                    MessageKind.Event,
+                    MessageTypes.TaskFinished,
+                    finishedPayload,
+                    correlationId);
+
+                pendingTaskReports[finishedEnvelope.Id] = (defaultConversationId, CurrentPersonaId);
+                try
+                {
+                    await finishChannel.SendAsync(finishedEnvelope, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    pendingTaskReports.TryRemove(finishedEnvelope.Id, out _);
+                    log($"Could not send task.finished ({runResult.TaskId}): {ex.Message}");
+                }
+
+                await SendActionResultAsync(
+                    finishChannel,
+                    new ActionResultPayload
+                    {
+                        DecisionId = decisionId,
+                        Status = ResultStatus.Completed
+                    },
+                    correlationId,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (sentWorkAtToUnity && runtimeBridge.IsConnected &&
+                !string.Equals(runtimeBridge.State?.Character?.ControlledBy, ControlledBy.User, StringComparison.Ordinal))
+            {
+                _ = SendTaskUnityCommandAsync(
+                    CommandVerbs.ActionIdle,
+                    new CharacterCommandArgs(),
+                    decisionId,
+                    correlationId);
+            }
+        }
+        catch (Exception ex)
+        {
+            log($"Unexpected error executing delegate_task decision={decisionId}: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private async Task SendTaskUnityCommandAsync(string verb, CharacterCommandArgs args, string decisionId, string? correlationId)
+    {
+        try
+        {
+            await runtimeBridge.SendCommandAsync(verb, args, decisionId, correlationId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"Task Unity command '{verb}' did not complete: {ex.Message}");
+        }
     }
 
     private async Task DispatchCommandAsync(IMessageChannel channel, string commandId, TrackedCommand tracked,
