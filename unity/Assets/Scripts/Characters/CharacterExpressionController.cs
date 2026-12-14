@@ -32,9 +32,62 @@ public class CharacterExpressionController : MonoBehaviour, ICharacterExpression
         EnsureExpressionMapLoaded();
     }
 
+    // Automatic blinking: every 2.5-6 s (random), sometimes twice in a row. The eyelids close in 0.06 s, stay shut
+    // 0.04 s and open in 0.10 s. Expressions with overrideBlink (UniVRM) still hide it. While something else owns
+    // the blink weight (the mascot dozing off), AutoBlinkPaused stops it.
+    private const float BlinkIntervalMin = 2.5f;
+    private const float BlinkIntervalMax = 6f;
+    private const float DoubleBlinkChance = 0.15f;
+    private const float BlinkClose = 0.06f;
+    private const float BlinkHold = 0.04f;
+    private const float BlinkOpen = 0.10f;
+    private const float BlinkLength = BlinkClose + BlinkHold + BlinkOpen;
+    private float nextBlinkAt = -1f;
+    private float blinkStartedAt = -1f;
+    private bool doubleBlinkPending;
+
+    public bool AutoBlinkPaused { get; set; }
+
     private void Update()
     {
         if (revertAt >= 0f && Time.time >= revertAt) TrySetExpression(Expressions.Neutral, null);
+        UpdateBlink();
+    }
+
+    // Weight of the blink at t seconds into one blink (0 = open, 1 = shut).
+    internal static float BlinkWeight(float t)
+    {
+        if (t <= 0f || t >= BlinkLength) return 0f;
+        if (t < BlinkClose) return t / BlinkClose;
+        if (t < BlinkClose + BlinkHold) return 1f;
+        return 1f - (t - BlinkClose - BlinkHold) / BlinkOpen;
+    }
+
+    private void UpdateBlink()
+    {
+        float now = Time.unscaledTime;
+        if (AutoBlinkPaused || model == null || model.Runtime == null || model.Runtime.Expression == null)
+        {
+            // The owner of the weight (dozing) sets it; start a fresh interval afterwards.
+            blinkStartedAt = -1f;
+            nextBlinkAt = -1f;
+            return;
+        }
+        if (nextBlinkAt < 0f) nextBlinkAt = now + UnityEngine.Random.Range(BlinkIntervalMin, BlinkIntervalMax);
+        if (blinkStartedAt < 0f)
+        {
+            if (now < nextBlinkAt) return;
+            blinkStartedAt = now;
+        }
+
+        float t = now - blinkStartedAt;
+        model.Runtime.Expression.SetWeight(ExpressionKey.Blink, BlinkWeight(t));
+        if (t < BlinkLength) return;
+
+        blinkStartedAt = -1f;
+        bool again = !doubleBlinkPending && UnityEngine.Random.value < DoubleBlinkChance;
+        doubleBlinkPending = again;
+        nextBlinkAt = now + (again ? 0.12f : UnityEngine.Random.Range(BlinkIntervalMin, BlinkIntervalMax));
     }
 
     public bool TrySetExpression(string expression, int? durationMs)

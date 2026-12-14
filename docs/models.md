@@ -16,7 +16,7 @@
 
 | 順番 | モデル ID | 表示名 | VRM パス | 既定の対応人格 |
 |---|---|---|---|---|
-| 1（既定） | `mogana` | もがな | `Assets/3Dmodels/Mogana/mogana.vrm`（検証用の VRM 1.0 モデル。3D 担当のモデルができたら差し替え） | `mogana`（もがな） |
+| 1（既定） | `mogana` | もがな | `Assets/3Dmodels/Mogana/mogana.vrm`（デザイン担当が制作した VRM 1.0 モデル Moganav2。2026-12-14 に検証用モデルから差し替え） | `mogana`（もがな） |
 | 2 | `sendagaya-shino` | 千駄ヶ谷 篠 | `Assets/3Dmodels/Sendagaya_shino/sendagaya-shino.vrm`（UniVRM で VRM 1.0 へ移行） | `shino`（シノ） |
 
 独自キャラクターは Humanoid 骨格（`Animator`）と `Vrm10Instance`、必要な表情を備えた VRM として用意します。
