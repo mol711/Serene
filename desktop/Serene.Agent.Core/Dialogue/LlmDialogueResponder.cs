@@ -195,7 +195,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                         now: turnNow,
                         lastActionFailure: request.LastActionFailure,
                         tasksEnabled: request.TasksEnabled,
-                        isTaskRunning: request.IsTaskRunning)
+                        isTaskRunning: request.IsTaskRunning,
+                        knowledgeBase: request.KnowledgeBase)
                 };
             }
         }
@@ -220,7 +221,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                     now: now ?? DateTimeOffset.Now,
                     lastActionFailure: request.LastActionFailure,
                     tasksEnabled: request.TasksEnabled,
-                    isTaskRunning: request.IsTaskRunning)
+                    isTaskRunning: request.IsTaskRunning,
+                    knowledgeBase: request.KnowledgeBase)
             }
         };
 
@@ -259,7 +261,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         DateTimeOffset? now = null,
         ActionResultPayload? lastActionFailure = null,
         bool tasksEnabled = false,
-        bool isTaskRunning = false)
+        bool isTaskRunning = false,
+        KbSnapshot? knowledgeBase = null)
     {
         var sb = new StringBuilder();
         string name = !string.IsNullOrWhiteSpace(persona?.Name) ? persona.Name! : personaId;
@@ -273,6 +276,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             sb.Append("特性: ");
             sb.AppendLine(string.Join(", ", persona.Traits.Select(kv =>
                 $"{kv.Key}={kv.Value.ToString("0.##", CultureInfo.InvariantCulture)}")));
+        }
+
+        DateTimeOffset effectiveNow = now ?? DateTimeOffset.Now;
+        var today = new DateOnly(effectiveNow.Year, effectiveNow.Month, effectiveNow.Day);
+        if (KnowledgeBaseValidator.FormatPromptSection(knowledgeBase, today) is string kbSection)
+        {
+            sb.AppendLine();
+            sb.AppendLine(kbSection);
         }
 
         if (now.HasValue)
@@ -335,6 +346,10 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
         sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。デスクトップに直接表示されているとき（マスコット表示）だけ実行でき、それ以外やモニターが1台のときは実行できない。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
+        sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");
+        sb.AppendLine("  - 話し方や呼び方の変更: { \"op\": \"set_relationship\", \"key\": \"speech_style\", \"value\": \"casual\" | \"polite\" } または { \"op\": \"set_relationship\", \"key\": \"user_call_name\", \"value\": \"呼び方（20字まで）\" }。");
+        sb.AppendLine("  - 利用者について覚えること: { \"op\": \"remember_user_fact\", \"text\": \"内容（200字まで）\" }。APIキーやパスワードなどの秘密情報は書かない。");
+        sb.AppendLine("  - 忘れること: { \"op\": \"forget\", \"note_id\": \"忘れるノートのID\" }。");
 
         List<ToolDescriptor>? usableTools = availableTools?
             .Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
@@ -603,7 +618,10 @@ public sealed class LlmDialogueResponder : IDialogueResponder
 
         Emotion emotion = ParseEmotion(emotionToken as JObject);
         ActionIntent? intent = ParseIntent(intentToken as JObject, emotion);
-        return new ParsedDialogueOutput(new DialogueDecision(replyText, emotion, intent), toolCall);
+        IReadOnlyList<KbUpdate> kbUpdates = KnowledgeBaseValidator.ParseKbUpdates(root, log);
+        return new ParsedDialogueOutput(
+            new DialogueDecision(replyText, emotion, intent, kbUpdates.Count > 0 ? kbUpdates : null),
+            toolCall);
     }
 
     private static RequestedToolCall? ParseToolCall(JObject root)
