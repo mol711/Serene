@@ -1,3 +1,4 @@
+#nullable enable
 using System.Runtime.Versioning;
 using Serene.Desktop;
 using Serene.Shared.Contract;
