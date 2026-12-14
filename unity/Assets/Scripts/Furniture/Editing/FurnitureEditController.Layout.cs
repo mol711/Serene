@@ -73,6 +73,25 @@ public sealed partial class FurnitureEditController
         }
     }
 
+    // The room without the character, for the Windows wallpaper while the character is the mascot
+    // (DisplayModeController). False while the room is not ready; the previous image stays in use then.
+    public bool TryExportStillImage(string path, int width, int height)
+    {
+        if (isLoadingLayout || isImportingFurniture || layoutLoadFailed || roomCamera == null) return false;
+        furnitureDrag.Cancel();
+        selectionHighlight.Clear();
+        try
+        {
+            RoomLockImage.Export(roomCamera, CollectLockImageExclusions(), path, width, height);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or UnityException)
+        {
+            Debug.LogWarning($"[Display] still image of the room failed: {ex.Message}");
+            return false;
+        }
+    }
+
     private List<GameObject> CollectLockImageExclusions()
     {
         var roots = new List<GameObject>();
@@ -120,10 +139,10 @@ public sealed partial class FurnitureEditController
 
     private bool TryWriteLayout()
     {
-        // Mascot mode never loads the layout: writing now would replace the saved room with an empty one.
+        // Mascot mode cannot edit the room (the character stands on the mascot stage, away from the room).
         if (MascotRuntime.IsActive)
         {
-            Debug.LogWarning("[Mascot] layout save skipped (the room is not loaded in mascot mode)");
+            Debug.LogWarning("[Mascot] layout save skipped in mascot mode");
             return false;
         }
         if (layoutLoadFailed)
