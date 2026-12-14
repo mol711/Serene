@@ -122,7 +122,7 @@ static class RoomUnderstandingTests
 
     static void Contract13FurnitureDisplayNameAnd12Compatibility()
     {
-        Check(ContractVersion.Current == "1.3");
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 3);
         Check(ContractVersion.CanConnect("1.2"));
 
         // 1.3 state.snapshot with displayName and without displayName (null omitted on wire).

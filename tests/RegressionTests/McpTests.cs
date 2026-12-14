@@ -239,8 +239,8 @@ static class McpTests
 
     static Task Contract13And12Compatibility() => TemporaryAsync(async dir =>
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 3 && ContractVersion.Current == "1.3");
-        Check(ContractVersion.Check("1.3") == VersionCompatibility.Same && ContractVersion.CanConnect("1.3"));
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 3);
+        Check(ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ToolResultStatus.IsKnown(ToolResultStatus.Ok));
         Check(ToolResultStatus.IsKnown(ToolResultStatus.Denied));
@@ -268,7 +268,7 @@ static class McpTests
             });
         Envelope decodedTools = ContractJson.Decode(ContractJson.Encode(toolsChangedEnv));
         ToolsChangedPayload readTools = decodedTools.ReadPayload<ToolsChangedPayload>();
-        Check(decodedTools.ContractVersion == "1.3" && readTools.Tools.Count == 1);
+        Check(decodedTools.ContractVersion == ContractVersion.Current && readTools.Tools.Count == 1);
         Check(readTools.Tools[0].Name == "demo/echo" && readTools.Tools[0].Description == "Echo message");
         Check((string)readTools.Tools[0].InputSchema["type"] == "object");
 
@@ -307,7 +307,7 @@ static class McpTests
                 MessageTypes.Hello,
                 new HelloPayload { Role = PeerRoles.Unity, ContractVersion = "1.2" },
                 TimeSpan.FromSeconds(5));
-            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.3");
+            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == ContractVersion.Current);
             await WaitUntil(() => server.IsConnected && server.PeerContractVersion == "1.2", "1.2 Unity peer connected");
 
             conn.Dispose();
@@ -330,7 +330,7 @@ static class McpTests
                 MessageTypes.Hello,
                 new HelloPayload { Role = PeerRoles.Agent, ContractVersion = "1.2" },
                 TimeSpan.FromSeconds(5));
-            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.3");
+            Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == ContractVersion.Current);
             await read;
         });
 

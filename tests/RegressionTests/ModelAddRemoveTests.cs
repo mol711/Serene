@@ -190,8 +190,8 @@ static class ModelAddRemoveTests
 
     static async Task Contract13RosterRoundTripAnd12PeerCompatibility()
     {
-        // 1. Round-trip roster.set, roster.set.result and state.snapshot models[] under version 1.3.
-        Check(ContractVersion.Current == "1.3");
+        // 1. Round-trip roster.set, roster.set.result and state.snapshot models[] under version 1.3+.
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 3);
         Check(MessageCatalog.TryGet(MessageTypes.RosterSet, out var setEntry) &&
               setEntry.Kind == MessageKind.Request && setEntry.PayloadType == typeof(RosterSetPayload));
         Check(MessageCatalog.TryGet(MessageTypes.RosterSetResult, out var resEntry) &&
@@ -290,7 +290,7 @@ static class ModelAddRemoveTests
             new HelloPayload { Role = PeerRoles.Unity, ContractVersion = "1.2" },
             TimeSpan.FromSeconds(5));
         Check(ack.Type == MessageTypes.HelloAck);
-        Check(ack.ReadPayload<HelloPayload>().ContractVersion == "1.3");
+        Check(ack.ReadPayload<HelloPayload>().ContractVersion == ContractVersion.Current);
         await connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Check(server.IsConnected && server.PeerContractVersion == "1.2");
 

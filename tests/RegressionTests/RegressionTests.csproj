@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="../../desktop/Serene.Agent.Core/Serene.Agent.Core.csproj" />
     <ProjectReference Include="../../desktop/Serene.Agent/Serene.Agent.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../desktop/Serene.TaskGate/Serene.TaskGate.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../DummyMcpServer/DummyMcpServer.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
@@ -76,6 +77,11 @@
     <Compile Include="../../desktop/Serene.App/Services/McpServerManager.cs" Link="McpServerManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CharacterRosterSettings.cs" Link="CharacterRosterSettings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CharacterRosterManager.cs" Link="CharacterRosterManager.cs" />
+    <Compile Include="../../desktop/Serene.TaskGate/TaskGateEvaluator.cs" Link="TaskGateEvaluator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/TaskSettings.cs" Link="TaskSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AcpClient.cs" Link="AcpClient.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentTaskRunner.cs" Link="AgentTaskRunner.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentTaskManager.cs" Link="AgentTaskManager.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
@@ -108,5 +114,18 @@
           DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true"
           Condition="Exists('../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.exe')" />
+  </Target>
+
+  <Target Name="CopyTaskGateForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.exe" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.dll" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.deps.json" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TaskGateTestFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.exe')" />
   </Target>
 </Project>
