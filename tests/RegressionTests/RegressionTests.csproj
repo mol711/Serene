@@ -79,9 +79,11 @@
     <Compile Include="../../desktop/Serene.App/Services/CharacterRosterManager.cs" Link="CharacterRosterManager.cs" />
     <Compile Include="../../desktop/Serene.TaskGate/TaskGateEvaluator.cs" Link="TaskGateEvaluator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/TaskSettings.cs" Link="TaskSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/WebSearchResultParser.cs" Link="WebSearchResultParser.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AcpClient.cs" Link="AcpClient.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentTaskRunner.cs" Link="AgentTaskRunner.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentTaskManager.cs" Link="AgentTaskManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/IdleSearchScheduler.cs" Link="IdleSearchScheduler.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
