@@ -421,10 +421,29 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 Result(message, command, ResultStatus.Accepted, null);
                 Result(message, command, ResultStatus.Completed, null);
                 return;
+            case CommandVerbs.SpeechMouth:
+                ExecuteSpeechMouth(message, command, args);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
         }
+    }
+
+    // speech.mouth (contract version 1.7): not an AI action, so it leaves controlledBy and the body commands alone.
+    private void ExecuteSpeechMouth(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args)
+    {
+        List<float> levels = args.MouthLevels ?? new List<float>();
+        if (SpeechMouthRules.Validate(args.MouthFrameMs, levels) != null || GetComponent<UniVRM10.Vrm10Instance>() == null)
+        {
+            Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+            return;
+        }
+        LipSyncController lipSync = GetComponent<LipSyncController>();
+        if (lipSync == null) lipSync = gameObject.AddComponent<LipSyncController>();
+        lipSync.Play(args.MouthFrameMs ?? SpeechMouthRules.FrameMs, levels);
+        Result(message, command, ResultStatus.Accepted, null);
+        Result(message, command, ResultStatus.Completed, null);
     }
 
     private void ExecuteModelSet(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args)

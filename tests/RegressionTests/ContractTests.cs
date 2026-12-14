@@ -284,15 +284,15 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.6");
-        Check(ContractVersion.Check("1.6") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.7");
+        Check(ContractVersion.Check("1.7") == VersionCompatibility.Same);
         Check(ContractVersion.Check("1.5") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.5"));
         Check(ContractVersion.Check("1.4") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.4"));
         Check(ContractVersion.Check("1.3") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.3"));
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));
         Check(ContractVersion.Check("1.0") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.0"));
-        Check(ContractVersion.Check("1.7") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.7"));
+        Check(ContractVersion.Check("1.8") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.8"));
         Check(ContractVersion.Check("2.0") == VersionCompatibility.MajorDiffers && !ContractVersion.CanConnect("2.0"));
         Check(ContractVersion.Check("0.9") == VersionCompatibility.MajorDiffers);
         foreach (string invalid in new[] { null, "", "1", "1.0.0", "a.b", "1.", ".1", "-1.0", "+1.0", " 1.0", "1.0 ", "１.０", "9999999999.0" })

@@ -143,6 +143,10 @@ namespace Serene.Shared.Contract
         // display.set (contract version 1.4): the mode the user chose, and whether a window over the wallpaper
         // switches to mascot mode by itself.
         public string DisplayMode { get; set; }
+        // speech.mouth (contract version 1.7): mouth openness 0..1, one value per mouthFrameMs, played from receipt.
+        // An empty list closes the mouth at once. See SpeechMouthRules.
+        public int? MouthFrameMs { get; set; }
+        public List<float> MouthLevels { get; set; }
         public bool? AutoMascot { get; set; }
     }
 

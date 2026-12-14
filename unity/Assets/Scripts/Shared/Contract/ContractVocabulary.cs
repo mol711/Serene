@@ -115,7 +115,9 @@ namespace Serene.Shared.Contract
         public const string MascotMoveDisplay = "mascot.move_display";
         // Display mode of the renderer (contract version 1.4): args.displayMode and args.autoMascot.
         public const string DisplaySet = "display.set";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay, DisplaySet };
+        // Mouth movement while Serene reads a reply aloud (contract version 1.7): args.mouthFrameMs and args.mouthLevels.
+        public const string SpeechMouth = "speech.mouth";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay, DisplaySet, SpeechMouth };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
