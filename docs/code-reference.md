@@ -204,6 +204,7 @@ Serene が起動した 3D ごとの Unity ログ（`renderer-logs/`）の名前�
 | `Start` | 3D の pid ごとに監視を始める。`Dispose` で止める（3D の終了時）。 |
 | `FindUnityWindow` | プロセスの Unity ウィンドウ（`UnityWndClass`）と、それを持つスレッド（メインスレッド）を探す。 |
 | `DescribeWaitChain` | Windows の Wait Chain Traversal で、スレッドが何を待っているかを1行にする（別のプロセスのスレッド、SendMessage、ロックなど）。たどれない待ち（GPU・カーネルのイベント・I/O）はその旨を書く。 |
+| `DescribeMessageHandling` | Windows が「応答なし」と判断しているか（`IsHungAppWindow`）と、送ったメッセージを 1 秒以内に処理するかを1行にする。3D が動いているのに Windows だけが応答なしと判断している場合と、本当に止まっている場合を見分ける。 |
 | `PruneDumps` | ハング時のダンプ（`renderer-<時刻>-hang-pid<PID>.dmp`）を新しい 5 件だけ残す。 |
 
 応答なしが 2 秒で `session.log` に `Renderer not responding`、4 秒で待ちの内容とミニダンプ（`renderer-logs`）、戻ったら `Renderer responding again` を書く。

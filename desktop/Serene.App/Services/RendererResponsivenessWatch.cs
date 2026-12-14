@@ -58,10 +58,10 @@ internal sealed class RendererResponsivenessWatch : IDisposable
                 switch (tracker.Observe(now, answered))
                 {
                     case RendererHangEvent.NotResponding:
-                        log($"Renderer not responding for {tracker.Silence(now).TotalSeconds:0.0} s (pid {processId}, main thread {mainThread}, hung by Windows {IsHungAppWindow(window)}).");
+                        log($"Renderer not responding for {tracker.Silence(now).TotalSeconds:0.0} s (pid {processId}, main thread {mainThread}); {DescribeMessageHandling(window)}.");
                         break;
                     case RendererHangEvent.SaveEvidence:
-                        log($"Renderer not responding for {tracker.Silence(now).TotalSeconds:0.0} s (pid {processId}); main thread {mainThread} waits on: {DescribeWaitChain(mainThread)}");
+                        log($"Renderer not responding for {tracker.Silence(now).TotalSeconds:0.0} s (pid {processId}); {DescribeMessageHandling(window)}; main thread {mainThread} waits on: {DescribeWaitChain(mainThread)}");
                         SaveDump(now);
                         break;
                     case RendererHangEvent.Recovered:
@@ -140,6 +140,18 @@ internal sealed class RendererResponsivenessWatch : IDisposable
         }, IntPtr.Zero);
         threadId = owner;
         return found;
+    }
+
+    // Windows may call the window hung (ghost window, "not responding" dialog) while its thread still runs and handles
+    // sent messages; seen with the mascot window on 2026-12-14. Tell the two apart: Windows' hung flag, and whether a
+    // sent message (without SMTO_ABORTIFHUNG, which gives up at once on a hung window) is handled within 1 s.
+    internal static string DescribeMessageHandling(IntPtr window)
+    {
+        bool hung = IsHungAppWindow(window);
+        var clock = Stopwatch.StartNew();
+        bool handled = SendMessageTimeout(window, 0, IntPtr.Zero, IntPtr.Zero, 0, 1000, out _) != IntPtr.Zero;
+        string sent = handled ? $"handles a sent message in {clock.ElapsedMilliseconds} ms" : "does not handle a sent message within 1 s";
+        return $"hung by Windows {hung}, {sent}";
     }
 
     // WM_NULL with a timeout; false when the window's thread does not process it in time.
