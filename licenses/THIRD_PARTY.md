@@ -16,6 +16,10 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | lilToon | `unity/Packages/jp.lilxyzw.liltoon`。同梱ライセンスを維持 |
 | Newtonsoft.Json 13.0.2 | MIT（James Newton-King）。Unity は `com.unity.nuget.newtonsoft-json` 3.2.1（中身は 13.0.2）を `Packages/manifest.json` で取得し、本体と回帰テストは NuGet の `Newtonsoft.Json` 13.0.2 を参照する。リポジトリには同梱しない。両側の版をそろえて、JSON の読み書きの振る舞いを一致させる |
 | ModelContextProtocol.Core 2.4.1 | MIT / Apache-2.0（公式 C# MCP SDK `modelcontextprotocol/csharp-sdk` v2.4.1。ライセンスは MIT から Apache-2.0 への移行中で、どちらも商用利用可）。本体（`desktop/Serene.App`）と回帰テスト（`tests/RegressionTests`）が NuGet で参照し、リポジトリには同梱しない |
+| NAudio 2.2.1 | MIT（Mark Heath）。本体（`desktop/Serene.App`）がマイクの録音とスピーカーの再生に NuGet で参照し、リポジトリには同梱しない |
+| CrispASR v0.8.59 | MIT（GitHub `CrispStrobe/CrispASR`。zip に同梱の `THIRD_PARTY_NOTICES.txt` を維持）。音声入力（声→文字）。**リポジトリにも配布物にも同梱しない。** 使う人が `tools/voice/Get-VoiceModels.ps1` で取得する（SHA256 を照合） |
+| Cohere Transcribe 2 Nano（GGUF Q6_K） | Apache-2.0（元モデル Hugging Face `CohereLabs/cohere-transcribe-2.0-nano`、GGUF は `cstr/cohere-transcribe-2.0-nano-GGUF`）。**同梱しない。** 取得方法は上と同じ |
+| VOICEVOX ENGINE と各キャラクターの声 | **同梱も再配布もしない。** 使う人が自分で入れて起動した ENGINE に、PC の中（`127.0.0.1`）から HTTP で頼むだけ。VOICEVOX のソフトウェア規約と、使う声ごとの利用規約が適用される。声を使った音声を公開するとき（デモ動画など）は「VOICEVOX:キャラクター名」のクレジットが必要 |
 | Unityパッケージ / TextMesh Pro素材 | `Packages/manifest.json` とAssets内のライセンス表示を維持。Unity側の条件が適用される |
 | Universal Animation Library / Quaternius | `unity/Assets/Animations`。CC0。提供元の文書は `Quaternius-UAL.txt` |
 | Kenney家具 | `unity/Assets/3Dmodels/kenney_furniture`。Kenney「Furniture Kit (2.0)」の `Models/FBX format` の FBX 140 点と同じ（ファイル名の一覧を、配布 ZIP を展開したものと照合）。CC0。提供元の文書は `Kenney-Furniture-Kit.txt`（配布 ZIP 同梱の `License.txt`） |
