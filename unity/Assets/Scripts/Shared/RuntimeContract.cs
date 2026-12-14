@@ -7,7 +7,7 @@ namespace Serene.Shared
     public static class RuntimeContract
     {
         public const string ApplicationName = "Serene";
-        // Pipe B (message-contract 3.1): fixed, because Lively starts Unity in wallpaper mode and cannot pass arguments.
+        // Pipe B (message-contract 3.1): fixed name; SERENE_PIPE_NAME overrides it (tests, a second copy).
         public const string DefaultPipeName = "Serene.Runtime";
         public const string PipeNameEnvironmentVariable = "SERENE_PIPE_NAME";
 

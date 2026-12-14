@@ -40,30 +40,28 @@ public partial class MainWindow
         RendererResponsivenessWatch? responsiveness = null;
         try
         {
-            // A started renderer runs in the current setting's mode; a taken-over one in the mode it was started with.
-            bool? adoptedMascot = adopt is null
-                ? null
-                : RendererLaunchArguments.IsMascot(RendererProcessService.TryReadCommandLine(adopt));
-            bool mascot = adopt is null ? residentSettings.MascotMode : adoptedMascot == true;
-            // Unity's log for this run (a taken-over renderer keeps writing where it was started).
-            string? runLog = adopt is null ? PrepareRendererRunLog(mascot) : null;
-            string? launchArguments = RendererLaunchArguments.For(mascot);
+            // The renderer starts in the chosen display mode and switches while it runs (display.set on connection).
+            // A taken-over renderer from an older Serene cannot switch: start it again.
+            bool adoptedCanSwitch = adopt is null ||
+                RendererLaunchArguments.CanSwitchAtRuntime(RendererProcessService.TryReadCommandLine(adopt));
+            // Unity's log for this run, named by the mode it starts in (a taken-over renderer keeps writing where it
+            // was started).
+            string startMode = residentSettings.DisplayMode;
+            string? runLog = adopt is null ? PrepareRendererRunLog(startMode) : null;
+            string launchArguments = RendererLaunchArguments.For(startMode, residentSettings.AutoMascot);
             if (runLog is not null) launchArguments = RendererRunLogs.WithLogFile(launchArguments, runLog);
             Action onStarted = () =>
             {
-                string mode = adopt is null ? (mascot ? "mascot" : "room") : (adoptedMascot is null ? "unknown" : mascot ? "mascot" : "room");
                 sessionLog.Append(adopt is null
-                    ? $"Renderer started (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}, log {(runLog is null ? "Player.log" : Path.GetFileName(runLog))})."
-                    : $"Renderer taken over (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}).");
+                    ? $"Renderer started (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {startMode}, log {(runLog is null ? "Player.log" : Path.GetFileName(runLog))})."
+                    : $"Renderer taken over (pid {renderer.ProcessId?.ToString() ?? "?"}, can switch modes {adoptedCanSwitch}).");
                 if (renderer.ProcessId is int pid)
                     responsiveness = RendererResponsivenessWatch.Start(pid, DateTimeOffset.Now,
                         RendererRunLogs.DirectoryFor(options.SettingsDirectory), message => sessionLog.Append(message));
                 rendererStatusText = settingsStrings.DevRendererRunning;
-                mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
-                if (adopt is not null && RendererLaunchArguments.NeedsModeRestart(adoptedMascot, residentSettings.MascotMode))
-                    RestartRendererInCurrentMode(
-                        $"Taken-over renderer runs in another mode (mascot {adoptedMascot?.ToString() ?? "unknown"}, setting {residentSettings.MascotMode}); restarting it.");
+                if (!adoptedCanSwitch)
+                    RestartRendererInCurrentMode("Taken-over renderer cannot switch display modes; restarting it.");
             };
             RendererExit exit = adopt is null
                 ? await renderer.RunAsync(executablePath, onStarted, launchArguments)
@@ -93,7 +91,7 @@ public partial class MainWindow
         finally
         {
             responsiveness?.Dispose();
-            mascotBubble?.SetMascotRunning(false);
+            EndDisplay();
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
@@ -101,7 +99,7 @@ public partial class MainWindow
 
     // Path for Unity's log of the run about to start, after old run logs are pruned; null when the folder cannot be
     // made (Unity then writes its usual Player.log).
-    private string? PrepareRendererRunLog(bool mascot)
+    private string? PrepareRendererRunLog(string displayMode)
     {
         try
         {
@@ -113,7 +111,7 @@ public partial class MainWindow
             return null;
         }
         RendererRunLogs.Prune(options.SettingsDirectory, message => sessionLog.Append(message));
-        return RendererRunLogs.NewPath(options.SettingsDirectory, DateTimeOffset.Now, mascot);
+        return RendererRunLogs.NewPath(options.SettingsDirectory, DateTimeOffset.Now, displayMode);
     }
 
     // Starts the renderer again after a crash with backoff. Returns false when the crash limit stopped automatic restarts.
@@ -209,10 +207,6 @@ public partial class MainWindow
         _ = RunRendererAsync(path);
     }
 
-    // Room and mascot are the same exe with different arguments: stop it and start it again in the new mode.
-    private void RestartRendererForModeChange() =>
-        RestartRendererInCurrentMode($"Display mode changed (mascot {residentSettings.MascotMode}); restarting the renderer.");
-
     // The start after the stop runs from RunRendererAsync's finally, or from ShowRuntimeLink when the pipe
     // is still connected at that moment (CanStartRenderer waits for it to close).
     private void RestartRendererInCurrentMode(string reason)
@@ -224,8 +218,7 @@ public partial class MainWindow
 
     // A connected 3D that Serene does not manage (Unity Editor Play, or one Serene could not take over) also blocks
     // starting another: both would use the same pipe.
-    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !runtimeLink.IsConnected &&
-        !wallpaperRequested && !wallpaperApplied;
+    private bool CanStartRenderer => !sessionLocked && !renderer.IsRunning && !runtimeLink.IsConnected;
 
     // After Serene itself crashed, the 3D it started keeps running and reconnects to the new Serene.
     // Take it over so the stop button, the exit flow and PC lock handling reach it.

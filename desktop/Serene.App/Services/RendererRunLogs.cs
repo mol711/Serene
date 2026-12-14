@@ -1,6 +1,7 @@
 #nullable enable
 using System.Globalization;
 using System.IO;
+using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
@@ -19,10 +20,11 @@ internal static class RendererRunLogs
     public static string DirectoryFor(string settingsDirectory) => Path.Combine(settingsDirectory, DirectoryName);
 
     // renderer-20261214-105336-room.log. The time keeps the names in start order.
-    public static string NewPath(string settingsDirectory, DateTimeOffset startedAt, bool mascot) =>
+    // displayMode: the mode the renderer starts in (room, wallpaper or mascot); it may switch later (display.set).
+    public static string NewPath(string settingsDirectory, DateTimeOffset startedAt, string displayMode) =>
         Path.Combine(DirectoryFor(settingsDirectory),
-            FilePrefix + startedAt.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) +
-            (mascot ? "-mascot" : "-room") + ".log");
+            FilePrefix + startedAt.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-" +
+            (DisplayModes.IsKnown(displayMode) ? displayMode : DisplayModes.Room) + ".log");
 
     // The launch arguments with -logFile added. Unity accepts a quoted path.
     public static string WithLogFile(string? arguments, string logPath)

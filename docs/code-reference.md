@@ -915,7 +915,7 @@ Saveボタンを画面内へ収めるレスポンシブ配置。
 | `.gitignore` | キャッシュ、実行時データ、ビルド出力等を除外 |
 | `.gitattributes` | ソース・Unity YAMLのテキスト扱いとモデル・画像のバイナリ扱いを定義 |
 | `unity/Packages/manifest.json` / `packages-lock.json` | Unity依存パッケージと解決済みバージョン |
-| `unity/ProjectSettings/ProjectVersion.txt` | Unity 6000.6.8f1を指定 |
+| `unity/ProjectSettings/ProjectVersion.txt` | Unity 6000.6.12f1を指定 |
 | `unity/ProjectSettings/EditorBuildSettings.asset` | 起動・ビルド対象シーンと入力設定 |
 | `unity/ProjectSettings/ProjectSettings.asset` | 製品名、会社名、アプリ識別子、プレイヤー設定 |
 

@@ -430,10 +430,19 @@ public sealed class MascotWindow : MonoBehaviour
             Debug.Log($"[Mascot] frame stalled for {Time.unscaledDeltaTime:0.0} s ({DateTime.Now:HH:mm:ss})");
     }
 
+#endif
+
+    // Destroyed when the display leaves mascot mode (DisplayModeController) or the renderer quits.
     private void OnDestroy()
     {
-        if (hWnd != IntPtr.Zero) MascotWindowNative.ReleaseHotKey(hWnd);
+        if (ReferenceEquals(Current, this)) Current = null;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        if (hWnd != IntPtr.Zero)
+        {
+            MascotWindowNative.ReleaseHotKey(hWnd);
+            MascotWindowNative.UnmakeMascotWindow(hWnd);
+        }
         if (probe != null) Destroy(probe);
-    }
 #endif
+    }
 }

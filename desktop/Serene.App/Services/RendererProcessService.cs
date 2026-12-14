@@ -195,11 +195,49 @@ internal sealed class RendererProcessService
     private static readonly TimeSpan CloseRetryInterval = TimeSpan.FromMilliseconds(500);
 
     // Process caches MainWindowHandle on first read; refresh so a window created after start is found.
+    // In wallpaper mode the renderer's window is a child of the desktop window and has no main window:
+    // the close message goes to that child.
     private static bool TrySendClose(Process target)
     {
         target.Refresh();
-        return target.CloseMainWindow();
+        if (target.CloseMainWindow()) return true;
+        IntPtr embedded = FindDesktopChildWindow((uint)target.Id);
+        return embedded != IntPtr.Zero && PostMessage(embedded, WmClose, IntPtr.Zero, IntPtr.Zero);
     }
+
+    private const uint WmClose = 0x0010;
+
+    private static IntPtr FindDesktopChildWindow(uint processId)
+    {
+        IntPtr found = IntPtr.Zero;
+        var name = new System.Text.StringBuilder(64);
+        EnumWindows((top, _) =>
+        {
+            name.Length = 0;
+            GetClassName(top, name, name.Capacity);
+            string cls = name.ToString();
+            if (cls != "Progman" && cls != "WorkerW") return true;
+            EnumChildWindows(top, (child, _) =>
+            {
+                GetWindowThreadProcessId(child, out uint owner);
+                if (owner != processId) return true;
+                name.Length = 0;
+                GetClassName(child, name, name.Capacity);
+                if (name.ToString() != "UnityWndClass") return true;
+                found = child;
+                return false;
+            }, IntPtr.Zero);
+            return found == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder name, int max);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     private static async Task<bool> WaitForExitAsync(Process target, TimeSpan timeout)
     {

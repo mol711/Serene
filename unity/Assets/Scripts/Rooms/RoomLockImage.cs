@@ -8,7 +8,8 @@ using UnityEngine.Rendering.Universal;
 
 internal static class RoomLockImage
 {
-    public static void Export(Camera camera, IReadOnlyList<GameObject> excludedRoots, string path)
+    public static void Export(Camera camera, IReadOnlyList<GameObject> excludedRoots, string path,
+        int width = 1920, int height = 1080)
     {
         if (camera == null || excludedRoots == null || excludedRoots.Count == 0)
             throw new InvalidOperationException("ロック画像用のカメラまたは除外対象が未設定です。");
@@ -16,8 +17,7 @@ internal static class RoomLockImage
             if (root == null || root.scene != camera.gameObject.scene)
                 throw new InvalidOperationException("ロック画像の除外対象が現在のシーンにありません。");
 
-        const int width = 1920;
-        const int height = 1080;
+        if (width < 16 || height < 16) throw new InvalidOperationException("画像の大きさが小さすぎます。");
         var hiddenRenderers = new List<Renderer>();
         var hiddenCanvases = new List<Canvas>();
         RenderTexture previousActive = RenderTexture.active;
@@ -47,6 +47,8 @@ internal static class RoomLockImage
                 canvas.enabled = false;
             }
 
+            // The picture has the image's shape, not the window's (the room window is smaller than the monitor).
+            camera.aspect = width / (float)height;
             RenderPipeline.SubmitRenderRequest(camera, request);
             RenderTexture.active = target;
             image = new Texture2D(width, height, TextureFormat.RGB24, false);
@@ -58,6 +60,7 @@ internal static class RoomLockImage
         {
             RenderTexture.active = previousActive;
             camera.targetTexture = previousTarget;
+            camera.ResetAspect();
             RenderTexture.ReleaseTemporary(target);
             if (image != null) UnityEngine.Object.Destroy(image);
             foreach (Renderer renderer in hiddenRenderers) if (renderer != null) renderer.forceRenderingOff = false;

@@ -1,4 +1,5 @@
 using Serene.Desktop;
+using Serene.Shared.Contract;
 
 // Logs for finding why the renderer is unstable:
 // - each renderer Serene starts writes Unity's log to its own file (-logFile) under renderer-logs\;
@@ -17,17 +18,17 @@ static class RendererLogTests
     static void RunLogPath()
     {
         var startedAt = new DateTimeOffset(2026, 12, 14, 10, 53, 36, 123, TimeSpan.FromHours(9));
-        string room = RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, mascot: false);
+        string room = RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, DisplayModes.Room);
         Check(room == @"C:\Data\Serene\renderer-logs\renderer-20261214-105336-123-room.log", room);
-        Check(RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, mascot: true).EndsWith("-mascot.log"), "mascot");
+        Check(RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, DisplayModes.Mascot).EndsWith("-mascot.log"), "mascot");
+        Check(RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, DisplayModes.Wallpaper).EndsWith("-wallpaper.log"), "wallpaper");
+        Check(RendererRunLogs.NewPath(@"C:\Data\Serene", startedAt, "other").EndsWith("-room.log"), "unknown mode");
 
-        Check(RendererRunLogs.WithLogFile(null, @"C:\A B\r.log") == "-logFile \"C:\\A B\\r.log\"", "room: only -logFile");
-        string mascotArgs = RendererLaunchArguments.For(true)!;
+        Check(RendererRunLogs.WithLogFile(null, @"C:\A B\r.log") == "-logFile \"C:\\A B\\r.log\"", "only -logFile");
+        string mascotArgs = RendererLaunchArguments.For(DisplayModes.Mascot, autoMascot: false);
         string combined = RendererRunLogs.WithLogFile(mascotArgs, @"C:\A B\r.log");
         Check(combined.StartsWith(mascotArgs + " -logFile "), combined);
-        Check(RendererLaunchArguments.IsMascot("\"C:\\Serene\\Serene.exe\" " + combined) == true, "mode still read");
-        Check(RendererLaunchArguments.IsMascot("\"C:\\Serene\\Serene.exe\" " + RendererRunLogs.WithLogFile(null, @"C:\x.log")) == false,
-            "room with a log is still room");
+        Check(RendererLaunchArguments.CanSwitchAtRuntime("\"C:\\Serene\\Serene.exe\" " + combined), "a log file keeps the switchable start");
     }
 
     static void MarkAndPrune()
@@ -40,11 +41,11 @@ static class RendererLogTests
             var normal = new List<string>();
             for (int i = 0; i < 5; i++)
             {
-                string path = RendererRunLogs.NewPath(settings, start.AddMinutes(i), mascot: i % 2 == 0);
+                string path = RendererRunLogs.NewPath(settings, start.AddMinutes(i), i % 2 == 0 ? DisplayModes.Mascot : DisplayModes.Room);
                 File.WriteAllText(path, "run " + i);
                 normal.Add(path);
             }
-            string crashed = RendererRunLogs.NewPath(settings, start.AddMinutes(10), mascot: false);
+            string crashed = RendererRunLogs.NewPath(settings, start.AddMinutes(10), DisplayModes.Room);
             File.WriteAllText(crashed, "crash");
             string marked = RendererRunLogs.MarkUnexpected(crashed);
             Check(marked.EndsWith("-room-unexpected.log") && File.Exists(marked) && !File.Exists(crashed), marked);
