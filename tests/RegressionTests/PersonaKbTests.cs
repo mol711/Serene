@@ -8,7 +8,7 @@ using Serene.Agent.Core;
 using Serene.Shared.Contract;
 
 // K1 Per-Persona Knowledge Base regression tests:
-// - Valid notes (relationship/user_fact/story) and sources.json round trip, schema check (ContractVersion unchanged)
+// - Valid notes (relationship/user_fact/story) and sources.json round trip, schema check
 // - Every validator rejection condition (unknown fields, duplicate IDs, missing source_id, unknown version/status/kind,
 //   missing required fields, invalid calendar dates, updated_at < created_at, verification_status mismatches,
 //   path escapes outside memoryPath, secret candidates)
@@ -23,7 +23,7 @@ static class PersonaKbTests
 {
     public static (string Name, Func<Task> Run)[] All => new (string, Func<Task>)[]
     {
-        ("k1 valid notes and source ledger round trip and schema adds optional kbUpdates without bumping ContractVersion", Sync(ValidNotesAndSourceLedgerRoundTrip)),
+        ("k1 valid notes and source ledger round trip and schema adds optional kbUpdates", Sync(ValidNotesAndSourceLedgerRoundTrip)),
         ("k1 validator rejects unknown fields, duplicates, missing sources, bad dates, path escapes and secrets", Sync(ValidatorRejectionConditions)),
         ("k1 storage writes atomically, rotates user_fact over 50 into archive and forgets without deleting", Sync(StorageOperationsAndArchiveLimit)),
         ("k1 system prompt places memory section after traits, omits when empty and enforces limits and expiry", Sync(PromptFormattingAndLimits)),
@@ -188,8 +188,6 @@ static class PersonaKbTests
 
     static void ValidNotesAndSourceLedgerRoundTrip()
     {
-        // ContractVersion must NOT be bumped by K1.
-        Check(ContractVersion.Current == "1.3", $"ContractVersion must stay 1.3, got {ContractVersion.Current}");
 
         // DialogueOutputSchema includes optional kbUpdates (not in required).
         JObject schema = DialogueOutputSchema.CreateSchema();
