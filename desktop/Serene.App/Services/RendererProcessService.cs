@@ -17,6 +17,18 @@ internal sealed class RendererProcessService
     public string? ExecutablePath { get; private set; }
     public bool StopRequested { get; private set; }
 
+    // Process id of the running renderer, or null while it is not running (for the session log).
+    public int? ProcessId
+    {
+        get
+        {
+            Process? current = process;
+            if (current is null) return null;
+            try { return current.Id; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
     // The renderer's top-level window, or zero while it is not running or has no window yet.
     public IntPtr MainWindowHandle
     {

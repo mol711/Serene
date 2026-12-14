@@ -1,6 +1,7 @@
 #nullable enable
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 
@@ -36,24 +37,42 @@ public partial class MainWindow
     {
         if (adopt is null && !CanStartRenderer) return;
         bool restartScheduled = false;
+        RendererResponsivenessWatch? responsiveness = null;
         try
         {
             // The renderer starts in the chosen display mode and switches while it runs (display.set on connection).
             // A taken-over renderer from an older Serene cannot switch: start it again.
             bool adoptedCanSwitch = adopt is null ||
                 RendererLaunchArguments.CanSwitchAtRuntime(RendererProcessService.TryReadCommandLine(adopt));
+            // Unity's log for this run, named by the mode it starts in (a taken-over renderer keeps writing where it
+            // was started).
+            string startMode = residentSettings.DisplayMode;
+            string? runLog = adopt is null ? PrepareRendererRunLog(startMode) : null;
+            string launchArguments = RendererLaunchArguments.For(startMode, residentSettings.AutoMascot);
+            if (runLog is not null) launchArguments = RendererRunLogs.WithLogFile(launchArguments, runLog);
             Action onStarted = () =>
             {
+                sessionLog.Append(adopt is null
+                    ? $"Renderer started (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {startMode}, log {(runLog is null ? "Player.log" : Path.GetFileName(runLog))})."
+                    : $"Renderer taken over (pid {renderer.ProcessId?.ToString() ?? "?"}, can switch modes {adoptedCanSwitch}).");
+                if (renderer.ProcessId is int pid)
+                    responsiveness = RendererResponsivenessWatch.Start(pid, DateTimeOffset.Now,
+                        RendererRunLogs.DirectoryFor(options.SettingsDirectory), message => sessionLog.Append(message));
                 rendererStatusText = settingsStrings.DevRendererRunning;
                 NotifyDeveloperStateChanged();
                 if (!adoptedCanSwitch)
                     RestartRendererInCurrentMode("Taken-over renderer cannot switch display modes; restarting it.");
             };
             RendererExit exit = adopt is null
-                ? await renderer.RunAsync(executablePath, onStarted,
-                    RendererLaunchArguments.For(residentSettings.DisplayMode, residentSettings.AutoMascot))
+                ? await renderer.RunAsync(executablePath, onStarted, launchArguments)
                 : await renderer.AttachAsync(adopt, executablePath, onStarted);
-            sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested}).");
+            responsiveness?.Dispose();
+            // A run Serene did not end (crash, or the window closed by hand) keeps its log apart from normal runs.
+            if (runLog is not null && (!exit.StopRequested || exit.ExitCode != 0))
+                runLog = RendererRunLogs.MarkUnexpected(runLog, message => sessionLog.Append(message));
+            sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested})" +
+                (exit.ExitCode == 0 ? "" : $" = {RendererRunLogs.DescribeExitCode(exit.ExitCode)}") +
+                (runLog is null ? "." : $"; log {Path.GetFileName(runLog)}."));
             rendererStatusText = exit.ExitCode == 0
                 ? settingsStrings.DevRendererStopped
                 : settingsStrings.FormatRendererExited(exit.ExitCode);
@@ -71,10 +90,28 @@ public partial class MainWindow
         }
         finally
         {
+            responsiveness?.Dispose();
             EndDisplay();
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();
         }
+    }
+
+    // Path for Unity's log of the run about to start, after old run logs are pruned; null when the folder cannot be
+    // made (Unity then writes its usual Player.log).
+    private string? PrepareRendererRunLog(string displayMode)
+    {
+        try
+        {
+            Directory.CreateDirectory(RendererRunLogs.DirectoryFor(options.SettingsDirectory));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Could not make the renderer log folder: {ex.Message}");
+            return null;
+        }
+        RendererRunLogs.Prune(options.SettingsDirectory, message => sessionLog.Append(message));
+        return RendererRunLogs.NewPath(options.SettingsDirectory, DateTimeOffset.Now, displayMode);
     }
 
     // Starts the renderer again after a crash with backoff. Returns false when the crash limit stopped automatic restarts.

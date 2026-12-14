@@ -50,7 +50,8 @@ Windowsアプリの不変設定。表示名、保存先、通信先、Livelyと�
 | 関数 | 役割 |
 |---|---|
 | `StartRenderer_Click` | 実行ファイル選択後に描画起動へ進む。 |
-| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。異常終了なら ScheduleRendererRestart へ進む。 |
+| `RunRendererAsync` | RendererProcessServiceの実行状態・終了コードをボタンと表示へ反映する。起動（pid・モード・ログ名）と終了（終了コードの16進表記・ログ名）を `session.log` に書く。起動時は `-logFile` で1回ごとの Unity ログを指定し、Serene が求めずに終わった回のログは `-unexpected` を付ける。異常終了なら ScheduleRendererRestart へ進む。 |
+| `PrepareRendererRunLog` | `renderer-logs` を作り、古いログを消してから、今回の Unity ログのパスを返す。フォルダーを作れなければ null（Unity は通常の Player.log に書く）。 |
 | `ScheduleRendererRestart` | RestartPolicy で待ち時間（1→2→4→8 秒）を決めて再起動を予約する。2分間に5回落ちたら自動再起動を止めて表示する。 |
 | `RestartRendererAfterDelayAsync` | 待ち時間の後に再起動する。ロック中ならロック解除後の再開に回す。 |
 | `CancelPendingRendererRestart` | 予約中の再起動を取り消す（手動の起動・終了、アプリ終了）。 |
@@ -165,6 +166,48 @@ Livelyのコマンド構築・実行と結果の変換。WPFコントロール�
 | `SessionLog` | ログ用ディレクトリ、ファイル名（既定 `session.log`）、上限サイズ（既定 5MB）、残す世代数（既定 3）を受け取る。 |
 | `Append` | 時刻付きの1行を追加する。上限に達していたら先にローテーションする（`session.log` → `session.1.log` → … → `session.3.log`、最も古いものは削除）。IO失敗は診断出力へ渡す。 |
 | `GetRotatedPath` | n 世代目（1 が最新）のパスを返す。 |
+
+## desktop/Serene.App/Services/RendererRunLogs.cs
+
+[ソース](../desktop/Serene.App/Services/RendererRunLogs.cs)
+
+Serene が起動した 3D ごとの Unity ログ（`renderer-logs/`）の名前・引数・整理。Unity 自身は直近2回分しか残さないため、落ちた回のログを残すために使う。
+
+| 関数 | 役割 |
+|---|---|
+| `NewPath` | `renderer-<yyyyMMdd-HHmmss-fff>-<room または mascot>.log` のパスを返す。 |
+| `WithLogFile` | 起動引数に `-logFile "<パス>"` を足す。 |
+| `MarkUnexpected` | Serene が求めずに終わった回のログ名に `-unexpected` を付ける。失敗したら元のパスのまま。 |
+| `Prune` | このクラスが付けた名前のファイルだけを対象に、通常・予期しない終了それぞれ新しい 20 件を残して古いものを消す。 |
+| `FormatExitCodeHex` | 終了コードを `0xC0000005` の形にする。 |
+| `DescribeExitCode` | 16進の終了コードに、3D で見たことのある意味を添える（例: `0xCFFFFFFF (closed by Windows as not responding)`）。 |
+
+## desktop/Serene.App/Services/RendererHangTracker.cs
+
+[ソース](../desktop/Serene.App/Services/RendererHangTracker.cs)
+
+3D の応答確認の結果から、ログに書く時点を決める（Windows を呼ばないのでテストできる）。起動後 15 秒は読み込み中として数えない。
+
+| 関数 | 役割 |
+|---|---|
+| `Observe` | 1回の応答確認の結果を受け取る。応答なしが 2 秒続いたら `NotResponding`、4 秒続いたら `SaveEvidence`（プロセスごとに1回）、報告した後に応答が戻ったら `Recovered` を返す。 |
+| `Silence` | 応答していない時間（応答中は 0）。 |
+
+## desktop/Serene.App/Services/RendererResponsivenessWatch.cs
+
+[ソース](../desktop/Serene.App/Services/RendererResponsivenessWatch.cs)
+
+3D のウィンドウが Windows のメッセージに応答しているかを、別スレッドで 0.5 秒ごとに確かめる（読み取りだけ）。Unity のメインスレッドは描画とメッセージ処理を兼ねるので、止まると 3D が固まり、Windows は「応答なし」として閉じることがある（終了コード 0xCFFFFFFF）。そのとき Unity のログは理由を残さずに終わるため、こちらで記録する。
+
+| 関数 | 役割 |
+|---|---|
+| `Start` | 3D の pid ごとに監視を始める。`Dispose` で止める（3D の終了時）。 |
+| `FindUnityWindow` | プロセスの Unity ウィンドウ（`UnityWndClass`）と、それを持つスレッド（メインスレッド）を探す。 |
+| `DescribeWaitChain` | Windows の Wait Chain Traversal で、スレッドが何を待っているかを1行にする（別のプロセスのスレッド、SendMessage、ロックなど）。たどれない待ち（GPU・カーネルのイベント・I/O）はその旨を書く。 |
+| `DescribeMessageHandling` | Windows が「応答なし」と判断しているか（`IsHungAppWindow`）と、送ったメッセージを 1 秒以内に処理するかを1行にする。3D が動いているのに Windows だけが応答なしと判断している場合と、本当に止まっている場合を見分ける。 |
+| `PruneDumps` | ハング時のダンプ（`renderer-<時刻>-hang-pid<PID>.dmp`）を新しい 5 件だけ残す。 |
+
+応答なしが 2 秒で `session.log` に `Renderer not responding`、4 秒で待ちの内容とミニダンプ（`renderer-logs`）、戻ったら `Renderer responding again` を書く。
 
 ## desktop/Serene.App/Services/RestartPolicy.cs
 
@@ -341,6 +384,19 @@ Named Pipeサーバー。読み取ったバイト列を共通契約で検証し�
 | 関数 | 役割 |
 |---|---|
 | `TrySetSmile` | 笑顔の有効・無効を適用する。未準備等で適用できない場合はfalse。 |
+
+## unity/Assets/Scripts/Diagnostics/MainThreadWatchdog.cs
+
+[ソース](../unity/Assets/Scripts/Diagnostics/MainThreadWatchdog.cs)
+
+製品ビルドの 3D で、メインスレッドがフレームを終えなくなったことと、そのとき何をしていたかを Unity のログに書く。背景のスレッドが、毎フレーム更新される心拍を 0.25 秒ごとに見る。Editor では動かない。環境変数 `SERENE_WATCHDOG=0` で止められる。
+
+| 関数 | 役割 |
+|---|---|
+| `Mark` | メインスレッドがこれから行う処理の名前を記録する（軽い処理）。Windows・GPU・ほかのプロセスを待つかもしれない処理の前に呼ぶ。フレームの段階（Update・LateUpdate・描画・描画後）は自動で記録する。マスコットでは入力の取得、全画面アプリの確認、最前面の維持、座れるウィンドウの列挙、ヒットテストの `ReadPixels` の前に呼んでいる。 |
+| `Describe` | 停止の報告の1行を作る。 |
+
+フレームが 2 秒終わらないと `[Watchdog] main thread has not finished a frame for … s …; last step: …`、止まったままなら 5・10・30・60 秒でもう一度、戻ったら `[Watchdog] main thread is back …` を書く。
 
 ## unity/Assets/Scripts/Diagnostics/LockRenderProbe.cs
 
