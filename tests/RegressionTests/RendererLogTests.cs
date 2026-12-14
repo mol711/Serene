@@ -10,6 +10,8 @@ static class RendererLogTests
         ("renderer log: one file per run, named by start time and mode, passed with -logFile", Sync(RunLogPath)),
         ("renderer log: an unexpected end is marked, and old logs are pruned per kind", Sync(MarkAndPrune)),
         ("renderer log: exit codes are also written in hex", Sync(ExitCodeHex)),
+        ("renderer watch: startup grace, report at 2 s, evidence once at 4 s, recovery", Sync(HangTiming)),
+        ("renderer watch: wait chain of a blocked thread, no Unity window, old dumps pruned", Sync(WatchHelpers)),
     };
 
     static void RunLogPath()
@@ -67,6 +69,68 @@ static class RendererLogTests
         Check(RendererRunLogs.FormatExitCodeHex(-805306369) == "0xCFFFFFFF");
         Check(RendererRunLogs.FormatExitCodeHex(-1) == "0xFFFFFFFF");
     }
+
+    static void HangTiming()
+    {
+        var start = new DateTimeOffset(2026, 12, 14, 16, 0, 0, TimeSpan.Zero);
+        var tracker = new RendererHangTracker(start);
+        Check(tracker.Observe(start.AddSeconds(5), answered: false) == RendererHangEvent.None, "loading is not a hang");
+        Check(tracker.Observe(start.AddSeconds(14), answered: false) == RendererHangEvent.None, "still in the grace");
+        Check(tracker.Observe(start.AddSeconds(16), answered: true) == RendererHangEvent.None, "answers");
+        var t = start.AddSeconds(20);
+        Check(tracker.Observe(t, false) == RendererHangEvent.None, "first silent ping");
+        Check(tracker.Observe(t.AddSeconds(1), false) == RendererHangEvent.None, "1 s");
+        Check(tracker.Observe(t.AddSeconds(2), false) == RendererHangEvent.NotResponding, "reported at 2 s");
+        Check(tracker.Silence(t.AddSeconds(2)) == TimeSpan.FromSeconds(2), "silence");
+        Check(tracker.Observe(t.AddSeconds(3), false) == RendererHangEvent.None, "reported once");
+        Check(tracker.Observe(t.AddSeconds(4), false) == RendererHangEvent.SaveEvidence, "evidence at 4 s");
+        Check(tracker.Observe(t.AddSeconds(9), false) == RendererHangEvent.None, "evidence once");
+        Check(tracker.Observe(t.AddSeconds(10), true) == RendererHangEvent.Recovered, "back");
+        Check(tracker.Silence(t.AddSeconds(10)) == TimeSpan.Zero, "silence cleared");
+        var u = t.AddSeconds(20);
+        tracker.Observe(u, false);
+        Check(tracker.Observe(u.AddSeconds(2), false) == RendererHangEvent.NotResponding, "a second stop is reported");
+        Check(tracker.Observe(u.AddSeconds(5), false) == RendererHangEvent.None, "but no second dump for the same process");
+        Check(tracker.Observe(u.AddSeconds(6), true) == RendererHangEvent.Recovered);
+        var quick = new RendererHangTracker(start);
+        quick.Observe(start.AddSeconds(20), false);
+        Check(quick.Observe(start.AddSeconds(21), true) == RendererHangEvent.None, "a short stop is not logged");
+
+        Check(RendererRunLogs.DescribeExitCode(-805306369) == "0xCFFFFFFF (closed by Windows as not responding)");
+        Check(RendererRunLogs.DescribeExitCode(-1073741819) == "0xC0000005 (access violation)");
+        Check(RendererRunLogs.DescribeExitCode(5) == "0x00000005");
+    }
+
+    static void WatchHelpers()
+    {
+        Check(RendererResponsivenessWatch.FindUnityWindow(Environment.ProcessId, out _) == IntPtr.Zero, "no Unity window here");
+
+        using var gate = new ManualResetEventSlim(false);
+        uint threadId = 0;
+        var blocked = new Thread(() =>
+        {
+            threadId = GetCurrentThreadId();
+            gate.Wait();
+        }) { IsBackground = true };
+        blocked.Start();
+        for (int i = 0; i < 100 && threadId == 0; i++) Thread.Sleep(10);
+        Thread.Sleep(200);
+        string chain = RendererResponsivenessWatch.DescribeWaitChain(threadId);
+        gate.Set();
+        Check(chain.StartsWith($"thread {threadId} in ") && chain.Contains("(pid " + Environment.ProcessId + ")"), chain);
+
+        Temporary(directory =>
+        {
+            for (int i = 1; i <= 7; i++) File.WriteAllText(Path.Combine(directory, $"renderer-20261214-16000{i}-hang-pid1.dmp"), "x");
+            File.WriteAllText(Path.Combine(directory, "renderer-20261214-160000-room.log"), "log");
+            RendererResponsivenessWatch.PruneDumps(directory, keep: 4);
+            string[] left = Directory.GetFiles(directory, "*.dmp").Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray()!;
+            Check(left.Length == 4 && left[0] == "renderer-20261214-160004-hang-pid1.dmp", string.Join(",", left));
+            Check(File.Exists(Path.Combine(directory, "renderer-20261214-160000-room.log")), "logs are not touched");
+        });
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
     static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }
