@@ -454,9 +454,16 @@
                            Margin="{StaticResource ChatQueueNoticeMargin}"
                            TextWrapping="Wrap"
                            Visibility="Collapsed" />
+                <TextBlock x:Name="VoiceStatusText"
+                           Foreground="{StaticResource ChatQueueNoticeTextBrush}"
+                           FontSize="{StaticResource ChatQueueNoticeFontSize}"
+                           Margin="{StaticResource ChatQueueNoticeMargin}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
@@ -470,8 +477,16 @@
                              VerticalScrollBarVisibility="Auto"
                              PreviewKeyDown="DialogueInput_PreviewKeyDown" />
 
-                    <Button x:Name="SendDialogueButton"
+                    <Button x:Name="VoiceInputButton"
                             Grid.Column="1"
+                            Style="{StaticResource ChatSecondaryButtonStyle}"
+                            Margin="{StaticResource ChatSendButtonMargin}"
+                            VerticalAlignment="Bottom"
+                            Visibility="Collapsed"
+                            Click="VoiceInput_Click" />
+
+                    <Button x:Name="SendDialogueButton"
+                            Grid.Column="2"
                             Style="{StaticResource ChatSendButtonStyle}"
                             Margin="{StaticResource ChatSendButtonMargin}"
                             VerticalAlignment="Bottom"

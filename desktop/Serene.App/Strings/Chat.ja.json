@@ -72,5 +72,18 @@
   "emotionAnger": "おこっている",
   "emotionSurprise": "おどろき",
   "emotionCuriosity": "きょうみ",
-  "emotionBoredom": "のんびり"
+  "emotionBoredom": "のんびり",
+  "voiceMicButton": "話す",
+  "voiceStopButton": "止める",
+  "voiceMicTooltip": "押して話し、もう一度押すと送ります",
+  "voiceStarting": "音声認識を準備しています…",
+  "voiceListening": "聞いています…（もう一度押すと送ります）",
+  "voiceTranscribing": "文字にしています…",
+  "voiceNoSpeech": "声が聞き取れませんでした。もう一度話してください",
+  "voiceNoMicrophone": "マイクが見つかりません",
+  "voiceAsrMissing": "音声認識のファイルがありません（tools/voice/README.md の手順で取得してください）",
+  "voiceAsrFailed": "音声認識を使えませんでした",
+  "voiceTtsUnavailable": "読み上げできません。VOICEVOX を起動してください",
+  "voiceTtsNoStyle": "読み上げの声が設定されていません（settings.json の voice.voicevoxStyleId）",
+  "voiceTtsFailed": "読み上げに失敗しました"
 }

@@ -258,7 +258,7 @@ static class WebSearchTests
 
     static void Contract16SearchTypes()
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 6 && ContractVersion.Current == "1.6");
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 7 && ContractVersion.Current == "1.7");
         Check(TaskKinds.IsKnown(TaskKinds.Task) && TaskKinds.IsKnown(TaskKinds.Search) && !TaskKinds.IsKnown("other"));
         Check(SearchOrigins.IsKnown(SearchOrigins.User) && SearchOrigins.IsKnown(SearchOrigins.Auto) && !SearchOrigins.IsKnown("other"));
         Check(TaskFailureReasons.InvalidSearchResult == "invalid_search_result");
