@@ -29,7 +29,7 @@ dotnet run --project .\tests\RegressionTests\RegressionTests.csproj
 
 受け取ったメンバー向けの短い手順は [START_HERE.md](START_HERE.md) にあります。
 
-1. Windowsで Unity Hub と **Unity 6000.6.8f1** を用意し、ライセンスを有効にします。Play確認だけならIL2CPPや.NET SDKは不要です。
+1. Windowsで Unity Hub と **Unity 6000.6.12f1** を用意し、ライセンスを有効にします。Play確認だけならIL2CPPや.NET SDKは不要です。
 2. **`Open-Unity.cmd`** をダブルクリックします。標準場所以外にUnityをインストールした場合は、Hubの「Add」で、この中の **`unity`** フォルダーを選びます。初回はパッケージ取得・インポートの時間がかかります。
 3. 初回の空シーンは `Assets/Scenes/Phase0Renderer.unity` に自動で切り替わります。Playを押します。手動では `Serene > Open Demo Scene` から開けます。
 4. Game画面をクリックして `E` を押すと家具編集モードになります。

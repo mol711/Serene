@@ -11,7 +11,7 @@ Editor for this project first: batch mode cannot open a project that is already 
 powershell -ExecutionPolicy Bypass -File tools\Test-PipeDuplex.ps1
 #>
 param(
-    [string]$UnityPath = "C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Unity.exe",
+    [string]$UnityPath = "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe",
     [string]$LogDirectory = (Join-Path $env:TEMP "Serene-PipeProbe")
 )
 $ErrorActionPreference = "Stop"
