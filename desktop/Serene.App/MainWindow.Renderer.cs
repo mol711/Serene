@@ -37,6 +37,7 @@ public partial class MainWindow
     {
         if (adopt is null && !CanStartRenderer) return;
         bool restartScheduled = false;
+        RendererResponsivenessWatch? responsiveness = null;
         try
         {
             // A started renderer runs in the current setting's mode; a taken-over one in the mode it was started with.
@@ -54,6 +55,9 @@ public partial class MainWindow
                 sessionLog.Append(adopt is null
                     ? $"Renderer started (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}, log {(runLog is null ? "Player.log" : Path.GetFileName(runLog))})."
                     : $"Renderer taken over (pid {renderer.ProcessId?.ToString() ?? "?"}, mode {mode}).");
+                if (renderer.ProcessId is int pid)
+                    responsiveness = RendererResponsivenessWatch.Start(pid, DateTimeOffset.Now,
+                        RendererRunLogs.DirectoryFor(options.SettingsDirectory), message => sessionLog.Append(message));
                 rendererStatusText = settingsStrings.DevRendererRunning;
                 mascotBubble?.SetMascotRunning(mascot);
                 NotifyDeveloperStateChanged();
@@ -64,11 +68,12 @@ public partial class MainWindow
             RendererExit exit = adopt is null
                 ? await renderer.RunAsync(executablePath, onStarted, launchArguments)
                 : await renderer.AttachAsync(adopt, executablePath, onStarted);
+            responsiveness?.Dispose();
             // A run Serene did not end (crash, or the window closed by hand) keeps its log apart from normal runs.
             if (runLog is not null && (!exit.StopRequested || exit.ExitCode != 0))
                 runLog = RendererRunLogs.MarkUnexpected(runLog, message => sessionLog.Append(message));
             sessionLog.Append($"Renderer exited (code {exit.ExitCode}, stopRequested {exit.StopRequested})" +
-                (exit.ExitCode == 0 ? "" : $" = {RendererRunLogs.FormatExitCodeHex(exit.ExitCode)}") +
+                (exit.ExitCode == 0 ? "" : $" = {RendererRunLogs.DescribeExitCode(exit.ExitCode)}") +
                 (runLog is null ? "." : $"; log {Path.GetFileName(runLog)}."));
             rendererStatusText = exit.ExitCode == 0
                 ? settingsStrings.DevRendererStopped
@@ -87,6 +92,7 @@ public partial class MainWindow
         }
         finally
         {
+            responsiveness?.Dispose();
             mascotBubble?.SetMascotRunning(false);
             NotifyDeveloperStateChanged();
             if (!restartScheduled) TryResumeRenderer();

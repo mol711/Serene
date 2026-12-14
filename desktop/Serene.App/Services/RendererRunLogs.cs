@@ -84,4 +84,15 @@ internal static class RendererRunLogs
     // -1073741819 -> "0xC0000005": Windows exit codes are easier to look up in hex.
     public static string FormatExitCodeHex(int exitCode) =>
         "0x" + exitCode.ToString("X8", CultureInfo.InvariantCulture);
+
+    // The hex code and, for codes seen with the renderer, what they mean.
+    public static string DescribeExitCode(int exitCode) => FormatExitCodeHex(exitCode) + exitCode switch
+    {
+        -805306369 => " (closed by Windows as not responding)",
+        -1073741819 => " (access violation)",
+        -1073740791 => " (stack buffer overrun / fail fast)",
+        -1073741571 => " (stack overflow)",
+        -1 => " (killed)",
+        _ => string.Empty,
+    };
 }
