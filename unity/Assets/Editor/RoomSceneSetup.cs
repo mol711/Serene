@@ -30,10 +30,12 @@ public static class RoomSceneSetup
     {
         ("RoomDesk", "room-desk-01", 180f, 212.5f, 180f),         // drawers toward the chair (back wall side)
         ("RoomChair", "room-chair-01", 180.5f, 147.5f, 0f),       // sitter faces the desk and the camera
-        ("RoomBookshelf", "room-bookshelf-01", 115f, 20f, 0f),
-        ("RoomBed", "room-bed-01", 50f, 200f, 180f),              // head by the door wall, foot toward the back
-        ("RoomNightstand", "room-nightstand-01", 127.5f, 280f, 180f),
-        ("RoomDresser", "room-dresser-01", 477.5f, 52f, 90f),       // right wall, between the corner and the window
+        ("RoomBookshelf", "room-bookshelf-01", 115f, 24f, 0f),       // back 4 cm off the back wall
+        // Furniture by a wall keeps clear of the wall trim (skirting 3, chair rail 3.5, window sills 6 cm proud) so it
+        // does not cut into the walls.
+        ("RoomBed", "room-bed-01", 57f, 196f, 180f),              // head by the door wall, foot toward the back
+        ("RoomNightstand", "room-nightstand-01", 132f, 276f, 180f),
+        ("RoomDresser", "room-dresser-01", 473f, 54f, 90f),       // right wall, between the corner and the window
     };
 
     // Camera (room cm) and its vertical field of view.
