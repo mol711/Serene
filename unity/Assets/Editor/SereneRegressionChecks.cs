@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -84,6 +85,9 @@ public static class SereneRegressionChecks
         Check("legacy position-only layout remains readable", TestPositionOnlyLayout);
         Check("current layout with deleted furniture round trips", TestCurrentLayout);
         Check("layout cannot both place and delete the same ID", TestConflictingLayout);
+        Check("upper body layer exists with upper-only avatar mask", TestUpperBodyLayerAndMask);
+        Check("upper body overlay selects Working_Upper and Sitting_Upper and targets zero otherwise", TestUpperBodyOverlayDecision);
+        Check("upper body overlay keeps zero weight when target state has no motion", TestUpperBodyOverlayZeroWeightWithoutMotion);
         Debug.Log($"SERENE_REGRESSION_RESULT: {passed}/{passed + failures.Count} passed");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("; ", failures));
 
@@ -164,6 +168,127 @@ public static class SereneRegressionChecks
         catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { rejected = true; }
         Require(rejected, "Contradictory deleted furniture was accepted.");
     });
+
+    private static void TestUpperBodyLayerAndMask()
+    {
+        const string controllerPath = "Assets/Animator/ShinoAnimator.controller";
+        AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+        Require(controller != null, $"AnimatorController was not found at '{controllerPath}'.");
+
+        AnimatorControllerLayer upperLayer = null;
+        int upperIndex = -1;
+        for (int i = 0; i < controller.layers.Length; i++)
+        {
+            if (controller.layers[i] != null && string.Equals(controller.layers[i].name, UpperBodyOverlay.LayerName, StringComparison.Ordinal))
+            {
+                upperLayer = controller.layers[i];
+                upperIndex = i;
+                break;
+            }
+        }
+
+        Require(upperLayer != null && upperIndex > 0, "ShinoAnimator is missing the 'Upper Body' layer below Base Layer.");
+        Require(upperLayer.blendingMode == AnimatorLayerBlendingMode.Override, "Upper Body layer blending mode must be Override.");
+        Require(Mathf.Approximately(upperLayer.defaultWeight, 0f), "Upper Body layer default weight must be 0.");
+        Require(upperLayer.stateMachine != null, "Upper Body layer has no state machine.");
+
+        var stateNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ChildAnimatorState child in upperLayer.stateMachine.states)
+        {
+            if (child.state != null) stateNames.Add(child.state.name);
+        }
+        Require(stateNames.Contains(UpperBodyOverlay.EmptyStateName), "Upper Body layer is missing state 'Empty'.");
+        Require(stateNames.Contains(UpperBodyOverlay.WorkingUpperStateName), "Upper Body layer is missing state 'Working_Upper'.");
+        Require(stateNames.Contains(UpperBodyOverlay.SittingUpperStateName), "Upper Body layer is missing state 'Sitting_Upper'.");
+        Require(upperLayer.stateMachine.defaultState != null &&
+                string.Equals(upperLayer.stateMachine.defaultState.name, UpperBodyOverlay.EmptyStateName, StringComparison.Ordinal),
+                "Upper Body layer default state must be 'Empty'.");
+
+        AvatarMask mask = upperLayer.avatarMask;
+        Require(mask != null, "Upper Body layer is missing an AvatarMask.");
+
+        AvatarMaskBodyPart[] requiredEnabled =
+        {
+            AvatarMaskBodyPart.Body,
+            AvatarMaskBodyPart.Head,
+            AvatarMaskBodyPart.LeftArm,
+            AvatarMaskBodyPart.RightArm,
+            AvatarMaskBodyPart.LeftFingers,
+            AvatarMaskBodyPart.RightFingers,
+        };
+        foreach (AvatarMaskBodyPart part in requiredEnabled)
+            Require(mask.GetHumanoidBodyPartActive(part), $"UpperBodyMask must enable {part}.");
+
+        AvatarMaskBodyPart[] requiredDisabled =
+        {
+            AvatarMaskBodyPart.Root,
+            AvatarMaskBodyPart.LeftLeg,
+            AvatarMaskBodyPart.RightLeg,
+            AvatarMaskBodyPart.LeftFootIK,
+            AvatarMaskBodyPart.RightFootIK,
+            AvatarMaskBodyPart.LeftHandIK,
+            AvatarMaskBodyPart.RightHandIK,
+        };
+        foreach (AvatarMaskBodyPart part in requiredDisabled)
+            Require(!mask.GetHumanoidBodyPartActive(part), $"UpperBodyMask must disable {part}.");
+    }
+
+    private static void TestUpperBodyOverlayDecision()
+    {
+        int workingHash = Animator.StringToHash("Base Layer.Working");
+        int sittingHash = Animator.StringToHash("Base Layer.Sitting");
+        int idleHash = Animator.StringToHash("Base Layer.Idle");
+        int walkingHash = Animator.StringToHash("Base Layer.Walking");
+        int sitDownHash = Animator.StringToHash("Base Layer.SitDown");
+        int standUpHash = Animator.StringToHash("Base Layer.StandUp");
+
+        UpperBodyOverlay.Decision working = UpperBodyOverlay.Decide(workingHash, false, workingHash, sittingHash, true, true);
+        Require(working.StateName == UpperBodyOverlay.WorkingUpperStateName && Mathf.Approximately(working.TargetWeight, 1f),
+            "Working state must select Working_Upper with target weight 1.");
+
+        UpperBodyOverlay.Decision sitting = UpperBodyOverlay.Decide(sittingHash, false, workingHash, sittingHash, true, true);
+        Require(sitting.StateName == UpperBodyOverlay.SittingUpperStateName && Mathf.Approximately(sitting.TargetWeight, 1f),
+            "Sitting state must select Sitting_Upper with target weight 1.");
+
+        UpperBodyOverlay.Decision workingTransition = UpperBodyOverlay.Decide(workingHash, true, workingHash, sittingHash, true, true);
+        Require(workingTransition.StateName == null && Mathf.Approximately(workingTransition.TargetWeight, 0f),
+            "Base Layer transition during Working must target weight 0.");
+
+        UpperBodyOverlay.Decision sittingTransition = UpperBodyOverlay.Decide(sittingHash, true, workingHash, sittingHash, true, true);
+        Require(sittingTransition.StateName == null && Mathf.Approximately(sittingTransition.TargetWeight, 0f),
+            "Base Layer transition during Sitting must target weight 0.");
+
+        foreach (int otherHash in new[] { idleHash, walkingHash, sitDownHash, standUpHash })
+        {
+            UpperBodyOverlay.Decision other = UpperBodyOverlay.Decide(otherHash, false, workingHash, sittingHash, true, true);
+            Require(other.StateName == null && Mathf.Approximately(other.TargetWeight, 0f),
+                "Non-seated Base Layer states must target weight 0.");
+        }
+
+        Require(Mathf.Abs(UpperBodyOverlay.StepWeight(0f, 1f, 0.125f) - 0.5f) < 1e-4f, "Fade-in half step did not reach 0.5.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0f, 1f, 0.25f), 1f), "Fade-in full step did not reach 1.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(1f, 0f, 0.25f), 0f), "Fade-out full step did not reach 0.");
+    }
+
+    private static void TestUpperBodyOverlayZeroWeightWithoutMotion()
+    {
+        int workingHash = Animator.StringToHash("Base Layer.Working");
+        int sittingHash = Animator.StringToHash("Base Layer.Sitting");
+
+        UpperBodyOverlay.Decision workingNoMotion = UpperBodyOverlay.Decide(workingHash, false, workingHash, sittingHash, false, true);
+        Require(Mathf.Approximately(workingNoMotion.TargetWeight, 0f),
+            "Working_Upper without Motion must keep target weight 0.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0f, workingNoMotion.TargetWeight, 0.25f), 0f),
+            "Weight must remain 0 when Working_Upper has no Motion.");
+
+        UpperBodyOverlay.Decision sittingNoMotion = UpperBodyOverlay.Decide(sittingHash, false, workingHash, sittingHash, true, false);
+        Require(Mathf.Approximately(sittingNoMotion.TargetWeight, 0f),
+            "Sitting_Upper without Motion must keep target weight 0.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0f, sittingNoMotion.TargetWeight, 0.25f), 0f),
+            "Weight must remain 0 when Sitting_Upper has no Motion.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0.5f, sittingNoMotion.TargetWeight, 0.25f), 0f),
+            "Active weight must fade back to 0 when target state has no Motion.");
+    }
 
     private static void WithFile(Action<string> action)
     {
