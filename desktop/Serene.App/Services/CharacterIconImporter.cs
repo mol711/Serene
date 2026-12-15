@@ -31,6 +31,38 @@ internal static class CharacterIconImporter
         }
     }
 
+    // A persona's face or background picture as PNG, shrunk (never enlarged) so its longer side is at most maxSide.
+    public static byte[]? TryConvertPng(string sourcePath, int maxSide, Action<string>? log = null)
+    {
+        try
+        {
+            var info = new FileInfo(sourcePath);
+            if (!info.Exists || info.Length == 0 || info.Length > MaxSourceBytes) return null;
+            using var source = Image.FromFile(sourcePath);
+            double scale = Math.Min(1.0, (double)maxSide / Math.Max(source.Width, source.Height));
+            int w = Math.Max(1, (int)Math.Round(source.Width * scale));
+            int h = Math.Max(1, (int)Math.Round(source.Height * scale));
+            using var bitmap = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.DrawImage(source, 0, 0, w, h);
+            }
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, ImageFormat.Png);
+            return stream.ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or ArgumentException or System.Runtime.InteropServices.ExternalException)
+        {
+            log?.Invoke($"Could not read the picture ({ex.GetType().Name}).");
+            return null;
+        }
+    }
+
     private static byte[] RenderPng(Image source, int size)
     {
         double scale = Math.Min((double)size / source.Width, (double)size / source.Height);

@@ -20,7 +20,7 @@ static class ModelAndPersonaSwitchTests
         ("s2 character modelId validation accepts lowercase alphanumeric/hyphen slugs and rejects invalid forms", Sync(CharacterModelIdValidation)),
         ("s2 persona resolution follows modelPersonas -> default table -> personaId -> mogana and ignores/logs invalid entries", Sync(PersonaResolutionPrecedenceAndInvalidEntries)),
         ("s2 SaveImagePath preserves modelPersonas alongside personaId and unknown keys", Sync(SaveImagePathPreservesModelPersonas)),
-        ("s2 modelId change resends session.start once, skips unchanged persona and keeps persona on Unity disconnect", ModelIdChangeResendsSessionStartOnceAndKeepsOnDisconnect),
+        ("s2 modelId change resends session.start once, skips unchanged persona, keeps persona on Unity disconnect, reloads on request", ModelIdChangeResendsSessionStartOnceAndKeepsOnDisconnect),
         ("s2 persona switch waits for in-flight dialogue reply/failure and queues user message until session.start.ack", PersonaSwitchOrderingWithInFlightDialogueAndPreAckMessage),
         ("s2 headless persona view state swaps assistant display name and history cleanly across persona switches", HeadlessViewStateUpdatesNameAndHistoryOnSwitch),
     };
@@ -347,6 +347,17 @@ static class ModelAndPersonaSwitchTests
         bridge.PushCharacterChange("mogana");
         await WaitUntil(() => coordinator.CurrentPersonaId == "mogana" && personaEvents.Count == 2, "switch back to mogana");
         Check(receivedSessionStarts.Count == 3);
+
+        // Persona settings page saved persona.json: the persona in use is started again once; another persona is not.
+        coordinator.ReloadPersona("shino");
+        await Task.Delay(120);
+        Check(receivedSessionStarts.Count == 3, "reloading a persona not in use sends nothing");
+        coordinator.ReloadPersona("mogana");
+        await WaitUntil(() => receivedSessionStarts.Count == 4, "reload mogana");
+        Check(receivedSessionStarts.ToArray()[3].PersonaId == "mogana" && coordinator.CurrentPersonaId == "mogana", "same persona reloaded");
+        bridge.PushSnapshot("mogana");
+        await Task.Delay(120);
+        Check(receivedSessionStarts.Count == 4, "after the reload, the same persona is not sent again");
 
         await sys.DisposeAsync();
         await Task.WhenAll(serveTask, agentTask).WaitAsync(TimeSpan.FromSeconds(5));

@@ -119,6 +119,24 @@ public partial class ModelsPersonasSectionView : UserControl
         };
         rightPanel.Children.Add(personaCombo);
 
+        // Persona look page (2026-12-15): colours, icon shapes and pictures of the persona chosen on the left.
+        var lookBtn = new Button
+        {
+            Content = s.ModelsLookButton,
+            ToolTip = s.ModelsLookTooltip,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (TryFindResource("ChatSecondaryButtonStyle") is Style lookStyle)
+            lookBtn.Style = lookStyle;
+        if (TryFindResource("SettingsButtonGapMargin") is Thickness lookMargin)
+            lookBtn.Margin = lookMargin;
+        lookBtn.Click += (_, _) =>
+        {
+            if (personaCombo.SelectedValue is string personaId)
+                OpenPersonaLook(personaId);
+        };
+        rightPanel.Children.Add(lookBtn);
+
         if (!row.Bundled)
         {
             var deleteBtn = new Button
@@ -315,6 +333,14 @@ public partial class ModelsPersonasSectionView : UserControl
             isBusy = false;
             Refresh(force: true);
         }
+    }
+
+    private void OpenPersonaLook(string personaId)
+    {
+        if (!PersonaStore.IsValidPersonaId(personaId)) return;
+        HideActionMessages();
+        var dialog = new PersonaLookDialog(host, personaId) { Owner = Window.GetWindow(this) };
+        dialog.ShowDialog();
     }
 
     private void ChooseModelIcon(ModelRosterRowView row)
