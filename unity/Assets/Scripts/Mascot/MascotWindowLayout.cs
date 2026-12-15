@@ -6,6 +6,13 @@ using System.Text.RegularExpressions;
 namespace Serene.Mascot
 {
     // A rectangle in physical screen pixels (Win32 coordinates: y grows downward).
+    public enum FullScreenPlace
+    {
+        None,
+        MascotMonitor,
+        OtherMonitor,
+    }
+
     public readonly struct MascotRect
     {
         public readonly int X;
@@ -218,6 +225,55 @@ namespace Serene.Mascot
         public static bool CoversMonitor(MascotRect other, MascotRect monitor) =>
             other.Width > 0 && other.Height > 0 &&
             other.X <= monitor.X && other.Y <= monitor.Y && other.Right >= monitor.Right && other.Bottom >= monitor.Bottom;
+
+        // Where a full-screen app is, for the mascot (2026-12-11 decision, 2026-12-15): on the mascot's monitor the
+        // mascot hides as before; on another monitor (a game there) it stays and plays along. foreground is the
+        // foreground window's rectangle, or null when it is the desktop, the taskbar or the mascot itself.
+        // systemFullScreen is Windows' own "full-screen D3D app / presentation" state: it does not say which
+        // monitor, so without a window covering another monitor it hides the mascot as before.
+        public static FullScreenPlace ClassifyFullScreen(MascotRect? foreground, bool systemFullScreen, MascotRect mascotMonitor,
+            System.Collections.Generic.IList<MascotRect> monitors, out int otherMonitor)
+        {
+            otherMonitor = -1;
+            if (foreground is MascotRect window)
+            {
+                if (CoversMonitor(window, mascotMonitor)) return FullScreenPlace.MascotMonitor;
+                if (monitors != null)
+                {
+                    for (int i = 0; i < monitors.Count; i++)
+                    {
+                        MascotRect m = monitors[i];
+                        bool same = m.X == mascotMonitor.X && m.Y == mascotMonitor.Y && m.Width == mascotMonitor.Width && m.Height == mascotMonitor.Height;
+                        if (!same && CoversMonitor(window, m))
+                        {
+                            otherMonitor = i;
+                            return FullScreenPlace.OtherMonitor;
+                        }
+                    }
+                }
+            }
+            return systemFullScreen ? FullScreenPlace.MascotMonitor : FullScreenPlace.None;
+        }
+
+        // Which way the character looks to watch the game, as screen directions: x = -1 left / +1 right, y = +1 up /
+        // -1 down. A monitor stacked above or below (sharing at least half of the narrower width) is looked up or down
+        // at; otherwise the character turns left or right.
+        public static void DirectionOf(MascotRect gameMonitor, MascotRect mascotMonitor, out int x, out int y)
+        {
+            x = y = 0;
+            int overlap = System.Math.Min(gameMonitor.Right, mascotMonitor.Right) - System.Math.Max(gameMonitor.X, mascotMonitor.X);
+            int narrower = System.Math.Min(gameMonitor.Width, mascotMonitor.Width);
+            long gameCentreY = (long)gameMonitor.Y * 2 + gameMonitor.Height;
+            long mascotCentreY = (long)mascotMonitor.Y * 2 + mascotMonitor.Height;
+            if (overlap * 2 >= narrower && gameCentreY != mascotCentreY)
+            {
+                y = gameCentreY < mascotCentreY ? 1 : -1;
+                return;
+            }
+            long gameCentreX = (long)gameMonitor.X * 2 + gameMonitor.Width;
+            long mascotCentreX = (long)mascotMonitor.X * 2 + mascotMonitor.Width;
+            x = gameCentreX < mascotCentreX ? -1 : 1;
+        }
 
         // Monitors in reading order (left to right, then top to bottom). Returns the index after the one containing
         // the point, wrapping around; -1 when there is no other monitor.

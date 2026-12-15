@@ -273,25 +273,35 @@ internal static class MascotWindowNative
         SetProp(hWnd, BoxPropHeight, new IntPtr(box.Height));
     }
 
-    // True while another app fills the mascot's monitor (full-screen video, game, slides). The desktop itself,
-    // the taskbar and the mascot window do not count.
-    public static bool FullScreenAppOn(IntPtr own, MascotRect monitor)
+    // Where another app fills a monitor (full-screen video, game, slides): the mascot's monitor, another monitor
+    // (otherMonitor = its rectangle), or none. The desktop itself, the taskbar and the mascot window do not count.
+    public static FullScreenPlace FullScreenApp(IntPtr own, MascotRect monitor, out MascotRect otherMonitor)
     {
-        if (SHQueryUserNotificationState(out int state) == 0 &&
-            (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)) return true;
+        otherMonitor = default;
+        bool system = SHQueryUserNotificationState(out int state) == 0 &&
+            (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE);
+        MascotRect? window = null;
         IntPtr foreground = GetForegroundWindow();
-        if (foreground == IntPtr.Zero || foreground == own) return false;
-        var name = new StringBuilder(64);
-        GetClassName(foreground, name, name.Capacity);
-        switch (name.ToString())
+        if (foreground != IntPtr.Zero && foreground != own)
         {
-            case "Progman":
-            case "WorkerW":
-            case "Shell_TrayWnd":
-            case "Shell_SecondaryTrayWnd":
-                return false;
+            var name = new StringBuilder(64);
+            GetClassName(foreground, name, name.Capacity);
+            switch (name.ToString())
+            {
+                case "Progman":
+                case "WorkerW":
+                case "Shell_TrayWnd":
+                case "Shell_SecondaryTrayWnd":
+                    break;
+                default:
+                    window = GetRect(foreground);
+                    break;
+            }
         }
-        return MascotWindowLayout.CoversMonitor(GetRect(foreground), monitor);
+        var monitors = Monitors();
+        FullScreenPlace place = MascotWindowLayout.ClassifyFullScreen(window, system, monitor, monitors, out int index);
+        if (place == FullScreenPlace.OtherMonitor) otherMonitor = monitors[index];
+        return place;
     }
 
     // Hidden = fully transparent layer and click-through; the bubble reads the property and hides too.
