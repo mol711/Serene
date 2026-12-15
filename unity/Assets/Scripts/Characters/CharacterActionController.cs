@@ -79,6 +79,7 @@ public sealed class CharacterActionController : MonoBehaviour
         animator = GetComponentInChildren<Animator>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
+        EnsureUpperBodyOverlay();
     }
 
     private void EnsureFootIK()
@@ -87,6 +88,14 @@ public sealed class CharacterActionController : MonoBehaviour
         if (animator == null) return;
         footIK = animator.GetComponent<SeatedFootIK>();
         if (footIK == null) footIK = animator.gameObject.AddComponent<SeatedFootIK>();
+    }
+
+    private void EnsureUpperBodyOverlay()
+    {
+        if (animator == null) return;
+        UpperBodyOverlay overlay = animator.GetComponent<UpperBodyOverlay>();
+        if (overlay == null) overlay = animator.gameObject.AddComponent<UpperBodyOverlay>();
+        overlay.Configure(animator, animations);
     }
 
     // Feet on the floor while seated (including sitting down), released while standing up.
@@ -135,6 +144,7 @@ public sealed class CharacterActionController : MonoBehaviour
         animator = GetComponentInChildren<Animator>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
+        EnsureUpperBodyOverlay();
 
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;

@@ -122,6 +122,8 @@ internal interface ISettingsHost
     ModelOperationResult SetVrmModelIcon(string modelId, string picturePath);
     ModelOperationResult ClearVrmModelIcon(string modelId);
     void OpenPersonasFolder(Window owner);
+    // The persona's memory (K1 knowledge base: <persona folder>\kb) in Explorer, so the user can read or delete notes.
+    void OpenPersonaMemoryFolder(Window owner, string personaId);
     // Persona look page (2026-12-15): the persona's colours, icon shapes and pictures; saving repaints at once when
     // it is the persona in use.
     PersonaLookEditState GetPersonaLook(string personaId);

@@ -434,6 +434,9 @@ internal sealed record SettingsStrings
     public string PersonaProfileTopicsHint { get; init; } = "手が空いたときに調べる話題です。1 行に 1 つ、30 文字まで、20 個まで。";
     public string PersonaProfileLoadBundledButton { get; init; } = "同梱の内容を読み込む";
     public string PersonaProfileLoadBundledHint { get; init; } = "Serene に同梱の人格の文章を欄に入れます（保存するまで書き込みません）。";
+    public string PersonaMemoryLabel { get; init; } = "記憶";
+    public string PersonaMemoryOpenButton { get; init; } = "記憶のフォルダーを開く";
+    public string PersonaMemoryHint { get; init; } = "この人格が会話で覚えたこと（notes の .md ファイル）が入っています。ファイルを消すと、次に人格を読み込んだとき（Serene の再起動や人格の切り替え）から忘れます。";
     public string PersonaProfileErrorName { get; init; } = "名前を 1〜40 文字で入れてください。";
     public string PersonaProfileErrorDescription { get; init; } = "人格の説明は 8000 文字までにしてください。";
     public string PersonaProfileErrorTopics { get; init; } = "調べる話題は 1 つ 30 文字まで、20 個までにしてください。";
@@ -919,6 +922,9 @@ internal sealed record SettingsStrings
                 PersonaProfileTopicsHint = ReadString(obj, "personaProfileTopicsHint", Default.PersonaProfileTopicsHint),
                 PersonaProfileLoadBundledButton = ReadString(obj, "personaProfileLoadBundledButton", Default.PersonaProfileLoadBundledButton),
                 PersonaProfileLoadBundledHint = ReadString(obj, "personaProfileLoadBundledHint", Default.PersonaProfileLoadBundledHint),
+                PersonaMemoryLabel = ReadString(obj, "personaMemoryLabel", Default.PersonaMemoryLabel),
+                PersonaMemoryOpenButton = ReadString(obj, "personaMemoryOpenButton", Default.PersonaMemoryOpenButton),
+                PersonaMemoryHint = ReadString(obj, "personaMemoryHint", Default.PersonaMemoryHint),
                 PersonaProfileErrorName = ReadString(obj, "personaProfileErrorName", Default.PersonaProfileErrorName),
                 PersonaProfileErrorDescription = ReadString(obj, "personaProfileErrorDescription", Default.PersonaProfileErrorDescription),
                 PersonaProfileErrorTopics = ReadString(obj, "personaProfileErrorTopics", Default.PersonaProfileErrorTopics),

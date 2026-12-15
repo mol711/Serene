@@ -18,6 +18,9 @@ namespace Serene.Editor.MotionImport
         TurnRight90,        // also creates TurnLeft90 as its mirror
         Turn180,
         SeatTurnRight90,    // also creates SeatTurnLeft90 as its mirror
+        // Upper Body layer overlays while seated (spec 10.5).
+        WorkingUpper,
+        SittingUpper,
     }
 
     /// <summary>
@@ -27,6 +30,11 @@ namespace Serene.Editor.MotionImport
     public static class AnimatorStateAssigner
     {
         public const string ControllerAssetPath = "Assets/Animator/ShinoAnimator.controller";
+        public const string UpperBodyLayerName = "Upper Body";
+        public const string UpperBodyMaskAssetPath = "Assets/Animator/UpperBodyMask.mask";
+        public const string UpperBodyEmptyStateName = "Empty";
+        public const string WorkingUpperStateName = "Working_Upper";
+        public const string SittingUpperStateName = "Sitting_Upper";
 
         public static string ResolveGestureStateName(string clipName)
         {
@@ -87,6 +95,177 @@ namespace Serene.Editor.MotionImport
             return summary.Trim();
         }
 
+        public static bool IsUpperBodyTarget(MotionAssignTarget target) =>
+            target == MotionAssignTarget.WorkingUpper || target == MotionAssignTarget.SittingUpper;
+
+        public static void ConfigureUpperBodyMask(AvatarMask mask)
+        {
+            if (mask == null) throw new ArgumentNullException(nameof(mask));
+            for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
+                mask.SetHumanoidBodyPartActive((AvatarMaskBodyPart)i, false);
+
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.Body, true);
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.Head, true);
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.LeftArm, true);
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.RightArm, true);
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.LeftFingers, true);
+            mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.RightFingers, true);
+        }
+
+        public static AvatarMask EnsureUpperBodyMask()
+        {
+            AvatarMask mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(UpperBodyMaskAssetPath);
+            if (mask != null)
+                return mask;
+
+            EnsureAssetFolderExists("Assets/Animator");
+            mask = new AvatarMask();
+            ConfigureUpperBodyMask(mask);
+            AssetDatabase.CreateAsset(mask, UpperBodyMaskAssetPath);
+            EditorUtility.SetDirty(mask);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[MotionImport] Created AvatarMask at '{UpperBodyMaskAssetPath}'.");
+            return AssetDatabase.LoadAssetAtPath<AvatarMask>(UpperBodyMaskAssetPath) ?? mask;
+        }
+
+        public static AnimatorStateMachine EnsureUpperBodyLayer(AnimatorController controller)
+        {
+            if (controller == null) throw new ArgumentNullException(nameof(controller));
+
+            AvatarMask mask = EnsureUpperBodyMask();
+            AnimatorControllerLayer[] layers = controller.layers;
+            int layerIndex = FindLayerIndex(layers, UpperBodyLayerName);
+            bool layersChanged = false;
+
+            if (layerIndex < 0)
+            {
+                controller.AddLayer(UpperBodyLayerName);
+                layers = controller.layers;
+                layerIndex = FindLayerIndex(layers, UpperBodyLayerName);
+                if (layerIndex < 0)
+                    throw new InvalidOperationException($"Failed to add '{UpperBodyLayerName}' layer to '{ControllerAssetPath}'.");
+
+                AnimatorControllerLayer added = layers[layerIndex];
+                added.avatarMask = mask;
+                added.blendingMode = AnimatorLayerBlendingMode.Override;
+                added.defaultWeight = 0f;
+                added.iKPass = false;
+                added.syncedLayerIndex = -1;
+                layers[layerIndex] = added;
+                layersChanged = true;
+            }
+            else
+            {
+                AnimatorControllerLayer existing = layers[layerIndex];
+                if (existing.avatarMask == null)
+                {
+                    existing.avatarMask = mask;
+                    layers[layerIndex] = existing;
+                    layersChanged = true;
+                }
+                if (existing.stateMachine == null)
+                {
+                    var sm = new AnimatorStateMachine
+                    {
+                        name = UpperBodyLayerName,
+                        hideFlags = HideFlags.HideInHierarchy,
+                    };
+                    AssetDatabase.AddObjectToAsset(sm, controller);
+                    existing.stateMachine = sm;
+                    layers[layerIndex] = existing;
+                    layersChanged = true;
+                }
+            }
+
+            if (layersChanged)
+                controller.layers = layers;
+
+            AnimatorStateMachine upperMachine = controller.layers[layerIndex].stateMachine;
+            AnimatorState emptyState = EnsureUpperBodyState(upperMachine, UpperBodyEmptyStateName, new Vector3(50f, 200f, 0f));
+            if (upperMachine.defaultState == null)
+            {
+                upperMachine.defaultState = emptyState;
+                EditorUtility.SetDirty(upperMachine);
+            }
+            EnsureUpperBodyState(upperMachine, WorkingUpperStateName, new Vector3(50f, 260f, 0f));
+            EnsureUpperBodyState(upperMachine, SittingUpperStateName, new Vector3(50f, 320f, 0f));
+
+            EditorUtility.SetDirty(upperMachine);
+            EditorUtility.SetDirty(controller);
+            return upperMachine;
+        }
+
+        private static AnimatorState EnsureUpperBodyState(AnimatorStateMachine machine, string stateName, Vector3 position)
+        {
+            AnimatorState existing = FindState(machine, stateName);
+            if (existing != null)
+                return existing;
+
+            AnimatorState created = machine.AddState(stateName, position);
+            created.motion = null;
+            EditorUtility.SetDirty(created);
+            EditorUtility.SetDirty(machine);
+            return created;
+        }
+
+        private static string AssignUpperBodyState(AnimatorController controller, AnimationClip clip, MotionAssignTarget target)
+        {
+            AnimatorStateMachine upperMachine = EnsureUpperBodyLayer(controller);
+            string stateName = target == MotionAssignTarget.WorkingUpper ? WorkingUpperStateName : SittingUpperStateName;
+            AnimatorState targetState = FindState(upperMachine, stateName);
+            if (targetState == null)
+                throw new InvalidOperationException($"State '{stateName}' was not found in '{UpperBodyLayerName}' of '{ControllerAssetPath}'.");
+
+            Motion prevMotion = targetState.motion;
+            string prevPath = prevMotion != null ? AssetDatabase.GetAssetPath(prevMotion) : "(none)";
+            string prevGuid = "(none)";
+            long prevLocalId = 0;
+            if (prevMotion != null)
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(prevMotion, out prevGuid, out prevLocalId);
+
+            Debug.Log(
+                $"[MotionImport] Replacing Upper Body state '{stateName}' motion. " +
+                $"PreviousMotion='{(prevMotion != null ? prevMotion.name : "(null)")}', " +
+                $"AssetPath='{prevPath}', GUID='{prevGuid}', LocalFileId={prevLocalId}");
+
+            targetState.motion = clip;
+            EditorUtility.SetDirty(targetState);
+            EditorUtility.SetDirty(upperMachine);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+
+            string summary = $"Replaced '{UpperBodyLayerName}.{stateName}' motion with '{AssetDatabase.GetAssetPath(clip)}' (prev GUID={prevGuid}, localId={prevLocalId}).";
+            Debug.Log($"[MotionImport] {summary}");
+            return summary;
+        }
+
+        private static int FindLayerIndex(AnimatorControllerLayer[] layers, string layerName)
+        {
+            if (layers == null) return -1;
+            for (int i = 0; i < layers.Length; i++)
+            {
+                if (layers[i] != null && string.Equals(layers[i].name, layerName, StringComparison.Ordinal))
+                    return i;
+            }
+            return -1;
+        }
+
+        private static void EnsureAssetFolderExists(string assetFolderPath)
+        {
+            if (AssetDatabase.IsValidFolder(assetFolderPath))
+                return;
+
+            string[] parts = assetFolderPath.Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = $"{current}/{parts[i]}";
+                if (!AssetDatabase.IsValidFolder(next))
+                    AssetDatabase.CreateFolder(current, parts[i]);
+                current = next;
+            }
+        }
+
         public static bool HasGestureState(string clipName)
         {
             AnimatorController controller = LoadController();
@@ -113,7 +292,11 @@ namespace Serene.Editor.MotionImport
                     throw new InvalidOperationException("ShinoAnimator.controller has no layers.");
 
                 AnimatorStateMachine baseMachine = controller.layers[0].stateMachine;
-                if (TryGetSittingStates(target, out string sittingState, out string mirroredState))
+                if (IsUpperBodyTarget(target))
+                {
+                    resultSummary = AssignUpperBodyState(controller, clip, target);
+                }
+                else if (TryGetSittingStates(target, out string sittingState, out string mirroredState))
                 {
                     resultSummary = AssignSittingState(controller, baseMachine, clip, sittingState, mirroredState);
                 }

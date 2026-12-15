@@ -79,6 +79,11 @@
                              VerticalScrollBarVisibility="Auto" TextChanged="Profile_Changed" />
                     <TextBlock x:Name="TopicsHintText" Style="{StaticResource SettingsMutedTextStyle}"
                                Margin="{StaticResource SettingsFormHintMargin}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="MemoryLabelText" Style="{StaticResource SettingsFormFieldLabelStyle}" Margin="0,10,0,4" />
+                    <Button x:Name="OpenMemoryButton" Style="{StaticResource ChatSecondaryButtonStyle}"
+                            HorizontalAlignment="Left" Click="OpenMemory_Click" />
+                    <TextBlock x:Name="MemoryHintText" Style="{StaticResource SettingsMutedTextStyle}"
+                               Margin="{StaticResource SettingsFormHintMargin}" TextWrapping="Wrap" />
 
                     <TextBlock x:Name="AppearanceHeadingText" Style="{StaticResource SettingsHeadingTextStyle}" Margin="0,24,0,8" />
                     <TextBlock x:Name="ColorsHeadingText" Style="{StaticResource SettingsSubheadingTextStyle}" />
