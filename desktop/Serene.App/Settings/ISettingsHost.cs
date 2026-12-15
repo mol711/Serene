@@ -117,6 +117,14 @@ internal interface ISettingsHost
     ModelOperationResult SetVrmModelIcon(string modelId, string picturePath);
     ModelOperationResult ClearVrmModelIcon(string modelId);
     void OpenPersonasFolder(Window owner);
+    // Persona look page (2026-12-15): the persona's colours, icon shapes and pictures; saving repaints at once when
+    // it is the persona in use.
+    PersonaLookEditState GetPersonaLook(string personaId);
+    PersonaLookSaveResult SavePersonaLook(string personaId, PersonaLookSaveRequest request);
+    // The persona's name, description, traits and search topics (persona.json); saving starts the persona in use again
+    // so the AI reads the new text.
+    PersonaProfileEditState GetPersonaProfile(string personaId);
+    PersonaLookSaveResult SavePersonaProfile(string personaId, PersonaProfileDraft draft);
 
     ResidentViewState GetResidentState();
     ResidentSaveResult SetStartWithWindows(bool enabled);

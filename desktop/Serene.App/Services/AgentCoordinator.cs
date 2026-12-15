@@ -213,6 +213,7 @@ internal sealed class AgentCoordinator : IDisposable
     private int activeToolCallCount;
     private string activePersonaId;
     private string? pendingTargetPersonaId;
+    private bool personaReloadRequested;
     private Task? activeSwitchTask;
     private int activeDialogueCount;
     private CancellationToken activeSessionToken;
@@ -284,9 +285,7 @@ internal sealed class AgentCoordinator : IDisposable
         {
             lock (personaGate)
             {
-                return activeSwitchTask is not null ||
-                    (!string.IsNullOrEmpty(pendingTargetPersonaId) &&
-                     !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal));
+                return activeSwitchTask is not null || PendingSwitchNeeded();
             }
         }
     }
@@ -681,9 +680,7 @@ internal sealed class AgentCoordinator : IDisposable
                         }
                     }
 
-                    if (activeSwitchTask is null &&
-                        !string.IsNullOrEmpty(pendingTargetPersonaId) &&
-                        !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                    if (activeSwitchTask is null && PendingSwitchNeeded())
                     {
                         triggerSwitch = true;
                     }
@@ -1546,7 +1543,8 @@ internal sealed class AgentCoordinator : IDisposable
         {
             if (string.Equals(targetPersonaId, activePersonaId, StringComparison.Ordinal) && activeSwitchTask is null)
             {
-                pendingTargetPersonaId = null;
+                // A reload of the same persona waiting for a reply to finish is kept.
+                if (!personaReloadRequested) pendingTargetPersonaId = null;
                 return;
             }
             pendingTargetPersonaId = targetPersonaId;
@@ -1558,6 +1556,26 @@ internal sealed class AgentCoordinator : IDisposable
             TryStartPendingPersonaSwitch();
     }
 
+    // Persona settings page (2026-12-15): persona.json of the persona in use was edited. Agent Core reads it at
+    // session.start, so the same persona is started again (after any reply in progress, like a persona switch).
+    public void ReloadPersona(string personaId)
+    {
+        lock (personaGate)
+        {
+            if (!string.Equals(personaId, activePersonaId, StringComparison.Ordinal)) return;
+            // A switch to another persona is already waiting: that session.start reads persona.json anyway.
+            if (!string.IsNullOrEmpty(pendingTargetPersonaId) && !string.Equals(pendingTargetPersonaId, personaId, StringComparison.Ordinal)) return;
+            pendingTargetPersonaId = personaId;
+            personaReloadRequested = true;
+        }
+        TryStartPendingPersonaSwitch();
+    }
+
+    // Under personaGate: a session.start is needed (another persona, or a reload of the same one).
+    private bool PendingSwitchNeeded() =>
+        !string.IsNullOrEmpty(pendingTargetPersonaId) &&
+        (personaReloadRequested || !string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal));
+
     private void TryStartPendingPersonaSwitch()
     {
         TaskCompletionSource? completion = null;
@@ -1565,10 +1583,10 @@ internal sealed class AgentCoordinator : IDisposable
         {
             if (activeSwitchTask is not null || activeDialogueCount > 0 || Volatile.Read(ref activeChannel) is null)
                 return;
-            if (string.IsNullOrEmpty(pendingTargetPersonaId) ||
-                string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+            if (!PendingSwitchNeeded())
             {
                 pendingTargetPersonaId = null;
+                personaReloadRequested = false;
                 return;
             }
 
@@ -1592,15 +1610,15 @@ internal sealed class AgentCoordinator : IDisposable
                 {
                     channel = Volatile.Read(ref activeChannel);
                     sessionToken = activeSessionToken;
-                    if (channel is null ||
-                        string.IsNullOrEmpty(pendingTargetPersonaId) ||
-                        string.Equals(pendingTargetPersonaId, activePersonaId, StringComparison.Ordinal))
+                    if (channel is null || !PendingSwitchNeeded())
                     {
-                        if (channel is not null) pendingTargetPersonaId = null;
+                        if (channel is not null) { pendingTargetPersonaId = null; personaReloadRequested = false; }
                         activeSwitchTask = null;
                         break;
                     }
-                    targetPersonaId = pendingTargetPersonaId;
+                    targetPersonaId = pendingTargetPersonaId!;
+                    // This session.start also reloads persona.json; a later reload request sets the flag again.
+                    personaReloadRequested = false;
                 }
 
                 string memoryPath;
@@ -1680,7 +1698,9 @@ internal sealed class AgentCoordinator : IDisposable
                         pendingTargetPersonaId = null;
                 }
 
-                log($"Persona switched: {previousPersonaId} -> {targetPersonaId}.");
+                log(string.Equals(previousPersonaId, targetPersonaId, StringComparison.Ordinal)
+                    ? $"Persona reloaded: {targetPersonaId}."
+                    : $"Persona switched: {previousPersonaId} -> {targetPersonaId}.");
                 if (mcpToolHost is not null)
                     await SendToolsChangedAsync(channel, sessionToken).ConfigureAwait(false);
                 PersonaChanged?.Invoke(targetPersonaId);

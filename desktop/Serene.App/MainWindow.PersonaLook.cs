@@ -18,6 +18,48 @@ public partial class MainWindow
         "IconChatStroke", "SerenePersonaFace", "SerenePersonaFaceVisibility"
     };
 
+    private PersonaLookStore PersonaLookFiles =>
+        new(personaStore.PersonasDirectory, Path.Combine(AppContext.BaseDirectory, "Assets", "Personas"));
+
+    PersonaLookEditState ISettingsHost.GetPersonaLook(string personaId) =>
+        PersonaLookFiles.Load(personaId, message => sessionLog.Append(message));
+
+    PersonaLookSaveResult ISettingsHost.SavePersonaLook(string personaId, PersonaLookSaveRequest request)
+    {
+        PersonaLookSaveResult result = PersonaLookFiles.Save(personaId, request, message => sessionLog.Append(message));
+        if (!result.Succeeded) return result;
+        sessionLog.Append($"PersonaLook saved for '{personaId}'.");
+        if (string.Equals(personaId, activePersonaId, StringComparison.Ordinal))
+        {
+            ApplyPersonaLook(personaId);
+            // icon.ico may have changed under the same path.
+            if (characterIconApplied) RefreshCharacterIcon(force: true);
+        }
+        return result;
+    }
+
+    PersonaProfileEditState ISettingsHost.GetPersonaProfile(string personaId) =>
+        new PersonaProfileStore(personaStore.PersonasDirectory, Path.Combine(AppContext.BaseDirectory, "Assets", "Personas"))
+            .Load(personaId, message => sessionLog.Append(message));
+
+    PersonaLookSaveResult ISettingsHost.SavePersonaProfile(string personaId, PersonaProfileDraft draft)
+    {
+        PersonaLookSaveResult result = new PersonaProfileStore(personaStore.PersonasDirectory, Path.Combine(AppContext.BaseDirectory, "Assets", "Personas"))
+            .Save(personaId, draft, message => sessionLog.Append(message));
+        if (!result.Succeeded) return result;
+        sessionLog.Append($"PersonaProfile saved for '{personaId}'.");
+        if (string.Equals(personaId, activePersonaId, StringComparison.Ordinal))
+        {
+            // The chat shows the new name at once; the AI gets the new text with the next session.start.
+            // Re-reading the snapshot redraws the history and drops queued input, so not while a reply is pending.
+            if (personaViewState is not null && !agentCoordinator.HasPendingDialogue)
+                ApplyPersonaSnapshot(personaViewState.LoadPersona(personaId), announceSwitch: false);
+            agentCoordinator.ReloadPersona(personaId);
+        }
+        NotifyModelsPersonasChanged();
+        return result;
+    }
+
     private void ApplyPersonaLook(string personaId)
     {
         PersonaLookSpec look = PersonaLookParser.Load(

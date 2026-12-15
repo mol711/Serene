@@ -326,6 +326,85 @@ internal sealed record SettingsStrings
     public string ModelsIconDialogTitle { get; init; } = "アイコンにする画像を選ぶ";
     public string ModelsIconDialogFilter { get; init; } = "画像 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico";
     public string ModelsErrorInvalidIcon { get; init; } = "画像を読めませんでした。20 MB までの PNG・JPEG・BMP・GIF・ICO を選んでください";
+    public string ModelsLookButton { get; init; } = "人格の設定";
+    public string ModelsLookTooltip { get; init; } = "この人格の名前・説明・性格・話題と、配色・アイコン・顔・背景を変える";
+    public string PersonaLookTitleTemplate { get; init; } = "{name} の設定";
+    public string PersonaLookDescription { get; init; } = "人格の文章と見た目を設定します。人格フォルダ（persona.json・theme.json・icon.ico・face.png・background.png）に保存し、同じ人格を使うモデルすべてに効きます。";
+    public string PersonaLookColorsHeading { get; init; } = "配色";
+    public string PersonaLookPresetLabel { get; init; } = "テーマ";
+    public string PersonaLookPresetDefault { get; init; } = "既定（シャンパンゴールド）";
+    public string PersonaLookPresetYozakura { get; init; } = "夜桜";
+    public string PersonaLookPresetDeepsea { get; init; } = "深海";
+    public string PersonaLookPresetForest { get; init; } = "森";
+    public string PersonaLookPresetSilver { get; init; } = "銀";
+    public string PersonaLookPresetCustom { get; init; } = "カスタム";
+    public string PersonaLookColorsHint { get; init; } = "#RRGGBB の形で入れます。空欄は既定の色です。";
+    public string PersonaLookGoldLabel { get; init; } = "線・アイコン・見出し（2〜3 色のグラデーション）";
+    public string PersonaLookBackgroundLabel { get; init; } = "会話の地（1〜2 色）";
+    public string PersonaLookSidebarLabel { get; init; } = "サイドバー（1〜2 色）";
+    public string PersonaLookBandLabel { get; init; } = "上の帯";
+    public string PersonaLookOuterLabel { get; init; } = "外枠";
+    public string PersonaLookIconsHeading { get; init; } = "アイコンの形";
+    public string PersonaLookPowerIconLabel { get; init; } = "電源";
+    public string PersonaLookSettingsIconLabel { get; init; } = "設定";
+    public string PersonaLookChatIconLabel { get; init; } = "会話";
+    public string PersonaLookShapeDefault { get; init; } = "既定";
+    public string PersonaLookShapeMoon { get; init; } = "三日月";
+    public string PersonaLookShapeStar { get; init; } = "星";
+    public string PersonaLookShapeHeart { get; init; } = "ハート";
+    public string PersonaLookShapeSparkle { get; init; } = "きらめき";
+    public string PersonaLookShapeSliders { get; init; } = "つまみ";
+    public string PersonaLookShapeRoundBubble { get; init; } = "丸い吹き出し";
+    public string PersonaLookShapeLetter { get; init; } = "手紙";
+    public string PersonaLookShapeCustom { get; init; } = "独自の形（パスデータ）";
+    public string PersonaLookCustomPathHint { get; init; } = "24×24 の座標のパスデータ（M・L・C・A・Z と数字）。線で描きます。";
+    public string PersonaLookPicturesHeading { get; init; } = "画像";
+    public string PersonaLookAppIconLabel { get; init; } = "アプリのアイコン";
+    public string PersonaLookAppIconHint { get; init; } = "トレイとウィンドウのアイコンです。追加した VRM に専用のアイコンがあるときは、そちらが優先されます。";
+    public string PersonaLookFaceLabel { get; init; } = "返信の横の顔";
+    public string PersonaLookFaceHint { get; init; } = "なければアプリのアイコンを使います。";
+    public string PersonaLookBackgroundImageLabel { get; init; } = "会話の背景画像";
+    public string PersonaLookOpacityLabel { get; init; } = "背景画像の濃さ";
+    public string PersonaLookChooseButton { get; init; } = "画像を選ぶ";
+    public string PersonaLookRemoveButton { get; init; } = "外す";
+    public string PersonaLookPictureNone { get; init; } = "なし";
+    public string PersonaLookPictureUser { get; init; } = "設定済み";
+    public string PersonaLookPictureBundled { get; init; } = "同梱のもの";
+    public string PersonaLookPictureNew { get; init; } = "新しい画像（保存すると反映）";
+    public string PersonaLookPictureRemoved { get; init; } = "外す（保存すると反映）";
+    public string PersonaLookPreviewHeading { get; init; } = "プレビュー";
+    public string PersonaLookPreviewMessage { get; init; } = "おかえりなさい。今日はどんな一日でしたか？";
+    public string PersonaLookPreviewSidebar { get; init; } = "会話";
+    public string PersonaLookResetButton { get; init; } = "見た目を既定に戻す";
+    public string PersonaLookSaveButton { get; init; } = "保存";
+    public string PersonaLookCancelButton { get; init; } = "キャンセル";
+    public string PersonaLookErrorGold { get; init; } = "線・アイコンの色は 2〜4 色を #RRGGBB の形で入れてください。";
+    public string PersonaLookErrorBackground { get; init; } = "会話の地の色を #RRGGBB の形で入れてください。";
+    public string PersonaLookErrorSidebar { get; init; } = "サイドバーの色を #RRGGBB の形で入れてください。";
+    public string PersonaLookErrorBand { get; init; } = "上の帯の色を #RRGGBB の形で入れてください。";
+    public string PersonaLookErrorOuter { get; init; } = "外枠の色を #RRGGBB の形で入れてください。";
+    public string PersonaLookErrorIconTemplate { get; init; } = "{name}のアイコンの形を読めませんでした。M・L・C・A・Z と数字だけのパスデータにしてください。";
+    public string PersonaLookErrorSaveFailed { get; init; } = "保存できませんでした。人格フォルダに書き込めるか確認してください。";
+    public string PersonaProfileHeading { get; init; } = "人格";
+    public string PersonaProfileNameLabel { get; init; } = "名前";
+    public string PersonaProfileDescriptionLabel { get; init; } = "人格の説明";
+    public string PersonaProfileDescriptionHint { get; init; } = "AI に渡す人格の文章です。生い立ち・性格・話し方・話し方の例などを書きます。保存すると、次の返事から使われます。";
+    public string PersonaProfileTraitsLabel { get; init; } = "性格の数値";
+    public string PersonaProfileTraitsHint { get; init; } = "チェックした項目だけを AI に渡します（0〜1）。";
+    public string PersonaTraitFriendliness { get; init; } = "親しみやすさ";
+    public string PersonaTraitCalmness { get; init; } = "落ち着き";
+    public string PersonaTraitCuriosity { get; init; } = "好奇心";
+    public string PersonaTraitEnergy { get; init; } = "元気さ";
+    public string PersonaTraitPoliteness { get; init; } = "丁寧さ";
+    public string PersonaProfileTopicsLabel { get; init; } = "調べる話題";
+    public string PersonaProfileTopicsHint { get; init; } = "手が空いたときに調べる話題です。1 行に 1 つ、30 文字まで、20 個まで。";
+    public string PersonaProfileLoadBundledButton { get; init; } = "同梱の内容を読み込む";
+    public string PersonaProfileLoadBundledHint { get; init; } = "Serene に同梱の人格の文章を欄に入れます（保存するまで書き込みません）。";
+    public string PersonaProfileErrorName { get; init; } = "名前を 1〜40 文字で入れてください。";
+    public string PersonaProfileErrorDescription { get; init; } = "人格の説明は 8000 文字までにしてください。";
+    public string PersonaProfileErrorTopics { get; init; } = "調べる話題は 1 つ 30 文字まで、20 個までにしてください。";
+    public string PersonaProfileErrorSaveFailed { get; init; } = "人格の文章を保存できませんでした。人格フォルダに書き込めるか確認してください。";
+    public string PersonaLookAppearanceHeading { get; init; } = "見た目";
     public string ModelsUnityStoppedNote { get; init; } = "3D 表示が止まっています";
     public string ModelsOfflineStartupSavedMessage { get; init; } = "3D を開くとこのモデルで始まります";
     public string ModelsBusyMessage { get; init; } = "前の操作が終わるまでお待ちください";
@@ -708,6 +787,85 @@ internal sealed record SettingsStrings
                 ModelsIconDialogTitle = ReadString(obj, "modelsIconDialogTitle", Default.ModelsIconDialogTitle),
                 ModelsIconDialogFilter = ReadString(obj, "modelsIconDialogFilter", Default.ModelsIconDialogFilter),
                 ModelsErrorInvalidIcon = ReadString(obj, "modelsErrorInvalidIcon", Default.ModelsErrorInvalidIcon),
+                ModelsLookButton = ReadString(obj, "modelsLookButton", Default.ModelsLookButton),
+                ModelsLookTooltip = ReadString(obj, "modelsLookTooltip", Default.ModelsLookTooltip),
+                PersonaLookTitleTemplate = ReadString(obj, "personaLookTitleTemplate", Default.PersonaLookTitleTemplate),
+                PersonaLookDescription = ReadString(obj, "personaLookDescription", Default.PersonaLookDescription),
+                PersonaLookColorsHeading = ReadString(obj, "personaLookColorsHeading", Default.PersonaLookColorsHeading),
+                PersonaLookPresetLabel = ReadString(obj, "personaLookPresetLabel", Default.PersonaLookPresetLabel),
+                PersonaLookPresetDefault = ReadString(obj, "personaLookPresetDefault", Default.PersonaLookPresetDefault),
+                PersonaLookPresetYozakura = ReadString(obj, "personaLookPresetYozakura", Default.PersonaLookPresetYozakura),
+                PersonaLookPresetDeepsea = ReadString(obj, "personaLookPresetDeepsea", Default.PersonaLookPresetDeepsea),
+                PersonaLookPresetForest = ReadString(obj, "personaLookPresetForest", Default.PersonaLookPresetForest),
+                PersonaLookPresetSilver = ReadString(obj, "personaLookPresetSilver", Default.PersonaLookPresetSilver),
+                PersonaLookPresetCustom = ReadString(obj, "personaLookPresetCustom", Default.PersonaLookPresetCustom),
+                PersonaLookColorsHint = ReadString(obj, "personaLookColorsHint", Default.PersonaLookColorsHint),
+                PersonaLookGoldLabel = ReadString(obj, "personaLookGoldLabel", Default.PersonaLookGoldLabel),
+                PersonaLookBackgroundLabel = ReadString(obj, "personaLookBackgroundLabel", Default.PersonaLookBackgroundLabel),
+                PersonaLookSidebarLabel = ReadString(obj, "personaLookSidebarLabel", Default.PersonaLookSidebarLabel),
+                PersonaLookBandLabel = ReadString(obj, "personaLookBandLabel", Default.PersonaLookBandLabel),
+                PersonaLookOuterLabel = ReadString(obj, "personaLookOuterLabel", Default.PersonaLookOuterLabel),
+                PersonaLookIconsHeading = ReadString(obj, "personaLookIconsHeading", Default.PersonaLookIconsHeading),
+                PersonaLookPowerIconLabel = ReadString(obj, "personaLookPowerIconLabel", Default.PersonaLookPowerIconLabel),
+                PersonaLookSettingsIconLabel = ReadString(obj, "personaLookSettingsIconLabel", Default.PersonaLookSettingsIconLabel),
+                PersonaLookChatIconLabel = ReadString(obj, "personaLookChatIconLabel", Default.PersonaLookChatIconLabel),
+                PersonaLookShapeDefault = ReadString(obj, "personaLookShapeDefault", Default.PersonaLookShapeDefault),
+                PersonaLookShapeMoon = ReadString(obj, "personaLookShapeMoon", Default.PersonaLookShapeMoon),
+                PersonaLookShapeStar = ReadString(obj, "personaLookShapeStar", Default.PersonaLookShapeStar),
+                PersonaLookShapeHeart = ReadString(obj, "personaLookShapeHeart", Default.PersonaLookShapeHeart),
+                PersonaLookShapeSparkle = ReadString(obj, "personaLookShapeSparkle", Default.PersonaLookShapeSparkle),
+                PersonaLookShapeSliders = ReadString(obj, "personaLookShapeSliders", Default.PersonaLookShapeSliders),
+                PersonaLookShapeRoundBubble = ReadString(obj, "personaLookShapeRoundBubble", Default.PersonaLookShapeRoundBubble),
+                PersonaLookShapeLetter = ReadString(obj, "personaLookShapeLetter", Default.PersonaLookShapeLetter),
+                PersonaLookShapeCustom = ReadString(obj, "personaLookShapeCustom", Default.PersonaLookShapeCustom),
+                PersonaLookCustomPathHint = ReadString(obj, "personaLookCustomPathHint", Default.PersonaLookCustomPathHint),
+                PersonaLookPicturesHeading = ReadString(obj, "personaLookPicturesHeading", Default.PersonaLookPicturesHeading),
+                PersonaLookAppIconLabel = ReadString(obj, "personaLookAppIconLabel", Default.PersonaLookAppIconLabel),
+                PersonaLookAppIconHint = ReadString(obj, "personaLookAppIconHint", Default.PersonaLookAppIconHint),
+                PersonaLookFaceLabel = ReadString(obj, "personaLookFaceLabel", Default.PersonaLookFaceLabel),
+                PersonaLookFaceHint = ReadString(obj, "personaLookFaceHint", Default.PersonaLookFaceHint),
+                PersonaLookBackgroundImageLabel = ReadString(obj, "personaLookBackgroundImageLabel", Default.PersonaLookBackgroundImageLabel),
+                PersonaLookOpacityLabel = ReadString(obj, "personaLookOpacityLabel", Default.PersonaLookOpacityLabel),
+                PersonaLookChooseButton = ReadString(obj, "personaLookChooseButton", Default.PersonaLookChooseButton),
+                PersonaLookRemoveButton = ReadString(obj, "personaLookRemoveButton", Default.PersonaLookRemoveButton),
+                PersonaLookPictureNone = ReadString(obj, "personaLookPictureNone", Default.PersonaLookPictureNone),
+                PersonaLookPictureUser = ReadString(obj, "personaLookPictureUser", Default.PersonaLookPictureUser),
+                PersonaLookPictureBundled = ReadString(obj, "personaLookPictureBundled", Default.PersonaLookPictureBundled),
+                PersonaLookPictureNew = ReadString(obj, "personaLookPictureNew", Default.PersonaLookPictureNew),
+                PersonaLookPictureRemoved = ReadString(obj, "personaLookPictureRemoved", Default.PersonaLookPictureRemoved),
+                PersonaLookPreviewHeading = ReadString(obj, "personaLookPreviewHeading", Default.PersonaLookPreviewHeading),
+                PersonaLookPreviewMessage = ReadString(obj, "personaLookPreviewMessage", Default.PersonaLookPreviewMessage),
+                PersonaLookPreviewSidebar = ReadString(obj, "personaLookPreviewSidebar", Default.PersonaLookPreviewSidebar),
+                PersonaLookResetButton = ReadString(obj, "personaLookResetButton", Default.PersonaLookResetButton),
+                PersonaLookSaveButton = ReadString(obj, "personaLookSaveButton", Default.PersonaLookSaveButton),
+                PersonaLookCancelButton = ReadString(obj, "personaLookCancelButton", Default.PersonaLookCancelButton),
+                PersonaLookErrorGold = ReadString(obj, "personaLookErrorGold", Default.PersonaLookErrorGold),
+                PersonaLookErrorBackground = ReadString(obj, "personaLookErrorBackground", Default.PersonaLookErrorBackground),
+                PersonaLookErrorSidebar = ReadString(obj, "personaLookErrorSidebar", Default.PersonaLookErrorSidebar),
+                PersonaLookErrorBand = ReadString(obj, "personaLookErrorBand", Default.PersonaLookErrorBand),
+                PersonaLookErrorOuter = ReadString(obj, "personaLookErrorOuter", Default.PersonaLookErrorOuter),
+                PersonaLookErrorIconTemplate = ReadString(obj, "personaLookErrorIconTemplate", Default.PersonaLookErrorIconTemplate),
+                PersonaLookErrorSaveFailed = ReadString(obj, "personaLookErrorSaveFailed", Default.PersonaLookErrorSaveFailed),
+                PersonaProfileHeading = ReadString(obj, "personaProfileHeading", Default.PersonaProfileHeading),
+                PersonaProfileNameLabel = ReadString(obj, "personaProfileNameLabel", Default.PersonaProfileNameLabel),
+                PersonaProfileDescriptionLabel = ReadString(obj, "personaProfileDescriptionLabel", Default.PersonaProfileDescriptionLabel),
+                PersonaProfileDescriptionHint = ReadString(obj, "personaProfileDescriptionHint", Default.PersonaProfileDescriptionHint),
+                PersonaProfileTraitsLabel = ReadString(obj, "personaProfileTraitsLabel", Default.PersonaProfileTraitsLabel),
+                PersonaProfileTraitsHint = ReadString(obj, "personaProfileTraitsHint", Default.PersonaProfileTraitsHint),
+                PersonaTraitFriendliness = ReadString(obj, "personaTraitFriendliness", Default.PersonaTraitFriendliness),
+                PersonaTraitCalmness = ReadString(obj, "personaTraitCalmness", Default.PersonaTraitCalmness),
+                PersonaTraitCuriosity = ReadString(obj, "personaTraitCuriosity", Default.PersonaTraitCuriosity),
+                PersonaTraitEnergy = ReadString(obj, "personaTraitEnergy", Default.PersonaTraitEnergy),
+                PersonaTraitPoliteness = ReadString(obj, "personaTraitPoliteness", Default.PersonaTraitPoliteness),
+                PersonaProfileTopicsLabel = ReadString(obj, "personaProfileTopicsLabel", Default.PersonaProfileTopicsLabel),
+                PersonaProfileTopicsHint = ReadString(obj, "personaProfileTopicsHint", Default.PersonaProfileTopicsHint),
+                PersonaProfileLoadBundledButton = ReadString(obj, "personaProfileLoadBundledButton", Default.PersonaProfileLoadBundledButton),
+                PersonaProfileLoadBundledHint = ReadString(obj, "personaProfileLoadBundledHint", Default.PersonaProfileLoadBundledHint),
+                PersonaProfileErrorName = ReadString(obj, "personaProfileErrorName", Default.PersonaProfileErrorName),
+                PersonaProfileErrorDescription = ReadString(obj, "personaProfileErrorDescription", Default.PersonaProfileErrorDescription),
+                PersonaProfileErrorTopics = ReadString(obj, "personaProfileErrorTopics", Default.PersonaProfileErrorTopics),
+                PersonaProfileErrorSaveFailed = ReadString(obj, "personaProfileErrorSaveFailed", Default.PersonaProfileErrorSaveFailed),
+                PersonaLookAppearanceHeading = ReadString(obj, "personaLookAppearanceHeading", Default.PersonaLookAppearanceHeading),
                 ModelsUnityStoppedNote = ReadString(obj, "modelsUnityStoppedNote", Default.ModelsUnityStoppedNote),
                 ModelsOfflineStartupSavedMessage = ReadString(obj, "modelsOfflineStartupSavedMessage", Default.ModelsOfflineStartupSavedMessage),
                 ModelsBusyMessage = ReadString(obj, "modelsBusyMessage", Default.ModelsBusyMessage),
@@ -833,6 +991,60 @@ internal sealed record SettingsStrings
         McpServerLastToolFailureTemplate
             .Replace("{toolName}", toolName ?? string.Empty, StringComparison.Ordinal)
             .Replace("{time}", timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public string FormatPersonaLookTitle(string personaName) =>
+        PersonaLookTitleTemplate.Replace("{name}", personaName ?? string.Empty, StringComparison.Ordinal);
+
+    // Error keys from PersonaLookEditor.Validate / PersonaLookStore.Save.
+    public string FormatPersonaLookError(string errorKey) => errorKey switch
+    {
+        PersonaLookEditor.ErrorGold => PersonaLookErrorGold,
+        PersonaLookEditor.ErrorBackground => PersonaLookErrorBackground,
+        PersonaLookEditor.ErrorSidebar => PersonaLookErrorSidebar,
+        PersonaLookEditor.ErrorBand => PersonaLookErrorBand,
+        PersonaLookEditor.ErrorOuter => PersonaLookErrorOuter,
+        PersonaLookEditor.ErrorPowerIcon => PersonaLookErrorIconTemplate.Replace("{name}", PersonaLookPowerIconLabel, StringComparison.Ordinal),
+        PersonaLookEditor.ErrorSettingsIcon => PersonaLookErrorIconTemplate.Replace("{name}", PersonaLookSettingsIconLabel, StringComparison.Ordinal),
+        PersonaLookEditor.ErrorChatIcon => PersonaLookErrorIconTemplate.Replace("{name}", PersonaLookChatIconLabel, StringComparison.Ordinal),
+        PersonaProfileEditor.ErrorName => PersonaProfileErrorName,
+        PersonaProfileEditor.ErrorDescription => PersonaProfileErrorDescription,
+        PersonaProfileEditor.ErrorTopics => PersonaProfileErrorTopics,
+        PersonaProfileEditor.ErrorSaveFailed => PersonaProfileErrorSaveFailed,
+        _ => PersonaLookErrorSaveFailed,
+    };
+
+    public string PersonaLookPresetName(string presetId) => presetId switch
+    {
+        "default" => PersonaLookPresetDefault,
+        "yozakura" => PersonaLookPresetYozakura,
+        "deepsea" => PersonaLookPresetDeepsea,
+        "forest" => PersonaLookPresetForest,
+        "silver" => PersonaLookPresetSilver,
+        _ => PersonaLookPresetCustom,
+    };
+
+    public string PersonaTraitName(string traitKey) => traitKey switch
+    {
+        "friendliness" => PersonaTraitFriendliness,
+        "calmness" => PersonaTraitCalmness,
+        "curiosity" => PersonaTraitCuriosity,
+        "energy" => PersonaTraitEnergy,
+        "politeness" => PersonaTraitPoliteness,
+        _ => traitKey,
+    };
+
+    public string PersonaLookShapeName(string shapeId) => shapeId switch
+    {
+        "default" => PersonaLookShapeDefault,
+        "moon" => PersonaLookShapeMoon,
+        "star" => PersonaLookShapeStar,
+        "heart" => PersonaLookShapeHeart,
+        "sparkle" => PersonaLookShapeSparkle,
+        "sliders" => PersonaLookShapeSliders,
+        "roundBubble" => PersonaLookShapeRoundBubble,
+        "letter" => PersonaLookShapeLetter,
+        _ => PersonaLookShapeCustom,
+    };
 
     public string FormatModelDeleteConfirm(string displayName) =>
         ModelsDeleteConfirmTemplate.Replace("{name}", displayName ?? string.Empty, StringComparison.Ordinal);
