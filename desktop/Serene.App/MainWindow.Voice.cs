@@ -1,4 +1,5 @@
 #nullable enable
+using System.IO;
 using System.Net.Http;
 using System.Windows;
 using Serene.Desktop.Voice;
@@ -21,40 +22,126 @@ public partial class MainWindow
     private SpeechQueue? speechQueue;
     private bool voiceBusy;
 
+    private bool replyReadAloudHooked;
+
     private void StartVoice()
     {
-        voiceSettings = VoiceSettings.Load(options.SettingsDirectory, message => sessionLog.Append("Voice " + message));
-        sessionLog.Append($"Voice input={voiceSettings.InputEnabled} output={voiceSettings.OutputEnabled} style={voiceSettings.VoicevoxStyleId?.ToString() ?? "-"}");
-
         VoiceInputButton.Content = chatStrings.VoiceMicButton;
         VoiceInputButton.ToolTip = chatStrings.VoiceMicTooltip;
-        VoiceInputButton.Visibility = voiceSettings.InputEnabled ? Visibility.Visible : Visibility.Collapsed;
-
-        if (voiceSettings.InputEnabled)
+        // Hooked once; ReadAloud checks the current settings, so the settings page can turn it on and off.
+        if (dialogueController is not null && !replyReadAloudHooked)
         {
-            asrServer = new AsrServer(voiceSettings, message => sessionLog.Append("Voice " + message));
-            micRecorder = new MicRecorder();
-            micRecorder.MaxLengthReached += () => Dispatcher.InvokeAsync(() => _ = FinishRecordingAsync());
-            // Load the model now so the first utterance does not wait for it.
-            if (AsrServer.CheckFiles(voiceSettings) == AsrStartStatus.Ready)
-                _ = asrServer.EnsureStartedAsync(lifetime.Token).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-        }
-
-        if (voiceSettings.OutputEnabled && dialogueController is not null)
-        {
-            if (voiceSettings.VoicevoxStyleId is int styleId)
-            {
-                voicevox = new VoicevoxClient(voiceSettings.VoicevoxUrl, styleId);
-                speechQueue = new SpeechQueue(voicevox, new NAudioOutput(), SendMouth, message => sessionLog.Append("Voice " + message));
-                speechQueue.Failed += ex => Dispatcher.InvokeAsync(() => ShowVoiceStatus(
-                    ex is HttpRequestException { StatusCode: null } ? chatStrings.VoiceTtsUnavailable : chatStrings.VoiceTtsFailed));
-            }
             dialogueController.ReplyReceived += reply => Dispatcher.InvokeAsync(() => ReadAloud(reply.Text));
+            replyReadAloudHooked = true;
         }
+        ApplyVoiceSettings(VoiceSettings.Load(options.SettingsDirectory, message => sessionLog.Append("Voice " + message)));
+    }
+
+    // Brings the mic button, the ASR process and the read-aloud in line with the settings. Called at start and
+    // when the settings page saves. A running ASR process is kept when input stays on with the same files.
+    private void ApplyVoiceSettings(VoiceSettings next)
+    {
+        VoiceSettings previous = voiceSettings;
+        voiceSettings = next;
+        sessionLog.Append($"Voice input={next.InputEnabled} output={next.OutputEnabled} style={next.VoicevoxStyleId?.ToString() ?? "-"}");
+
+        bool asrUnchanged = asrServer is not null && previous.InputEnabled && next.InputEnabled &&
+            previous.AsrExecutable == next.AsrExecutable && previous.AsrModel == next.AsrModel && previous.AsrThreads == next.AsrThreads;
+        if (!asrUnchanged)
+        {
+            micRecorder?.Dispose();
+            micRecorder = null;
+            if (asrServer is not null)
+            {
+                AsrServer old = asrServer;
+                asrServer = null;
+                _ = Task.Run(async () => await old.DisposeAsync());
+            }
+            if (next.InputEnabled)
+            {
+                asrServer = new AsrServer(next, message => sessionLog.Append("Voice " + message));
+                micRecorder = new MicRecorder();
+                micRecorder.MaxLengthReached += () => Dispatcher.InvokeAsync(() => _ = FinishRecordingAsync());
+                // Load the model now so the first utterance does not wait for it.
+                if (AsrServer.CheckFiles(next) == AsrStartStatus.Ready)
+                    _ = asrServer.EnsureStartedAsync(lifetime.Token).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            }
+            VoiceInputButton.Content = chatStrings.VoiceMicButton;
+            VoiceInputButton.IsEnabled = true;
+        }
+        VoiceInputButton.Visibility = next.InputEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!next.InputEnabled) HideVoiceStatus();
+
+        speechQueue?.Dispose();
+        speechQueue = null;
+        voicevox?.Dispose();
+        voicevox = null;
+        if (next.OutputEnabled && next.VoicevoxStyleId is int styleId)
+        {
+            voicevox = new VoicevoxClient(next.VoicevoxUrl, styleId);
+            speechQueue = new SpeechQueue(voicevox, new NAudioOutput(), SendMouth, message => sessionLog.Append("Voice " + message));
+            speechQueue.Failed += ex => Dispatcher.InvokeAsync(() => ShowVoiceStatus(
+                ex is HttpRequestException { StatusCode: null } ? chatStrings.VoiceTtsUnavailable : chatStrings.VoiceTtsFailed));
+        }
+    }
+
+    VoiceViewState ISettingsHost.GetVoiceState() =>
+        new(voiceSettings.InputEnabled, voiceSettings.OutputEnabled, voiceSettings.VoicevoxStyleId,
+            AsrServer.CheckFiles(voiceSettings) == AsrStartStatus.Ready);
+
+    VoiceSaveResult ISettingsHost.SaveVoiceSettings(bool inputEnabled, bool outputEnabled, int? voicevoxStyleId)
+    {
+        try
+        {
+            settings.SaveVoiceSettings(inputEnabled, outputEnabled, voicevoxStyleId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Could not save voice settings ({ex.GetType().Name}).");
+            return new VoiceSaveResult(false, settingsStrings.VoiceSaveFailed);
+        }
+        // Re-read the file so hand-edited keys (paths, threads, URL) are applied the same way as at start.
+        ApplyVoiceSettings(VoiceSettings.Load(options.SettingsDirectory, message => sessionLog.Append("Voice " + message)));
+        return new VoiceSaveResult(true, settingsStrings.VoiceSaved);
+    }
+
+    async Task<VoicevoxVoicesResult> ISettingsHost.GetVoicevoxVoicesAsync(CancellationToken cancellationToken)
+    {
+        using var client = new VoicevoxClient(voiceSettings.VoicevoxUrl, 0);
+        try
+        {
+            return new VoicevoxVoicesResult(true, await client.GetVoicesAsync(cancellationToken));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            sessionLog.Append("Voice VOICEVOX speakers unavailable: " + ex.GetType().Name);
+            return new VoicevoxVoicesResult(false, Array.Empty<VoicevoxVoice>());
+        }
+    }
+
+    async Task<bool> ISettingsHost.TestVoiceAsync(int voicevoxStyleId, CancellationToken cancellationToken)
+    {
+        speechQueue?.Stop();
+        using var client = new VoicevoxClient(voiceSettings.VoicevoxUrl, voicevoxStyleId);
+        using var queue = new SpeechQueue(client, new NAudioOutput(), SendMouth, message => sessionLog.Append("Voice " + message));
+        Exception? failure = null;
+        queue.Failed += ex => failure = ex;
+        using CancellationTokenRegistration stop = cancellationToken.Register(queue.Stop);
+        try
+        {
+            await queue.SpeakAsync(settingsStrings.VoiceTestSentence);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failure = ex;
+        }
+        if (failure is not null) sessionLog.Append("Voice test read-aloud failed: " + failure.GetType().Name);
+        return failure is null;
     }
 
     private void ReadAloud(string? text)
     {
+        if (!voiceSettings.OutputEnabled) return;
         if (speechQueue is null)
         {
             ShowVoiceStatus(chatStrings.VoiceTtsNoStyle);

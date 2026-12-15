@@ -59,6 +59,17 @@ internal sealed record ResidentViewState(
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 
+internal sealed record VoiceViewState(
+    bool InputEnabled,
+    bool OutputEnabled,
+    int? VoicevoxStyleId,
+    bool AsrFilesReady);
+
+internal sealed record VoiceSaveResult(bool Succeeded, string Message);
+
+// Voices offered by the running VOICEVOX ENGINE; Available is false when it could not be reached.
+internal sealed record VoicevoxVoicesResult(bool Available, IReadOnlyList<Serene.Desktop.Voice.VoicevoxVoice> Voices);
+
 internal interface ISettingsHost
 {
     SettingsStrings SettingsStrings { get; }
@@ -110,4 +121,11 @@ internal interface ISettingsHost
     ResidentViewState GetResidentState();
     ResidentSaveResult SetStartWithWindows(bool enabled);
     ResidentSaveResult SaveResidentSettings(ResidentSettings residentSettings);
+
+    VoiceViewState GetVoiceState();
+    // Saves and applies at once: the mic button, the ASR process and the read-aloud follow the new values.
+    VoiceSaveResult SaveVoiceSettings(bool inputEnabled, bool outputEnabled, int? voicevoxStyleId);
+    Task<VoicevoxVoicesResult> GetVoicevoxVoicesAsync(CancellationToken cancellationToken = default);
+    // Reads a short sentence aloud in the given voice (with the mouth moving); false when VOICEVOX failed.
+    Task<bool> TestVoiceAsync(int voicevoxStyleId, CancellationToken cancellationToken = default);
 }

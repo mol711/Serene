@@ -48,7 +48,15 @@ Serene は VOICEVOX を同梱しません。各自で入れた **VOICEVOX ENGINE
 
 ## 3. 設定でオンにする
 
-`%LOCALAPPDATA%\Serene\settings.json` に `"voice"` を書き足します（他の項目は消さないでください）。
+Serene の設定（歯車）を開き、左の「音声」を選びます。変えた内容はすぐ保存され、Serene を起動し直さなくても反映されます。
+
+| 項目 | 内容 |
+|---|---|
+| 「話す」ボタンで音声入力を使う | 会話欄に「話す」ボタンを出す。音声認識のファイルが無いときは、その案内が出る |
+| 返事を声で読み上げる（VOICEVOX） | 返事を読み上げる。オンにすると VOICEVOX に接続し、声の一覧を読む（VOICEVOX を後から起動したときは「再確認」） |
+| 声 | 読み上げる声（キャラクターとスタイル）。「試しに聞く」で短い文を読み上げる（口も動く） |
+
+画面に出ない細かい項目は、`%LOCALAPPDATA%\Serene\settings.json` の `"voice"` を手で書きます（他の項目は消さないでください）。画面で変えても、これらの値は残ります。
 
 ```json
 {
@@ -62,14 +70,14 @@ Serene は VOICEVOX を同梱しません。各自で入れた **VOICEVOX ENGINE
 
 | 項目 | 意味 | 既定 |
 |---|---|---|
-| `inputEnabled` | 会話欄に「話す」ボタンを出す | `false` |
-| `outputEnabled` | 返事を読み上げる | `false` |
-| `voicevoxStyleId` | 読み上げの声の番号（手順 2 の一覧） | なし（未設定だと読み上げない） |
+| `inputEnabled` | 会話欄に「話す」ボタンを出す（画面の項目と同じ） | `false` |
+| `outputEnabled` | 返事を読み上げる（画面の項目と同じ） | `false` |
+| `voicevoxStyleId` | 読み上げの声の番号（画面の「声」と同じ。手順 2 の一覧） | なし（未設定だと読み上げない） |
 | `voicevoxUrl` | VOICEVOX ENGINE の場所。`127.0.0.1` か `localhost` の `http` だけ受け付ける | `http://127.0.0.1:50021` |
 | `asrExecutable` / `asrModel` | CrispASR とモデルの場所を変えるとき | 手順 1 の置き場所 |
 | `asrThreads` | 音声認識に使う CPU のスレッド数（1〜16） | 4 |
 
-書いたら Serene を起動し直します。
+手で書いたときは、Serene を起動し直すか、設定の「音声」でどれかの項目を切り替えると読み直します。
 
 ## 4. 使い方
 
@@ -85,7 +93,7 @@ Serene は VOICEVOX を同梱しません。各自で入れた **VOICEVOX ENGINE
 | マイクが見つかりません | Windows の「設定 → システム → サウンド」で入力デバイスを確かめる |
 | 声が聞き取れませんでした | もう少し長く、はっきり話す |
 | 読み上げできません。VOICEVOX を起動してください | VOICEVOX を起動する |
-| 読み上げの声が設定されていません | 手順 3 の `voicevoxStyleId` を書く |
+| 読み上げの声が設定されていません | 設定の「音声」で声を選ぶ |
 
 細かい記録は `%LOCALAPPDATA%\Serene\session.log` に、`Voice` で始まる行として残ります（文字にした内容そのものは残さず、長さだけ）。
 
