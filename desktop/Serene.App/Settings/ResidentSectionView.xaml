@@ -83,6 +83,41 @@
             </StackPanel>
         </Border>
 
+        <Border Style="{StaticResource SettingsDevCardStyle}">
+            <StackPanel>
+                <TextBlock x:Name="PowerTitleText"
+                           Style="{StaticResource SettingsSubheadingTextStyle}" />
+                <RadioButton x:Name="PowerMenuRadio"
+                             GroupName="PowerAction"
+                             AutomationProperties.AutomationId="PowerMenuRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <RadioButton x:Name="PowerCloseRendererRadio"
+                             GroupName="PowerAction"
+                             AutomationProperties.AutomationId="PowerCloseRendererRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <RadioButton x:Name="PowerQuitRadio"
+                             GroupName="PowerAction"
+                             AutomationProperties.AutomationId="PowerQuitRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <RadioButton x:Name="PowerToggleRadio"
+                             GroupName="PowerAction"
+                             AutomationProperties.AutomationId="PowerToggleRadio"
+                             FontSize="{StaticResource SettingsBodyFontSize}"
+                             Foreground="{StaticResource SettingsValueTextBrush}"
+                             Checked="ResidentOption_Changed" />
+                <TextBlock x:Name="PowerHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
+            </StackPanel>
+        </Border>
+
         <TextBlock x:Name="ResultText"
                    AutomationProperties.AutomationId="ResidentResultText"
                    Style="{StaticResource SettingsMutedTextStyle}"

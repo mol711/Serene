@@ -1,0 +1,155 @@
+#nullable enable
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace Serene.Desktop;
+
+// A small borderless transparent window with Serene's round icons (ticket F2-4): power and settings at the top
+// left, chat at the bottom right, on the wallpaper or next to the mascot. It never takes the focus and is not in
+// the taskbar or Alt+Tab (tool window). Serene's own windows do not count as "a window over the wallpaper" in the
+// renderer, and tool windows are not seats for the mascot, so the icons change neither.
+internal sealed class DesktopIconWindow : Window
+{
+    public enum Anchor
+    {
+        TopLeft,
+        BottomRight
+    }
+
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x00000080L;
+    private const long WS_EX_NOACTIVATE = 0x08000000L;
+    private const long WS_EX_APPWINDOW = 0x00040000L;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint GW_HWNDPREV = 3;
+    private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_BOTTOM = new(1);
+
+    private readonly StackPanel panel;
+    private IntPtr hwnd;
+
+    public DesktopIconWindow(string title, Orientation orientation, params Button[] buttons)
+    {
+        Title = title;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        panel = new StackPanel { Orientation = orientation, Margin = new Thickness(4) };
+        foreach (Button button in buttons)
+        {
+            button.Margin = new Thickness(4);
+            button.Focusable = false;
+            panel.Children.Add(button);
+        }
+        Content = panel;
+        SourceInitialized += (_, _) =>
+        {
+            hwnd = new WindowInteropHelper(this).Handle;
+            long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+            ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        };
+    }
+
+    // x, y: the corner in screen pixels (physical) that the window's own corner of the same name goes to; the
+    // window stays inside the work area of the monitor there. topmost: above every window (mascot); otherwise just
+    // above the desktop (wallpaper), so ordinary windows cover it.
+    public void ShowAt(int x, int y, Anchor anchor, bool topmost)
+    {
+        // Windows keeps a window at least about 136 px wide: keep the icons at the anchored side of it.
+        panel.HorizontalAlignment = anchor == Anchor.TopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        if (!IsVisible)
+        {
+            Topmost = topmost;
+            Show();
+        }
+        else if (Topmost != topmost)
+        {
+            Topmost = topmost;
+        }
+        if (hwnd == IntPtr.Zero) return;
+        // Twice: moving to a monitor with another scale resizes the window, which moves a bottom-right anchor.
+        for (int i = 0; i < 2; i++)
+        {
+            if (!GetWindowRect(hwnd, out RECT r)) return;
+            int width = r.Right - r.Left, height = r.Bottom - r.Top;
+            int left = anchor == Anchor.TopLeft ? x : x - width;
+            int top = anchor == Anchor.TopLeft ? y : y - height;
+            RECT area = WorkAreaAt(x, y);
+            left = Math.Max(area.Left, Math.Min(left, area.Right - width));
+            top = Math.Max(area.Top, Math.Min(top, area.Bottom - height));
+            IntPtr insertAfter = topmost ? HWND_TOPMOST : JustAboveDesktop();
+            uint flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | (insertAfter == IntPtr.Zero ? SWP_NOZORDER : 0);
+            SetWindowPos(hwnd, insertAfter, left, top, 0, 0, flags);
+            if (!GetWindowRect(hwnd, out RECT after) || after.Right - after.Left == width && after.Bottom - after.Top == height) return;
+        }
+    }
+
+    // The work area (without the taskbar) of the primary monitor, in screen pixels.
+    public static void PrimaryWorkArea(out int left, out int top, out int right, out int bottom)
+    {
+        RECT area = WorkAreaAt(0, 0);
+        left = area.Left;
+        top = area.Top;
+        right = area.Right;
+        bottom = area.Bottom;
+    }
+
+    private static RECT WorkAreaAt(int x, int y)
+    {
+        IntPtr monitor = MonitorFromPoint(new POINT { X = x, Y = y }, MONITOR_DEFAULTTONEAREST);
+        var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
+        return GetMonitorInfo(monitor, ref info) ? info.Work : new RECT { Left = x, Top = y, Right = x + 1, Bottom = y + 1 };
+    }
+
+    // Just above the desktop (Progman, which holds the wallpaper renderer): insert after the window above it.
+    private IntPtr JustAboveDesktop()
+    {
+        IntPtr progman = FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return HWND_BOTTOM;
+        IntPtr above = GetWindow(progman, GW_HWNDPREV);
+        if (above == hwnd) return IntPtr.Zero; // already there
+        return above == IntPtr.Zero ? HWND_BOTTOM : above;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X, Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int Size;
+        public RECT Monitor;
+        public RECT Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string className, string? windowName);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+}

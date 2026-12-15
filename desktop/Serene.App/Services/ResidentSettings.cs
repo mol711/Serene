@@ -21,5 +21,20 @@ internal sealed record ResidentSettings
     // and goes back into the wallpaper when the desktop is clear again.
     public bool AutoMascot { get; init; } = true;
 
+    // What the power icon (wallpaper and mascot, ticket F2-4) does when pressed (PowerActions).
+    public string PowerAction { get; init; } = PowerActions.Menu;
+
     public bool MascotMode => DisplayMode == DisplayModes.Mascot;
+}
+
+// U-10 (2026-12-14): the power icon shows a menu (default), closes 3D, quits Serene or switches wallpaper and mascot.
+internal static class PowerActions
+{
+    public const string Menu = "menu";
+    public const string CloseRenderer = "closeRenderer";
+    public const string QuitSerene = "quitSerene";
+    public const string ToggleDisplay = "toggleDisplay";
+
+    public static bool IsKnown(string? value) =>
+        value is Menu or CloseRenderer or QuitSerene or ToggleDisplay;
 }

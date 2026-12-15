@@ -54,7 +54,8 @@ internal sealed record ResidentViewState(
     bool CloseToTray,
     bool LaunchRendererOnStart,
     string DisplayMode,
-    bool AutoMascot);
+    bool AutoMascot,
+    string PowerAction);
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 

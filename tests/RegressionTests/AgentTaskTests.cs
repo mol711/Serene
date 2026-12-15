@@ -270,8 +270,8 @@ static class AgentTaskTests
 
     static Task Contract15And14Compatibility() => TemporaryAsync(async dir =>
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 7 && ContractVersion.Current == "1.7");
-        Check(ContractVersion.Check("1.7") == VersionCompatibility.Same && ContractVersion.CanConnect("1.7"));
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 8 && ContractVersion.Current == "1.8");
+        Check(ContractVersion.Check("1.8") == VersionCompatibility.Same && ContractVersion.CanConnect("1.8"));
         Check(ContractVersion.Check("1.5") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.5"));
         Check(ContractVersion.Check("1.4") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.4"));
 
@@ -351,7 +351,7 @@ static class AgentTaskTests
             new HelloPayload { Role = PeerRoles.Agent, ContractVersion = "1.4" });
         hello.ContractVersion = "1.4";
         Envelope ack = await peerCh.SendRequestAsync(hello, TimeSpan.FromSeconds(5));
-        Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.7");
+        Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.8");
         await WaitUntil(() => peerGotSessionStart, "1.4 peer receives session.start");
         Check(coordinator.IsReady, "1.4 peer must stay connected");
 

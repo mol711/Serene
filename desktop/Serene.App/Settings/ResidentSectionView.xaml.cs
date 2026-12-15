@@ -35,6 +35,10 @@ public partial class ResidentSectionView : UserControl
             DisplayWallpaperRadio.IsChecked = state.DisplayMode == DisplayModes.Wallpaper;
             DisplayMascotRadio.IsChecked = state.DisplayMode == DisplayModes.Mascot;
             AutoMascotCheckBox.IsChecked = state.AutoMascot;
+            PowerMenuRadio.IsChecked = state.PowerAction == PowerActions.Menu;
+            PowerCloseRendererRadio.IsChecked = state.PowerAction == PowerActions.CloseRenderer;
+            PowerQuitRadio.IsChecked = state.PowerAction == PowerActions.QuitSerene;
+            PowerToggleRadio.IsChecked = state.PowerAction == PowerActions.ToggleDisplay;
         }
         finally
         {
@@ -57,6 +61,12 @@ public partial class ResidentSectionView : UserControl
         DisplayMascotRadio.Content = s.ResidentDisplayMascot;
         AutoMascotText.Text = s.ResidentAutoMascot;
         DisplayModeHintText.Text = s.ResidentDisplayModeHint;
+        PowerTitleText.Text = s.ResidentPowerTitle;
+        PowerMenuRadio.Content = s.ResidentPowerMenu;
+        PowerCloseRendererRadio.Content = s.ResidentPowerCloseRenderer;
+        PowerQuitRadio.Content = s.ResidentPowerQuit;
+        PowerToggleRadio.Content = s.ResidentPowerToggle;
+        PowerHintText.Text = s.ResidentPowerHint;
     }
 
     // Checked/Unchecked (not Click) so that mouse, keyboard and UI Automation toggles all save.
@@ -76,7 +86,11 @@ public partial class ResidentSectionView : UserControl
             DisplayMode = DisplayMascotRadio.IsChecked == true ? DisplayModes.Mascot
                 : DisplayWallpaperRadio.IsChecked == true ? DisplayModes.Wallpaper
                 : DisplayModes.Room,
-            AutoMascot = AutoMascotCheckBox.IsChecked == true
+            AutoMascot = AutoMascotCheckBox.IsChecked == true,
+            PowerAction = PowerCloseRendererRadio.IsChecked == true ? PowerActions.CloseRenderer
+                : PowerQuitRadio.IsChecked == true ? PowerActions.QuitSerene
+                : PowerToggleRadio.IsChecked == true ? PowerActions.ToggleDisplay
+                : PowerActions.Menu
         }));
     }
 

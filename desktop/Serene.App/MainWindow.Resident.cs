@@ -186,7 +186,7 @@ public partial class MainWindow
             }
         }
         return new ResidentViewState(startWithWindows, available, residentSettings.CloseToTray, residentSettings.LaunchRendererOnStart,
-            residentSettings.DisplayMode, residentSettings.AutoMascot);
+            residentSettings.DisplayMode, residentSettings.AutoMascot, residentSettings.PowerAction);
     }
 
     ResidentSaveResult ISettingsHost.SetStartWithWindows(bool enabled)

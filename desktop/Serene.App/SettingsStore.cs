@@ -109,6 +109,10 @@ internal sealed class SettingsStore
     private const string TasksWorkspaceKey = "workspace";
     private const string ResidentDisplayModeKey = "displayMode";
     private const string ResidentAutoMascotKey = "autoMascot";
+    private const string ResidentPowerActionKey = "powerAction";
+    // F2-2: the chat window's own layout (sidebar shown or hidden).
+    private const string ChatWindowKey = "chatWindow";
+    private const string ChatWindowSidebarVisibleKey = "sidebarVisible";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -561,8 +565,18 @@ internal sealed class SettingsStore
             CloseToTray = ReadBool(obj, ResidentCloseToTrayKey, defaults.CloseToTray, log),
             LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log),
             DisplayMode = ReadDisplayMode(obj, defaults.DisplayMode, log),
-            AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log)
+            AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log),
+            PowerAction = ReadPowerAction(obj, defaults.PowerAction, log)
         };
+
+        static string ReadPowerAction(JObject obj, string fallback, Action<string>? log)
+        {
+            if (!obj.TryGetValue(ResidentPowerActionKey, StringComparison.Ordinal, out JToken? value) || value.Type == JTokenType.Null)
+                return fallback;
+            if (value.Type == JTokenType.String && PowerActions.IsKnown((string?)value)) return (string)value!;
+            log?.Invoke($"settings.json 'resident.{ResidentPowerActionKey}' is not a known action; using '{fallback}'.");
+            return fallback;
+        }
 
         static string ReadDisplayMode(JObject obj, string fallback, Action<string>? log)
         {
@@ -587,6 +601,35 @@ internal sealed class SettingsStore
         }
     }
 
+    // Loads chatWindow.sidebarVisible (F2-2). Missing or not a boolean: shown.
+    public bool LoadSidebarVisible(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath)) return true;
+        JObject? root = TryReadObject(log);
+        if (root?[ChatWindowKey] is not JObject obj ||
+            !obj.TryGetValue(ChatWindowSidebarVisibleKey, StringComparison.Ordinal, out JToken? value))
+        {
+            return true;
+        }
+        if (value.Type == JTokenType.Boolean) return (bool)value;
+        log?.Invoke($"settings.json {ChatWindowKey}.{ChatWindowSidebarVisibleKey} is not a boolean; showing the sidebar.");
+        return true;
+    }
+
+    // Saves chatWindow.sidebarVisible while preserving all other keys (and other chatWindow keys).
+    public void SaveSidebarVisible(bool visible)
+    {
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            JObject chatWindow = root[ChatWindowKey] as JObject ?? new JObject();
+            chatWindow[ChatWindowSidebarVisibleKey] = visible;
+            root[ChatWindowKey] = chatWindow;
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
+    }
+
     // Saves "resident" while preserving all other keys in settings.json.
     public void SaveResidentSettings(ResidentSettings residentSettings)
     {
@@ -600,7 +643,8 @@ internal sealed class SettingsStore
                 [ResidentCloseToTrayKey] = residentSettings.CloseToTray,
                 [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
                 [ResidentDisplayModeKey] = residentSettings.DisplayMode,
-                [ResidentAutoMascotKey] = residentSettings.AutoMascot
+                [ResidentAutoMascotKey] = residentSettings.AutoMascot,
+                [ResidentPowerActionKey] = residentSettings.PowerAction
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }

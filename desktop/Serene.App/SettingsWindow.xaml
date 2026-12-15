@@ -7,6 +7,7 @@
         MinHeight="{StaticResource SettingsWindowMinHeight}"
         FontFamily="{StaticResource SettingsFontFamily}"
         Background="{StaticResource SettingsWindowBackgroundBrush}"
+        Foreground="{StaticResource SettingsValueTextBrush}"
         WindowStartupLocation="CenterScreen">
     <Grid>
         <Grid.ColumnDefinitions>

@@ -67,6 +67,9 @@ internal sealed class ChatTurnController
     private readonly Func<bool> isAgentReady;
     private readonly Func<bool> hasPendingPersonaSwitch;
     private readonly Func<string?>? currentAgentPersonaId;
+    // F2-3 (U-9): only one reply is awaited at a time across the big and side conversations. While another
+    // conversation waits, messages here are queued and go out from SendQueuedAsync when that turn ends.
+    private readonly Func<bool> isOtherTurnBusy;
     private readonly List<(string Text, ChatDisplayMessage Bubble)> queuedMessages = new();
     private ChatStrings strings;
     private string? pendingPersonaId;
@@ -78,8 +81,10 @@ internal sealed class ChatTurnController
         ChatStrings? strings = null,
         string initialPersonaId = PersonaStore.DefaultPersonaId,
         string? initialAssistantDisplayName = null,
-        Func<string?>? currentAgentPersonaId = null)
+        Func<string?>? currentAgentPersonaId = null,
+        Func<bool>? isOtherTurnBusy = null)
     {
+        this.isOtherTurnBusy = isOtherTurnBusy ?? (() => false);
         this.sendDialogueAsync = sendDialogueAsync ?? throw new ArgumentNullException(nameof(sendDialogueAsync));
         this.isAgentReady = isAgentReady ?? throw new ArgumentNullException(nameof(isAgentReady));
         this.hasPendingPersonaSwitch = hasPendingPersonaSwitch ?? (() => false);
@@ -97,8 +102,9 @@ internal sealed class ChatTurnController
     public int QueuedCount => queuedMessages.Count;
     public bool IsWaitingForReply { get; private set; }
     public bool IsQueueFull => queuedMessages.Count >= MaxQueuedMessages;
-    public bool ShouldShowQueueFullNotice => IsWaitingForReply && IsQueueFull;
-    public bool CanSend => isAgentReady() && !(IsWaitingForReply && IsQueueFull);
+    public bool ShouldShowQueueFullNotice => IsBusy && IsQueueFull;
+    public bool CanSend => isAgentReady() && !(IsBusy && IsQueueFull);
+    private bool IsBusy => IsWaitingForReply || isOtherTurnBusy();
     public bool CanRetry => !IsWaitingForReply && isAgentReady() && ActiveError is { CanRetry: true };
     public DialogueErrorPresentation? ActiveError { get; private set; }
     public string? LastFailedInputText { get; private set; }
@@ -114,6 +120,8 @@ internal sealed class ChatTurnController
     // A reply for the persona on screen was added to Messages (read-aloud, V2). Not raised for replies that arrive
     // while the persona is switching, nor on failures or cancellation.
     public event Action<DialogueReplyPayload>? ReplyReceived;
+    // A turn ended (reply, failure or cancellation): other conversations may send what they queued.
+    public event Action? TurnFinished;
 
     public void UpdateStrings(ChatStrings nextStrings)
     {
@@ -217,7 +225,7 @@ internal sealed class ChatTurnController
         if (string.IsNullOrEmpty(trimmed))
             return Task.FromResult(ChatSubmitOutcome.Ignored);
 
-        if (IsWaitingForReply)
+        if (IsBusy)
         {
             if (!isAgentReady())
                 return Task.FromResult(ChatSubmitOutcome.AgentUnavailable);
@@ -251,6 +259,24 @@ internal sealed class ChatTurnController
         }
 
         return SendInitialMessageAsync(trimmed, clearInput, tryRestoreInputIfEmpty, cancellationToken);
+    }
+
+    // Sends what was queued while another conversation was waiting (F2-3). Does nothing while any turn is in flight.
+    public async Task SendQueuedAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsWaitingForReply || queuedMessages.Count == 0 || isOtherTurnBusy() || !isAgentReady())
+            return;
+
+        List<(string Text, ChatDisplayMessage Bubble)> batch = queuedMessages.ToList();
+        queuedMessages.Clear();
+        foreach ((_, ChatDisplayMessage bubble) in batch)
+            bubble.IsQueued = false;
+
+        await RunTurnLoopAsync(
+            string.Join("\n", batch.Select(item => item.Text)),
+            batch.Select(item => item.Bubble).ToList(),
+            _ => false,
+            cancellationToken);
     }
 
     public Task<ChatSubmitOutcome> RetryAsync(
@@ -461,6 +487,7 @@ internal sealed class ChatTurnController
             {
                 PersonaSwitchDeferred?.Invoke(nextPersonaId, appendedReplyForPreviousPersona);
             }
+            TurnFinished?.Invoke();
         }
     }
 

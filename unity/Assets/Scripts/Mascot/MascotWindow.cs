@@ -22,6 +22,12 @@ public sealed class MascotWindow : MonoBehaviour
     // The running mascot window (one per process); the pipe uses it for chat instructions.
     public static MascotWindow Current { get; private set; }
 
+    // The cursor came onto the character or left it (debounced), or a drag started or ended: Serene shows its icons
+    // (power, settings, chat) next to the character, and hides them while it is dragged (room.mascotHover,
+    // room.mascotDragging, contract version 1.8; ticket F2-4). Changes of the box alone are not sent: the icons
+    // stay where they appeared instead of following the width that changes with every motion.
+    public static event Action HoverChanged;
+
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
     private IntPtr hWnd;
     private MascotRect window;
@@ -58,7 +64,34 @@ public sealed class MascotWindow : MonoBehaviour
     private float nextSleepCheck;
     private Texture2D probe;
     private readonly WaitForEndOfFrame endOfFrame = new WaitForEndOfFrame();
+    private readonly MascotHoverReport hoverReport = new MascotHoverReport();
+    private MascotRect reportedBox;
 #endif
+
+    // True while the cursor is on the character; box is the character box in screen pixels when it came on.
+    public bool TryGetCursorOnCharacter(out MascotRect characterBox)
+    {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        characterBox = reportedBox;
+        return hWnd != IntPtr.Zero && hoverReport.Reported;
+#else
+        characterBox = default;
+        return false;
+#endif
+    }
+
+    // True while the character is dragged (moved, or Ctrl + drag inside the box).
+    public bool IsDragging
+    {
+        get
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            return hWnd != IntPtr.Zero && hoverReport.Dragging;
+#else
+            return false;
+#endif
+        }
+    }
 
     private void Awake()
     {
@@ -164,6 +197,7 @@ public sealed class MascotWindow : MonoBehaviour
         }
         if (hiddenForFullScreen)
         {
+            ReportHover(false);
             pressing = dragging = false;
             if (!clickThrough) { clickThrough = true; MascotWindowNative.SetClickThrough(hWnd, true); }
             MascotWindowNative.TakeWheelDelta();
@@ -277,6 +311,14 @@ public sealed class MascotWindow : MonoBehaviour
             MainThreadWatchdog.Mark("Mascot.KeepTopmost");
             MascotWindowNative.KeepTopmost(hWnd);
         }
+        ReportHover(hovering);
+    }
+
+    private void ReportHover(bool cursorOnCharacter)
+    {
+        if (!hoverReport.Update(cursorOnCharacter, pressing, pressing && dragging, Time.unscaledTimeAsDouble)) return;
+        reportedBox = box;
+        HoverChanged?.Invoke();
     }
 
     // The box width follows what is drawn (zoom, gestures); the height is the user's.

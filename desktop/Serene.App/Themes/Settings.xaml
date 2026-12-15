@@ -3,44 +3,44 @@
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- ===================================================================
-         1. 色 (Colors) — 設定ウィンドウの配色（白を基調にした簡素なテーマ）
+         1. 色 (Colors) — 設定ウィンドウの配色（会話ウィンドウと同じ、黒に近い地とシャンパンゴールド。F2）
          =================================================================== -->
 
-    <Color x:Key="SettingsWindowBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="SettingsSidebarBackgroundColor">#F7F8FA</Color>
-    <Color x:Key="SettingsSidebarDividerColor">#E2E5EC</Color>
-    <Color x:Key="SettingsSidebarItemTextColor">#2C323D</Color>
-    <Color x:Key="SettingsSidebarItemSelectedTextColor">#1A222D</Color>
-    <Color x:Key="SettingsSidebarItemIconColor">#596070</Color>
-    <Color x:Key="SettingsSidebarItemSelectedIconColor">#2F6396</Color>
-    <Color x:Key="SettingsSidebarItemHoverBackgroundColor">#EEF1F6</Color>
-    <Color x:Key="SettingsSidebarItemSelectedBackgroundColor">#E7F0FA</Color>
+    <Color x:Key="SettingsWindowBackgroundColor">#181317</Color>
+    <Color x:Key="SettingsSidebarBackgroundColor">#241C23</Color>
+    <Color x:Key="SettingsSidebarDividerColor">#E4D3C4</Color>
+    <Color x:Key="SettingsSidebarItemTextColor">#C9B9AC</Color>
+    <Color x:Key="SettingsSidebarItemSelectedTextColor">#F4EADF</Color>
+    <Color x:Key="SettingsSidebarItemIconColor">#A8968A</Color>
+    <Color x:Key="SettingsSidebarItemSelectedIconColor">#E4D3C4</Color>
+    <Color x:Key="SettingsSidebarItemHoverBackgroundColor">#2F252C</Color>
+    <Color x:Key="SettingsSidebarItemSelectedBackgroundColor">#3A2D33</Color>
 
-    <Color x:Key="SettingsContentBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="SettingsHeadingTextColor">#1F2329</Color>
-    <Color x:Key="SettingsSubheadingTextColor">#2C323D</Color>
-    <Color x:Key="SettingsLabelTextColor">#4B5262</Color>
-    <Color x:Key="SettingsValueTextColor">#1F2329</Color>
-    <Color x:Key="SettingsMutedTextColor">#596070</Color>
-    <Color x:Key="SettingsRowDividerColor">#EDF0F5</Color>
-    <Color x:Key="SettingsCardBackgroundColor">#FAFBFD</Color>
-    <Color x:Key="SettingsCardBorderColor">#E2E5EC</Color>
+    <Color x:Key="SettingsContentBackgroundColor">#181317</Color>
+    <Color x:Key="SettingsHeadingTextColor">#F4EADF</Color>
+    <Color x:Key="SettingsSubheadingTextColor">#E4D3C4</Color>
+    <Color x:Key="SettingsLabelTextColor">#C9B9AC</Color>
+    <Color x:Key="SettingsValueTextColor">#EDE3DA</Color>
+    <Color x:Key="SettingsMutedTextColor">#9A8B82</Color>
+    <Color x:Key="SettingsRowDividerColor">#3A2F35</Color>
+    <Color x:Key="SettingsCardBackgroundColor">#211A20</Color>
+    <Color x:Key="SettingsCardBorderColor">#5E4E48</Color>
 
-    <Color x:Key="SettingsStatusOkDotColor">#2E8B57</Color>
-    <Color x:Key="SettingsStatusWarningDotColor">#C98A1C</Color>
-    <Color x:Key="SettingsStatusErrorDotColor">#C93B3B</Color>
-    <Color x:Key="SettingsStatusNeutralDotColor">#7D8596</Color>
-    <Color x:Key="SettingsStatusErrorTextColor">#993636</Color>
-    <Color x:Key="SettingsStatusOkTextColor">#236B43</Color>
-    <Color x:Key="SettingsStatusWarningTextColor">#8F6210</Color>
+    <Color x:Key="SettingsStatusOkDotColor">#7FB58F</Color>
+    <Color x:Key="SettingsStatusWarningDotColor">#D9A955</Color>
+    <Color x:Key="SettingsStatusErrorDotColor">#D9706F</Color>
+    <Color x:Key="SettingsStatusNeutralDotColor">#8A7F7A</Color>
+    <Color x:Key="SettingsStatusErrorTextColor">#F0A8A8</Color>
+    <Color x:Key="SettingsStatusOkTextColor">#A6D3B2</Color>
+    <Color x:Key="SettingsStatusWarningTextColor">#E6C07A</Color>
 
-    <Color x:Key="SettingsInputBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="SettingsInputBorderColor">#C9CFD9</Color>
-    <Color x:Key="SettingsInputFocusBorderColor">#2F6396</Color>
-    <Color x:Key="SettingsInputTextColor">#1F2329</Color>
-    <Color x:Key="SettingsInputPlaceholderColor">#8C94A4</Color>
-    <Color x:Key="SettingsBadgeBackgroundColor">#EEF1F6</Color>
-    <Color x:Key="SettingsBadgeTextColor">#3E4656</Color>
+    <Color x:Key="SettingsInputBackgroundColor">#140F13</Color>
+    <Color x:Key="SettingsInputBorderColor">#5E4E48</Color>
+    <Color x:Key="SettingsInputFocusBorderColor">#CDB6A4</Color>
+    <Color x:Key="SettingsInputTextColor">#EDE3DA</Color>
+    <Color x:Key="SettingsInputPlaceholderColor">#7F716A</Color>
+    <Color x:Key="SettingsBadgeBackgroundColor">#3A2F35</Color>
+    <Color x:Key="SettingsBadgeTextColor">#C9B9AC</Color>
 
     <!-- ===================================================================
          2. ブラシ (Brushes)
@@ -86,7 +86,7 @@
          3. フォントと文字サイズ (Fonts & Sizes)
          =================================================================== -->
 
-    <FontFamily x:Key="SettingsFontFamily">Yu Gothic UI, Meiryo UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="SettingsFontFamily">Georgia, Yu Mincho, MS Mincho</FontFamily>
     <sys:Double x:Key="SettingsHeadingFontSize">18</sys:Double>
     <sys:Double x:Key="SettingsSubheadingFontSize">13</sys:Double>
     <sys:Double x:Key="SettingsSidebarFontSize">13</sys:Double>
@@ -452,6 +452,100 @@
         <Setter Property="BorderBrush" Value="{StaticResource SettingsInputBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="{StaticResource SettingsFormInputPadding}" />
+        <!-- The default ComboBox chrome ignores Background, so the dark theme (F2) needs its own template. -->
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ComboBoxItem">
+                    <Setter Property="Foreground" Value="{StaticResource SettingsInputTextBrush}" />
+                    <Setter Property="Padding" Value="10,6" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ComboBoxItem">
+                                <Border x:Name="ItemBg" Background="Transparent" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsHighlighted" Value="True">
+                                        <Setter TargetName="ItemBg" Property="Background" Value="{StaticResource SettingsSidebarItemHoverBackgroundBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="ItemBg" Property="Background" Value="{StaticResource SettingsSidebarItemSelectedBackgroundBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="DropDownToggle"
+                                      Focusable="False"
+                                      ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="ToggleBorder"
+                                            Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                            BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                            BorderThickness="1"
+                                            CornerRadius="6">
+                                        <Path HorizontalAlignment="Right"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0"
+                                              Data="M0,0 L4,4 L8,0"
+                                              Stroke="{StaticResource SettingsSidebarItemSelectedIconBrush}"
+                                              StrokeThickness="1.4" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="ToggleBorder" Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                          ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Left"
+                                          IsHitTestVisible="False" />
+                        <Popup x:Name="PART_Popup"
+                               Placement="Bottom"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade"
+                               IsOpen="{TemplateBinding IsDropDownOpen}">
+                            <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Background="{StaticResource SettingsCardBackgroundBrush}"
+                                    BorderBrush="{StaticResource SettingsInputFocusBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Margin="0,2,0,0">
+                                <ScrollViewer>
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter Property="BorderBrush" Value="{StaticResource SettingsInputFocusBorderBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="SettingsFormMultilineTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource SettingsFormTextBoxStyle}">
