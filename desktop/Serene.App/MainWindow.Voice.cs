@@ -87,7 +87,34 @@ public partial class MainWindow
 
     VoiceViewState ISettingsHost.GetVoiceState() =>
         new(voiceSettings.InputEnabled, voiceSettings.OutputEnabled, voiceSettings.VoicevoxStyleId,
-            AsrServer.CheckFiles(voiceSettings) == AsrStartStatus.Ready);
+            AsrServer.CheckFiles(voiceSettings) == AsrStartStatus.Ready,
+            new VoiceLocations(voiceSettings.AsrExecutable, voiceSettings.AsrModel, voiceSettings.AsrThreads, voiceSettings.VoicevoxUrl));
+
+    VoiceSaveResult ISettingsHost.SaveVoiceLocations(VoiceLocations locations)
+    {
+        VoiceLocationsCheck check = VoiceSettings.CheckLocations(locations, VoiceSettings.Defaults(options.SettingsDirectory),
+            out string? asrExecutable, out string? asrModel, out int? asrThreads, out string? voicevoxUrl);
+        if (check != VoiceLocationsCheck.Ok)
+        {
+            return new VoiceSaveResult(false, check switch
+            {
+                VoiceLocationsCheck.BadUrl => settingsStrings.VoiceUrlInvalid,
+                VoiceLocationsCheck.BadThreads => settingsStrings.VoiceThreadsInvalid,
+                _ => settingsStrings.VoicePathInvalid,
+            });
+        }
+        try
+        {
+            settings.SaveVoiceLocations(asrExecutable, asrModel, asrThreads, voicevoxUrl);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Could not save voice locations ({ex.GetType().Name}).");
+            return new VoiceSaveResult(false, settingsStrings.VoiceSaveFailed);
+        }
+        ApplyVoiceSettings(VoiceSettings.Load(options.SettingsDirectory, message => sessionLog.Append("Voice " + message)));
+        return new VoiceSaveResult(true, settingsStrings.VoiceSaved);
+    }
 
     VoiceSaveResult ISettingsHost.SaveVoiceSettings(bool inputEnabled, bool outputEnabled, int? voicevoxStyleId)
     {

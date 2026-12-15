@@ -6,12 +6,18 @@ namespace Serene.Desktop.Voice;
 
 // The "voice" section of settings.json (V0 3.1, 7). Both features are off by default, so a PC without the models
 // or VOICEVOX behaves exactly as before. The settings page (音声) writes inputEnabled, outputEnabled and voicevoxStyleId
-// through SettingsStore.SaveVoiceSettings; the paths, threads and URL stay hand-edited.
+// through SettingsStore.SaveVoiceSettings, and the paths, threads and URL through SaveVoiceLocations (2026-12-15).
 //   "voice": {
 //     "inputEnabled": true, "outputEnabled": true,
 //     "asrExecutable": "...\\crispasr.exe", "asrModel": "...\\cohere-transcribe-2-nano-q6_k.gguf", "asrThreads": 4,
 //     "voicevoxUrl": "http://127.0.0.1:50021", "voicevoxStyleId": 8
 //   }
+internal enum VoiceLocationsCheck { Ok, BadPath, BadThreads, BadUrl }
+
+// The paths, threads and URL of "voice", editable on the 音声 page since 2026-12-15. A null or empty path means the
+// default under the settings folder; saving the default removes the key.
+internal sealed record VoiceLocations(string? AsrExecutable, string? AsrModel, int AsrThreads, string VoicevoxUrl);
+
 internal sealed record VoiceSettings
 {
     public const string SectionKey = "voice";
@@ -88,6 +94,42 @@ internal sealed record VoiceSettings
             VoicevoxUrl = url.TrimEnd('/'),
             VoicevoxStyleId = styleId
         };
+    }
+
+    // Checks what the 音声 page sends and turns it into what settings.json should hold: null where the value is the
+    // default (the key is then removed), so a later change of the default still applies.
+    public static VoiceLocationsCheck CheckLocations(
+        VoiceLocations input, VoiceSettings defaults,
+        out string? asrExecutable, out string? asrModel, out int? asrThreads, out string? voicevoxUrl)
+    {
+        asrExecutable = asrModel = voicevoxUrl = null;
+        asrThreads = null;
+        if (input is null) return VoiceLocationsCheck.BadPath;
+
+        if (!TryPath(input.AsrExecutable, defaults.AsrExecutable, out asrExecutable)) return VoiceLocationsCheck.BadPath;
+        if (!TryPath(input.AsrModel, defaults.AsrModel, out asrModel)) return VoiceLocationsCheck.BadPath;
+        if (input.AsrThreads is < 1 or > 16) return VoiceLocationsCheck.BadThreads;
+        asrThreads = input.AsrThreads == defaults.AsrThreads ? null : input.AsrThreads;
+
+        string url = (input.VoicevoxUrl ?? string.Empty).Trim();
+        if (url.Length == 0) url = defaults.VoicevoxUrl;
+        if (!IsLoopbackHttpUrl(url)) return VoiceLocationsCheck.BadUrl;
+        url = url.TrimEnd('/');
+        voicevoxUrl = string.Equals(url, defaults.VoicevoxUrl, StringComparison.OrdinalIgnoreCase) ? null : url;
+        return VoiceLocationsCheck.Ok;
+
+        static bool TryPath(string? value, string defaultPath, out string? stored)
+        {
+            stored = null;
+            string text = (value ?? string.Empty).Trim().Trim('"');
+            if (text.Length == 0) return true;
+            if (!Path.IsPathFullyQualified(text)) return false;
+            string full;
+            try { full = Path.GetFullPath(text); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+            stored = string.Equals(full, Path.GetFullPath(defaultPath), StringComparison.OrdinalIgnoreCase) ? null : full;
+            return true;
+        }
     }
 
     // Audio never leaves this PC: only loopback HTTP endpoints are accepted.
