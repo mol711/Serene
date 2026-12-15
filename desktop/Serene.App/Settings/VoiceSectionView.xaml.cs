@@ -31,6 +31,7 @@ public partial class VoiceSectionView : UserControl
     // Shows the saved values at once, then asks VOICEVOX for its voices.
     public void Refresh()
     {
+        ShowLocations();
         ShowState();
         _ = LoadVoicesAsync();
     }
@@ -47,6 +48,16 @@ public partial class VoiceSectionView : UserControl
         StyleLabelText.Text = s.VoiceStyleLabel;
         TestButton.Content = s.VoiceTestButton;
         CreditHintText.Text = s.VoiceCreditHint;
+        LocationsTitleText.Text = s.VoiceLocationsTitle;
+        AsrExecutableLabelText.Text = s.VoiceAsrExecutableLabel;
+        AsrModelLabelText.Text = s.VoiceAsrModelLabel;
+        AsrThreadsLabelText.Text = s.VoiceAsrThreadsLabel;
+        VoicevoxUrlLabelText.Text = s.VoiceVoicevoxUrlLabel;
+        AsrExecutableBrowseButton.Content = s.VoiceBrowseButton;
+        AsrModelBrowseButton.Content = s.VoiceBrowseButton;
+        LocationsHintText.Text = s.VoiceLocationsHint;
+        LocationsSaveButton.Content = s.VoiceLocationsSaveButton;
+        LocationsResetButton.Content = s.VoiceLocationsResetButton;
     }
 
     private void ShowState()
@@ -133,6 +144,57 @@ public partial class VoiceSectionView : UserControl
         ShowResult(message);
         // Reflect what was actually saved (a failed change goes back to the stored value).
         ShowState();
+    }
+
+    // The text boxes keep what the user typed until 保存; Refresh and a successful save show what is in effect.
+    private void ShowLocations()
+    {
+        VoiceLocations? locations = host.GetVoiceState().Locations;
+        if (locations is null) return;
+        AsrExecutableTextBox.Text = locations.AsrExecutable ?? string.Empty;
+        AsrModelTextBox.Text = locations.AsrModel ?? string.Empty;
+        AsrThreadsTextBox.Text = locations.AsrThreads.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        VoicevoxUrlTextBox.Text = locations.VoicevoxUrl;
+    }
+
+    private void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsStrings s = host.SettingsStrings;
+        TextBox target = sender == AsrModelBrowseButton ? AsrModelTextBox : AsrExecutableTextBox;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = sender == AsrModelBrowseButton ? s.VoiceModelFilter : s.VoiceExecutableFilter,
+            CheckFileExists = true
+        };
+        string current = (target.Text ?? string.Empty).Trim();
+        try
+        {
+            string? folder = current.Length > 0 ? System.IO.Path.GetDirectoryName(current) : null;
+            if (folder is not null && System.IO.Directory.Exists(folder)) dialog.InitialDirectory = folder;
+        }
+        catch (ArgumentException) { }
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) target.Text = dialog.FileName;
+    }
+
+    private void LocationsSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse((AsrThreadsTextBox.Text ?? string.Empty).Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int threads))
+            threads = 0; // rejected by the host with the threads message
+        SaveLocations(new VoiceLocations(AsrExecutableTextBox.Text, AsrModelTextBox.Text, threads, VoicevoxUrlTextBox.Text ?? string.Empty));
+    }
+
+    private void LocationsReset_Click(object sender, RoutedEventArgs e) =>
+        SaveLocations(new VoiceLocations(null, null, new VoiceSettings().AsrThreads, VoiceSettings.DefaultVoicevoxUrl));
+
+    private void SaveLocations(VoiceLocations locations)
+    {
+        VoiceSaveResult result = host.SaveVoiceLocations(locations);
+        ShowResult(result.Message);
+        if (!result.Succeeded) return;
+        ShowLocations();
+        ShowState();
+        _ = LoadVoicesAsync();
     }
 
     private async void Recheck_Click(object sender, RoutedEventArgs e) => await LoadVoicesAsync();

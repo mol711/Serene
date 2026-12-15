@@ -91,13 +91,13 @@ internal static class ModelProviderFactory
         {
             // Legacy compatibility: when "ai" is absent from settings.json, use Gemini with env vars
             // (while still honoring a key saved in secrets.dat if present).
-            return new GeminiModelProvider(
+            return WithRetry(new GeminiModelProvider(
                 messageHandler: messageHandler,
                 apiKeyProvider: () => secretsStore.ResolveApiKey(AiProviderIds.Gemini, log).Value,
                 modelProvider: GeminiModelProvider.ResolveModelFromEnvironment,
                 defaultTimeoutMsProvider: LlmDialogueResponder.ResolveTimeoutMsFromEnvironment,
                 endpointUrl: GeminiModelProvider.DefaultEndpointUrl,
-                log: log);
+                log: log), LlmDialogueResponder.ResolveTimeoutMsFromEnvironment, log);
         }
 
         string providerId = AiProviderIds.Normalize(settings.Provider);
@@ -105,7 +105,7 @@ internal static class ModelProviderFactory
         string effectiveModel = ResolveEffectiveModel(settings);
         int timeoutMs = ResolveEffectiveTimeoutMs(settings);
 
-        return CreateCore(
+        IModelProvider provider = CreateCore(
             providerId: providerId,
             endpointUrl: effectiveEndpoint,
             modelName: effectiveModel,
@@ -114,7 +114,14 @@ internal static class ModelProviderFactory
             messageHandler: messageHandler,
             openAiFormatCache: openAiFormatCache,
             log: log);
+        // The CLI providers have no HTTP status to retry on.
+        return AiProviderIds.IsCli(providerId) ? provider : WithRetry(provider, () => timeoutMs, log);
     }
+
+    // Chat replies retry a busy service (429 rate limit, 503) within the same timeout (RetryingModelProvider).
+    // The connection test (CreateForDraft) does not, so it shows the service's first answer.
+    private static IModelProvider WithRetry(IModelProvider provider, Func<int> defaultTimeoutMs, Action<string>? log) =>
+        new RetryingModelProvider(provider, defaultTimeoutMs, log);
 
     // Creates a temporary IModelProvider for unsaved draft values (e.g., A-6 connection test).
     public static IModelProvider CreateForDraft(

@@ -58,6 +58,9 @@ internal sealed class PersonaStore
 
     public string PersonasDirectory => Path.GetFullPath(Path.Combine(settingsDirectory, "personas"));
 
+    // The persona's memory notes (K1 knowledge base, message-contract 5.4): <persona folder>\kb.
+    public static string MemoryDirectoryOf(string personaDirectory) => Path.Combine(personaDirectory, "kb");
+
     public IReadOnlyList<PersonaOptionInfo> ListAvailablePersonas(IEnumerable<string>? extraPersonaIds = null)
     {
         var ids = new List<string>();

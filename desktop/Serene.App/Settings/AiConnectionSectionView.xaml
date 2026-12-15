@@ -189,11 +189,22 @@
                                  Grid.Column="0"
                                  IsReadOnly="True"
                                  Style="{StaticResource SettingsFormTextBoxStyle}" />
-                        <Button x:Name="OpenTaskWorkspaceButton"
-                                Grid.Column="1"
-                                Style="{StaticResource ChatSecondaryButtonStyle}"
-                                Margin="{StaticResource SettingsFormInlineGapMargin}"
-                                Click="OpenTaskWorkspace_Click" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button x:Name="ChooseTaskWorkspaceButton"
+                                    AutomationProperties.AutomationId="ChooseTaskWorkspaceButton"
+                                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                                    Margin="{StaticResource SettingsFormInlineGapMargin}"
+                                    Click="ChooseTaskWorkspace_Click" />
+                            <Button x:Name="ResetTaskWorkspaceButton"
+                                    AutomationProperties.AutomationId="ResetTaskWorkspaceButton"
+                                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                                    Margin="{StaticResource SettingsFormInlineGapMargin}"
+                                    Click="ResetTaskWorkspace_Click" />
+                            <Button x:Name="OpenTaskWorkspaceButton"
+                                    Style="{StaticResource ChatSecondaryButtonStyle}"
+                                    Margin="{StaticResource SettingsFormInlineGapMargin}"
+                                    Click="OpenTaskWorkspace_Click" />
+                        </StackPanel>
                     </Grid>
                     <TextBlock x:Name="TasksWorkspaceHintText"
                                Style="{StaticResource SettingsMutedTextStyle}"

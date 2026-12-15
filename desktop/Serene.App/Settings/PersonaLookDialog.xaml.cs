@@ -107,6 +107,9 @@ public partial class PersonaLookDialog : Window
         TraitsHintText.Text = s.PersonaProfileTraitsHint;
         TopicsLabelText.Text = s.PersonaProfileTopicsLabel;
         TopicsHintText.Text = s.PersonaProfileTopicsHint;
+        MemoryLabelText.Text = s.PersonaMemoryLabel;
+        OpenMemoryButton.Content = s.PersonaMemoryOpenButton;
+        MemoryHintText.Text = s.PersonaMemoryHint;
         AppearanceHeadingText.Text = s.PersonaLookAppearanceHeading;
         ColorsHeadingText.Text = s.PersonaLookColorsHeading;
         PresetLabelText.Text = s.PersonaLookPresetLabel;
@@ -135,6 +138,9 @@ public partial class PersonaLookDialog : Window
     }
 
     // ---------- persona (persona.json) ----------
+
+    // Opens the persona's memory folder (kb) in Explorer; nothing in this dialog is saved by it.
+    private void OpenMemory_Click(object sender, RoutedEventArgs e) => host.OpenPersonaMemoryFolder(this, personaId);
 
     private void BuildTraitRows()
     {

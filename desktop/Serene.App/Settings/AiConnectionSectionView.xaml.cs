@@ -73,6 +73,8 @@ public partial class AiConnectionSectionView : UserControl
         TasksWorkspaceLabelText.Text = s.TasksWorkspaceLabel;
         TasksWorkspaceHintText.Text = s.TasksWorkspaceHint;
         OpenTaskWorkspaceButton.Content = s.TasksOpenWorkspaceButton;
+        ChooseTaskWorkspaceButton.Content = s.TasksChooseWorkspaceButton;
+        ResetTaskWorkspaceButton.Content = s.TasksResetWorkspaceButton;
     }
 
     private void LoadTaskStateIntoForm(TaskSettingsViewState state)
@@ -86,6 +88,7 @@ public partial class AiConnectionSectionView : UserControl
                 o => string.Equals(o.Id, state.Cli, StringComparison.OrdinalIgnoreCase));
             TasksCliComboBox.SelectedIndex = cliIndex >= 0 ? cliIndex : 0;
             TasksWorkspacePathTextBox.Text = state.WorkspacePath;
+            ResetTaskWorkspaceButton.IsEnabled = state.WorkspaceIsCustom;
             TasksRestartNoticeText.Text = string.Empty;
             TasksRestartNoticeText.Visibility = Visibility.Collapsed;
             TasksFeedbackText.Text = string.Empty;
@@ -130,6 +133,32 @@ public partial class AiConnectionSectionView : UserControl
     private void TasksIdleSearchCheckBox_Changed(object sender, RoutedEventArgs e) => SaveTaskSettingsFromControls();
 
     private void TasksCliComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveTaskSettingsFromControls();
+
+    // A folder the user picks (2026-12-15). The host refuses folders that hold Serene's own files, drives, the whole
+    // user profile, Windows folders and folders with their own .git or .agents.
+    private void ChooseTaskWorkspace_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = host.SettingsStrings.TasksWorkspaceLabel,
+            InitialDirectory = TasksWorkspacePathTextBox.Text
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        ApplyTaskWorkspaceResult(host.SetTaskWorkspace(dialog.FolderName));
+    }
+
+    private void ResetTaskWorkspace_Click(object sender, RoutedEventArgs e) =>
+        ApplyTaskWorkspaceResult(host.SetTaskWorkspace(null));
+
+    private void ApplyTaskWorkspaceResult(TaskSettingsSaveResult result)
+    {
+        if (result.Succeeded) LoadTaskStateIntoForm(host.GetTaskSettingsState());
+        TasksFeedbackText.Text = result.Message;
+        string brushKey = result.Succeeded ? "SettingsStatusOkTextBrush" : "SettingsStatusErrorTextBrush";
+        if (TryFindResource(brushKey) is Brush brush)
+            TasksFeedbackText.Foreground = brush;
+        TasksFeedbackText.Visibility = Visibility.Visible;
+    }
 
     private void OpenTaskWorkspace_Click(object sender, RoutedEventArgs e)
     {

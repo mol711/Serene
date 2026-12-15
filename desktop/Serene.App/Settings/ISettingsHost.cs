@@ -36,7 +36,8 @@ internal sealed record TaskSettingsViewState(
     bool Enabled,
     string Cli,
     string WorkspacePath,
-    bool IdleSearchEnabled = false);
+    bool IdleSearchEnabled = false,
+    bool WorkspaceIsCustom = false);
 
 internal sealed record TaskSettingsSaveRequest(
     bool Enabled,
@@ -63,7 +64,8 @@ internal sealed record VoiceViewState(
     bool InputEnabled,
     bool OutputEnabled,
     int? VoicevoxStyleId,
-    bool AsrFilesReady);
+    bool AsrFilesReady,
+    Serene.Desktop.Voice.VoiceLocations? Locations = null);
 
 internal sealed record VoiceSaveResult(bool Succeeded, string Message);
 
@@ -88,6 +90,9 @@ internal interface ISettingsHost
     TaskSettingsViewState GetTaskSettingsState();
     TaskSettingsSaveResult SaveTaskSettings(TaskSettingsSaveRequest request);
     void OpenTaskWorkspaceFolder(Window owner);
+    // A folder the user chose for read-only tasks, checked by TaskSettings.CheckCustomWorkspace; null goes back to the
+    // dedicated Serene folder. Used from the next task.
+    TaskSettingsSaveResult SetTaskWorkspace(string? folderPath);
 
     void OpenLogFolder(Window owner);
     Task RestartAgentAsync();
@@ -117,6 +122,8 @@ internal interface ISettingsHost
     ModelOperationResult SetVrmModelIcon(string modelId, string picturePath);
     ModelOperationResult ClearVrmModelIcon(string modelId);
     void OpenPersonasFolder(Window owner);
+    // The persona's memory (K1 knowledge base: <persona folder>\kb) in Explorer, so the user can read or delete notes.
+    void OpenPersonaMemoryFolder(Window owner, string personaId);
     // Persona look page (2026-12-15): the persona's colours, icon shapes and pictures; saving repaints at once when
     // it is the persona in use.
     PersonaLookEditState GetPersonaLook(string personaId);
@@ -133,6 +140,8 @@ internal interface ISettingsHost
     VoiceViewState GetVoiceState();
     // Saves and applies at once: the mic button, the ASR process and the read-aloud follow the new values.
     VoiceSaveResult SaveVoiceSettings(bool inputEnabled, bool outputEnabled, int? voicevoxStyleId);
+    // Saves the ASR program, model, threads and the VOICEVOX URL, then applies them like SaveVoiceSettings.
+    VoiceSaveResult SaveVoiceLocations(Serene.Desktop.Voice.VoiceLocations locations);
     Task<VoicevoxVoicesResult> GetVoicevoxVoicesAsync(CancellationToken cancellationToken = default);
     // Reads a short sentence aloud in the given voice (with the mouth moving); false when VOICEVOX failed.
     Task<bool> TestVoiceAsync(int voicevoxStyleId, CancellationToken cancellationToken = default);

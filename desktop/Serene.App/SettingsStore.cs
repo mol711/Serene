@@ -668,6 +668,30 @@ internal sealed class SettingsStore
         }
     }
 
+    // Saves the paths, threads and URL in "voice" (2026-12-15) and keeps every other key. A null value removes the
+    // key, so the default is used.
+    public void SaveVoiceLocations(string? asrExecutable, string? asrModel, int? asrThreads, string? voicevoxUrl)
+    {
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            JObject voice = root[Serene.Desktop.Voice.VoiceSettings.SectionKey] as JObject ?? new JObject();
+            SetOrRemove(voice, "asrExecutable", asrExecutable is null ? null : new JValue(asrExecutable));
+            SetOrRemove(voice, "asrModel", asrModel is null ? null : new JValue(asrModel));
+            SetOrRemove(voice, "asrThreads", asrThreads is int threads ? new JValue(threads) : null);
+            SetOrRemove(voice, "voicevoxUrl", voicevoxUrl is null ? null : new JValue(voicevoxUrl));
+            root[Serene.Desktop.Voice.VoiceSettings.SectionKey] = voice;
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
+
+        static void SetOrRemove(JObject obj, string key, JToken? value)
+        {
+            if (value is null) obj.Remove(key);
+            else obj[key] = value;
+        }
+    }
+
     // Loads "tasks" (read-only CLI task delegation, T1 §5). Defaults to disabled, antigravity CLI, dedicated workspace.
     public TaskSettings LoadTaskSettings(Action<string>? log = null)
     {
