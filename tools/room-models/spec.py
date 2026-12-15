@@ -29,8 +29,9 @@ CHAIR = {
 # at the back would hide her.
 DESK = {"W": 110, "D": 55, "H": 110, "top_h": 75, "hutch_h": 35, "hutch": False}
 LAPTOP = {"W": 32, "D": 22, "base_t": 1.8, "lid_t": 0.7, "lid_open_deg": 110}
-# display: one tall, empty compartment (bay index, lowest row, rows merged) for the gramophone.
-BOOKSHELF = {"W": 190, "D": 40, "H": 240, "bays": 4, "shelves": 7, "display": (2, 2, 2)}
+# display: one tall, empty compartment (bay index, lowest row, rows merged) for the gramophone, or None.
+# 2026-12-15 (designer feedback): the gramophone moved to the desk, so every compartment holds books.
+BOOKSHELF = {"W": 190, "D": 40, "H": 240, "bays": 4, "shelves": 7, "display": None}
 GRAMOPHONE = {"W": 28, "D": 28, "box_h": 13, "horn_r": 14, "H": 46}
 BED = {"W": 100, "D": 200, "head_h": 110, "foot_h": 75, "mattress_top": 50}
 NIGHTSTAND = {"W": 45, "D": 40, "H": 60, "drawers": 3}
