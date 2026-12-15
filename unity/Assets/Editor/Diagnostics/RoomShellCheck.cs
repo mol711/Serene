@@ -163,20 +163,21 @@ public static class RoomShellCheck
         // The jug with its flowers stands on the night table (top 60 cm).
         Transform vase = nightstandFrame.Find("Vase");
         Expect(vase != null && Mathf.Abs(RendererBounds(vase).min.y - 0.60f) < 0.01f, "the jug stands on the night table", failures);
-        // The gramophone stands on the desk top (75 cm), on the +X end and clear of the laptop (desk x -20..12 cm).
-        // Its base stays on the 110 x 55 cm top; the horn's rim may reach a few centimetres past the edge.
-        Transform desk = Placed(shell.transform, "RoomDesk");
-        Transform gramophone = desk.Find("Gramophone");
-        Expect(gramophone != null, "the desk carries the gramophone", failures);
+        // The gramophone stands in the bookshelf's display compartment, inside the case.
+        Transform shelf = Placed(shell.transform, "RoomBookshelf");
+        Transform gramophone = shelf.Find("Gramophone");
+        Expect(gramophone != null, "the bookshelf carries the gramophone", failures);
         if (gramophone != null)
         {
-            Bounds g = LocalBounds(gramophone, desk);
-            Debug.Log($"ROOM_SHELL gramophone on the desk: x {Cm(g.min.x)}..{Cm(g.max.x)}, y {Cm(g.min.y)}..{Cm(g.max.y)}, z {Cm(g.min.z)}..{Cm(g.max.z)}");
-            Expect(Mathf.Abs(g.min.y - 0.75f) < 0.01f, "the gramophone stands on the desk top", failures);
-            Expect(g.min.x > 0.12f && g.max.x < 0.58f && g.min.z > -0.31f && g.max.z < 0.31f, "the gramophone stays on the desk and clear of the laptop", failures);
+            Bounds g = LocalBounds(gramophone, shelf);
+            Debug.Log($"ROOM_SHELL gramophone in the bookshelf: x {Cm(g.min.x)}..{Cm(g.max.x)}, y {Cm(g.min.y)}..{Cm(g.max.y)}, z {Cm(g.min.z)}..{Cm(g.max.z)}");
+            Expect(Mathf.Abs(g.min.y - 0.731f) < 0.01f && g.max.y < 0.731f + 0.58f, "the gramophone stands in the display compartment and fits under its top", failures);
+            Expect(g.min.x > 0.226f - 0.211f && g.max.x < 0.226f + 0.211f && g.min.z > -0.21f, "the gramophone stays between the uprights and inside the front", failures);
         }
         Render(output, "left-window.png", Room(250f, 150f, 120f), Room(0f, 140f, RoomModelPrefabs.LeftWindowCentreZ));
-        Render(output, "desk-gramophone.png", Room(180f, 140f, 300f), Room(180f, 80f, 212f));
+        Render(output, "desk.png", Room(180f, 140f, 300f), Room(180f, 80f, 212f));
+        Render(output, "bookshelf-gramophone.png", Room(140f, 110f, 120f), Room(137f, 100f, 15f));
+        Render(output, "bed-walls.png", Room(250f, 160f, 150f), Room(40f, 60f, 240f));
         Render(output, "painting.png", Room(272f, 150f, 150f), Room(272f, 150f, 0f));
         Render(output, "ceiling-lamp.png", Room(250f, 130f, 230f), Room(250f, 215f, 80f));
         Render(output, "room-wide.png", Room(150f, 112f, 292f), Room(160f, 75f, 0f));

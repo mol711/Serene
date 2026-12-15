@@ -38,12 +38,10 @@ public static class RoomModelPrefabs
         ("ceiling_lamp", "RoomCeilingLamp", "", false),
     };
 
-    // Designer feedback (2026-12-15): the gramophone stands on the desk, at the back of its +X end (the camera's
-    // left, behind the ink pot; tools/room-models items/desk.py), so it moves with the desk. The desk top is
-    // 75 cm. Turned so the horn points to the camera's left and a little toward it: facing the camera, the horn
-    // filled the view and hid the character (the desk stands at yaw 180, the camera on its +Z side).
-    internal static readonly Vector3 GramophoneOnDesk = new Vector3(0.35f, 0.75f, -0.08f);
-    internal const float GramophoneOnDeskYaw = 245f;
+    // The gramophone stands in the bookshelf's display compartment (tools/room-models bookshelf.display_anchor:
+    // bay centre x 22.6 cm, compartment floor 73.1 cm), so it moves with the bookshelf. It stood on the desk for a
+    // while (designer feedback 2026-12-15); the user moved it back to the bookshelf the same day.
+    internal static readonly Vector3 GramophoneInBookshelf = new Vector3(0.226f, 0.731f, 0f);
     // The jug with its flowers stands, at 60 %, on the night table (top 60 cm): the wall shelf it stood on became
     // a window.
     internal static readonly Vector3 VaseOnNightstand = new Vector3(0f, 0.60f, 0f);
@@ -193,7 +191,7 @@ public static class RoomModelPrefabs
                     Transform Find(string n) => root.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
                     root.AddComponent<FurnitureClock>().Configure(Find("Clock_HourHand"), Find("Clock_MinuteHand"), Find("Clock_Pendulum"));
                 }
-                if (item == "desk") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneOnDesk, 1f, GramophoneOnDeskYaw);
+                if (item == "bookshelf") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneInBookshelf, 1f);
                 if (item == "nightstand") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnNightstand, VaseOnNightstandScale);
                 if (item == "bed")
                 {
