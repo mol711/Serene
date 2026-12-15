@@ -187,7 +187,7 @@ public static class MotionImportMenu
 
     /// <summary>
     /// Batchmode entrypoint:
-    /// -vrma &lt;Assets/...&gt; -target Gesture|Idle|Walking|None -name &lt;Name&gt; -loop true|false -outDir &lt;Assets/...&gt;
+    /// -vrma &lt;Assets/...&gt; -target Gesture|Idle|Walking|None|SitDown|StandUp|TurnRight90|Turn180|SeatTurnRight90|WorkingUpper|SittingUpper -name &lt;Name&gt; -loop true|false -outDir &lt;Assets/...&gt;
     /// </summary>
     public static void BakeFromCommandLine()
     {
@@ -204,14 +204,25 @@ public static class MotionImportMenu
             throw new ArgumentException("Missing required -vrma <Assets/...> argument.");
 
         if (!Enum.TryParse(targetStr, ignoreCase: true, out MotionAssignTarget target))
-            throw new ArgumentException($"Invalid -target '{targetStr}'. Expected Gesture, Idle, Walking, None, SitDown, StandUp, TurnRight90, Turn180 or SeatTurnRight90.");
+            throw new ArgumentException($"Invalid -target '{targetStr}'. Expected Gesture, Idle, Walking, None, SitDown, StandUp, TurnRight90, Turn180, SeatTurnRight90, WorkingUpper or SittingUpper.");
 
         if (string.IsNullOrWhiteSpace(clipName))
             clipName = Path.GetFileNameWithoutExtension(vrmaPath);
 
-        bool loopTime = !string.IsNullOrWhiteSpace(loopStr)
-            ? bool.Parse(loopStr)
-            : (target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking);
+        bool isUpperBodyTarget = AnimatorStateAssigner.IsUpperBodyTarget(target);
+        bool loopTime;
+        if (isUpperBodyTarget)
+        {
+            if (!string.IsNullOrWhiteSpace(loopStr) && !bool.Parse(loopStr))
+                Debug.LogWarning($"[MotionImport] Target '{target}' always enables Loop Time (spec 10.5); ignoring -loop false.");
+            loopTime = true;
+        }
+        else
+        {
+            loopTime = !string.IsNullOrWhiteSpace(loopStr)
+                ? bool.Parse(loopStr)
+                : (target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking);
+        }
 
         if (logMuscles)
             HumanoidClipWriter.BuildAndValidateAllMuscleMappings(logToConsole: true);
@@ -415,14 +426,21 @@ public static class MotionImportMenu
                 (int)target,
                 new[] { "Idle", "Walking", "新しいジェスチャー (Gesture_*)", "割り当てない (.anim のみ)",
                         "座る (SitDown)", "立つ (StandUp)", "その場で右に 90° (TurnRight90。左は反転で作る)",
-                        "その場で 180° (Turn180)", "座面の上で右に 90° (SeatTurnRight90。左は反転で作る)" });
+                        "その場で 180° (Turn180)", "座面の上で右に 90° (SeatTurnRight90。左は反転で作る)",
+                        "Working（上半身）", "Sitting（上半身）" });
             if (EditorGUI.EndChangeCheck())
             {
                 target = nextTarget;
-                loopTime = target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking;
+                loopTime = target == MotionAssignTarget.Idle || target == MotionAssignTarget.Walking ||
+                           AnimatorStateAssigner.IsUpperBodyTarget(target);
             }
 
-            loopTime = EditorGUILayout.Toggle("Loop Time", loopTime);
+            bool forceLoop = AnimatorStateAssigner.IsUpperBodyTarget(target);
+            if (forceLoop) loopTime = true;
+            using (new EditorGUI.DisabledScope(forceLoop))
+            {
+                loopTime = EditorGUILayout.Toggle("Loop Time", loopTime);
+            }
 
             EditorGUILayout.Space(8f);
             using (new EditorGUI.DisabledScope(vrmaObject == null || !nameValid))
