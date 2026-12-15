@@ -650,6 +650,24 @@ internal sealed class SettingsStore
         }
     }
 
+    // Saves the switches the settings page shows (voice.inputEnabled, outputEnabled, voicevoxStyleId) and keeps every
+    // other key, in "voice" (paths, threads, URL) and elsewhere. A null style id removes the key.
+    public void SaveVoiceSettings(bool inputEnabled, bool outputEnabled, int? voicevoxStyleId)
+    {
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            JObject voice = root[Serene.Desktop.Voice.VoiceSettings.SectionKey] as JObject ?? new JObject();
+            voice["inputEnabled"] = inputEnabled;
+            voice["outputEnabled"] = outputEnabled;
+            if (voicevoxStyleId is int styleId) voice["voicevoxStyleId"] = styleId;
+            else voice.Remove("voicevoxStyleId");
+            root[Serene.Desktop.Voice.VoiceSettings.SectionKey] = voice;
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
+    }
+
     // Loads "tasks" (read-only CLI task delegation, T1 §5). Defaults to disabled, antigravity CLI, dedicated workspace.
     public TaskSettings LoadTaskSettings(Action<string>? log = null)
     {

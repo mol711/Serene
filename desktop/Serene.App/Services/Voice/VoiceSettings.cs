@@ -5,7 +5,8 @@ using Newtonsoft.Json.Linq;
 namespace Serene.Desktop.Voice;
 
 // The "voice" section of settings.json (V0 3.1, 7). Both features are off by default, so a PC without the models
-// or VOICEVOX behaves exactly as before. Read-only here: the file is edited by hand until a settings page exists.
+// or VOICEVOX behaves exactly as before. The settings page (音声) writes inputEnabled, outputEnabled and voicevoxStyleId
+// through SettingsStore.SaveVoiceSettings; the paths, threads and URL stay hand-edited.
 //   "voice": {
 //     "inputEnabled": true, "outputEnabled": true,
 //     "asrExecutable": "...\\crispasr.exe", "asrModel": "...\\cohere-transcribe-2-nano-q6_k.gguf", "asrThreads": 4,

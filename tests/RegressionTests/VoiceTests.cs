@@ -22,6 +22,8 @@ static class VoiceTests
         ("voice: speech.mouth contract 1.7 round trip and range checks", Sync(SpeechMouthContract)),
         ("voice: settings off by default, loopback-only VOICEVOX URL, style id", Sync(Settings)),
         ("voice: ASR server files, arguments bound to 127.0.0.1, answer parsing", Sync(AsrServerBasics)),
+        ("voice: settings page saves its three switches and keeps hand-edited keys", Sync(SettingsPageSave)),
+        ("voice: VOICEVOX /speakers keeps talk and streaming_talk, drops singing, survives bad JSON", Sync(VoicevoxSpeakers)),
         ("voice: VOICEVOX client sends audio_query then synthesis and reads the WAV", Async(VoicevoxClientFlow)),
         ("voice: read-aloud synthesizes ahead, opens then closes the mouth, and stops", Async(SpeechQueueFlow)),
         ("voice: ReplyReceived fires once per shown reply, not on failure", Async(ReplyReceivedEvent)),
@@ -41,6 +43,62 @@ static class VoiceTests
             for (int c = 0; c < channels; c++)
                 samples[i * channels + c] = (short)(i % 2 == 0 ? amplitude : -amplitude);
         return new VoiceWav(sampleRate, channels, samples);
+    }
+
+    static void SettingsPageSave()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "serene-voice-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, "settings.json");
+            File.WriteAllText(path, """
+                { "settingsVersion": 2, "resident": { "closeToTray": false },
+                  "voice": { "asrThreads": 6, "asrModel": "C:\\models\\x.gguf", "voicevoxStyleId": 3 } }
+                """);
+            var store = new SettingsStore(dir);
+            store.SaveVoiceSettings(inputEnabled: true, outputEnabled: true, voicevoxStyleId: 8);
+            VoiceSettings loaded = VoiceSettings.Load(dir);
+            Check(loaded.InputEnabled && loaded.OutputEnabled && loaded.VoicevoxStyleId == 8, "switches saved");
+            Check(loaded.AsrThreads == 6 && loaded.AsrModel == @"C:\models\x.gguf", "hand-edited voice keys kept");
+            Check(store.LoadResidentSettings().CloseToTray == false, "other sections kept");
+
+            store.SaveVoiceSettings(inputEnabled: false, outputEnabled: false, voicevoxStyleId: null);
+            loaded = VoiceSettings.Load(dir);
+            Check(!loaded.InputEnabled && !loaded.OutputEnabled && loaded.VoicevoxStyleId is null, "turned off, style removed");
+            Check(!File.ReadAllText(path).Contains("voicevoxStyleId"), "no null style key left in the file");
+
+            string fresh = Path.Combine(dir, "fresh");
+            Directory.CreateDirectory(fresh);
+            new SettingsStore(fresh).SaveVoiceSettings(false, true, 2);
+            Check(VoiceSettings.Load(fresh).VoicevoxStyleId == 2, "works without an existing settings.json");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    static void VoicevoxSpeakers()
+    {
+        const string json = """
+            [
+              { "name": "四国めたん", "speaker_uuid": "a", "styles": [
+                  { "name": "ノーマル", "id": 2, "type": "talk" },
+                  { "name": "ハミング", "id": 3000, "type": "frame_decode" },
+                  { "name": "ささやき", "id": 36, "type": "streaming_talk" } ] },
+              { "name": "波音リツ", "styles": [ { "name": "クイーン", "id": 3065, "type": "sing" } ] },
+              { "name": "ずんだもん", "styles": [ { "name": "あまあま", "id": 1 }, { "name": "bad", "id": "x" } ] },
+              { "name": "no styles" }
+            ]
+            """;
+        IReadOnlyList<VoicevoxVoice> voices = VoicevoxClient.ParseSpeakers(json);
+        Check(voices.Count == 3, "talk styles only: " + voices.Count);
+        Check(voices[0] == new VoicevoxVoice(2, "四国めたん", "ノーマル"), "first voice");
+        Check(voices[1] == new VoicevoxVoice(36, "四国めたん", "ささやき"), "streaming_talk (ENGINE 0.26) is a talk style");
+        Check(voices[2] == new VoicevoxVoice(1, "ずんだもん", "あまあま"), "missing type counts as talk");
+        Check(voices[0].Label == "四国めたん（ノーマル）", "label");
+        Check(VoicevoxClient.ParseSpeakers("not json").Count == 0 && VoicevoxClient.ParseSpeakers("{}").Count == 0, "bad JSON -> empty");
     }
 
     static void MouthEnvelopeMath()

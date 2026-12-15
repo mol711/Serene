@@ -32,6 +32,7 @@ public partial class SettingsWindow : Window
         mcpServersView = new McpServersSectionView(host);
         developerView = new DeveloperSectionView(host);
         var residentView = new ResidentSectionView(host);
+        var voiceView = new VoiceSectionView(host);
 
         navigationItems = new List<NavigationItem>
         {
@@ -40,6 +41,7 @@ public partial class SettingsWindow : Window
             new("models-personas", s.NavModelsPersonas, FindGeometry("SettingsIconModelsPersonasGeometry"), modelsPersonasView),
             new("mcp-servers", s.NavMcpServers, FindGeometry("SettingsIconMcpServersGeometry"), mcpServersView),
             new("resident", s.NavResident, FindGeometry("SettingsIconResidentGeometry"), residentView),
+            new("voice", s.NavVoice, FindGeometry("SettingsIconVoiceGeometry"), voiceView),
             new("developer", s.NavDeveloper, FindGeometry("SettingsIconDeveloperGeometry"), developerView)
         };
 
@@ -83,6 +85,7 @@ public partial class SettingsWindow : Window
             case ModelsPersonasSectionView v: v.Refresh(force: true); break;
             case McpServersSectionView v: v.Refresh(); break;
             case DeveloperSectionView v: v.Refresh(); break;
+            case VoiceSectionView v: v.Refresh(); break;
         }
     }
 

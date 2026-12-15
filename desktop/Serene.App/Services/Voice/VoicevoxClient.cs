@@ -1,10 +1,18 @@
 #nullable enable
 using System.Net.Http;
 using System.Text;
+using Newtonsoft.Json.Linq;
 
 namespace Serene.Desktop.Voice;
 
 // "Text and voice in, WAV out" (V2). The read-aloud queue only knows this interface, so the engine can change.
+// One speaking style of a VOICEVOX character: the style id is what /audio_query and /synthesis take.
+internal sealed record VoicevoxVoice(int StyleId, string Speaker, string Style)
+{
+    // What the settings page lists: "四国めたん（ノーマル）".
+    public string Label => string.IsNullOrWhiteSpace(Style) ? Speaker : $"{Speaker}（{Style}）";
+}
+
 internal interface ISpeechSynthesizer
 {
     Task<VoiceWav> SynthesizeAsync(string text, CancellationToken cancellationToken);
@@ -45,6 +53,45 @@ internal sealed class VoicevoxClient : ISpeechSynthesizer, IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
     }
+
+    // GET /speakers: the characters the running engine has, each with its styles. Singing styles are dropped (they
+    // cannot read text aloud); talk styles are "talk" or, in ENGINE 0.26, "streaming_talk".
+    public async Task<IReadOnlyList<VoicevoxVoice>> GetVoicesAsync(CancellationToken cancellationToken)
+    {
+        using var shortCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        shortCts.CancelAfter(TimeSpan.FromSeconds(5));
+        using HttpResponseMessage response = await http.GetAsync(new Uri(baseUri, "speakers"), shortCts.Token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"VOICEVOX speakers returned {(int)response.StatusCode}.", null, response.StatusCode);
+        return ParseSpeakers(await response.Content.ReadAsStringAsync(shortCts.Token).ConfigureAwait(false));
+    }
+
+    public static IReadOnlyList<VoicevoxVoice> ParseSpeakers(string json)
+    {
+        var voices = new List<VoicevoxVoice>();
+        JToken root;
+        try { root = JToken.Parse(json); }
+        catch (Newtonsoft.Json.JsonException) { return voices; }
+        if (root is not JArray speakers) return voices;
+        foreach (JToken speaker in speakers)
+        {
+            if (speaker is not JObject speakerObj || speakerObj["styles"] is not JArray styles) continue;
+            string speakerName = (string?)speakerObj["name"] ?? string.Empty;
+            foreach (JToken style in styles)
+            {
+                if (style is not JObject styleObj || styleObj["id"] is not JToken idToken || idToken.Type != JTokenType.Integer) continue;
+                string type = styleObj["type"]?.Type == JTokenType.String ? (string)styleObj["type"]! : "talk";
+                if (IsSingingType(type)) continue;
+                long id = (long)idToken;
+                if (id is < 0 or > int.MaxValue) continue;
+                voices.Add(new VoicevoxVoice((int)id, speakerName, (string?)styleObj["name"] ?? string.Empty));
+            }
+        }
+        return voices;
+    }
+
+    private static bool IsSingingType(string type) =>
+        type is "sing" or "singing_teacher" or "frame_decode";
 
     public async Task<VoiceWav> SynthesizeAsync(string text, CancellationToken cancellationToken)
     {
