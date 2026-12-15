@@ -604,6 +604,7 @@ public sealed class MascotStage : MonoBehaviour
         // From the viewer's side: the light turns with the camera, so it always comes from in front of the screen.
         keyLight.transform.rotation = mascotCamera.transform.rotation * Quaternion.Euler(KeyLightPitch, KeyLightYaw, 0f);
         UpdateDoze();
+        UpdateGaming();
     }
 
     // Clicking the character: a smile and the next gesture (gestures only start from standing idle).
@@ -676,6 +677,67 @@ public sealed class MascotStage : MonoBehaviour
         if (neck == null) return;
         float breath = Mathf.Sin(Time.unscaledTime * 0.9f) * DozeBreathAngle;
         neck.rotation = Quaternion.AngleAxis((DozeHeadAngle + breath) * sleepAmount, actions.transform.right) * neck.rotation;
+    }
+
+    // Watching a game on another monitor (2026-12-11 decision; 2026-12-15 first version). The upper body and the
+    // head turn toward that monitor (left, right, up or down), sway a little with the play, and now and then the
+    // face lights up. Never toward the viewer. The game motion and props (a controller, sunglasses) are not made yet:
+    // they replace this later.
+    private const float GamingTurnAngle = 38f;   // sideways: chest + neck + head together
+    private const float GamingLookUpAngle = 22f; // up or down: neck + head
+    private const float GamingSwayAngle = 2.5f;
+    private const float GamingFadeSeconds = 0.8f;
+    private const float GamingReactionMinSeconds = 7f;
+    private const float GamingReactionMaxSeconds = 16f;
+    private const int GamingReactionMs = 1800;
+    private int gamingX, gamingY;
+    private int lastGamingX, lastGamingY = 1;
+    private float gamingAmount;
+    private float nextGamingReaction;
+    public bool IsGaming => gamingX != 0 || gamingY != 0;
+
+    // x: -1 = the game is on the screen's left, +1 = right; y: +1 = above, -1 = below; both 0 = no game.
+    public void SetGaming(int x, int y)
+    {
+        x = System.Math.Sign(x);
+        y = System.Math.Sign(y);
+        if (gamingX == x && gamingY == y) return;
+        gamingX = x;
+        gamingY = y;
+        nextGamingReaction = Time.unscaledTime + GamingReactionMinSeconds;
+        Debug.Log(!IsGaming ? "[Mascot] game over" : $"[Mascot] watching a game ({(x < 0 ? "left" : x > 0 ? "right" : y > 0 ? "above" : "below")})");
+    }
+
+    private void UpdateGaming()
+    {
+        gamingAmount = Mathf.MoveTowards(gamingAmount, IsGaming ? 1f : 0f, Time.unscaledDeltaTime / GamingFadeSeconds);
+        if (IsGaming) { lastGamingX = gamingX; lastGamingY = gamingY; }
+        if (gamingAmount <= 0f || actions == null || animator == null || !animator.isHuman || !framed) return;
+
+        float w = Mathf.SmoothStep(0f, 1f, gamingAmount);
+        float sway = Mathf.Sin(Time.unscaledTime * 1.7f) * GamingSwayAngle * gamingAmount;
+        // The face points along viewDirection (toward the viewer); turn it toward the game's side of the screen.
+        Vector3 target = lastGamingX != 0
+            ? Vector3.RotateTowards(viewDirection, mascotCamera.transform.right * lastGamingX, GamingTurnAngle * Mathf.Deg2Rad * w, 0f)
+            : Vector3.RotateTowards(viewDirection, Vector3.up * lastGamingY, GamingLookUpAngle * Mathf.Deg2Rad * w, 0f);
+        Quaternion full = Quaternion.FromToRotation(viewDirection, target);
+        if (lastGamingX != 0) Rotate(HumanBodyBones.UpperChest, HumanBodyBones.Chest, Quaternion.Slerp(Quaternion.identity, full, 0.3f));
+        Rotate(HumanBodyBones.Neck, HumanBodyBones.Neck, Quaternion.Slerp(Quaternion.identity, full, lastGamingX != 0 ? 0.3f : 0.4f));
+        Rotate(HumanBodyBones.Head, HumanBodyBones.Head,
+            Quaternion.AngleAxis(sway, viewDirection) * Quaternion.Slerp(Quaternion.identity, full, lastGamingX != 0 ? 0.4f : 0.6f));
+
+        if (IsGaming && !sleeping && Time.unscaledTime >= nextGamingReaction)
+        {
+            nextGamingReaction = Time.unscaledTime + UnityEngine.Random.Range(GamingReactionMinSeconds, GamingReactionMaxSeconds);
+            expressions?.TrySetExpression(UnityEngine.Random.value < 0.6f ? Expressions.Happy : Expressions.Surprised, GamingReactionMs);
+        }
+
+        void Rotate(HumanBodyBones bone, HumanBodyBones fallback, Quaternion turn)
+        {
+            Transform t = animator.GetBoneTransform(bone);
+            if (t == null) t = animator.GetBoneTransform(fallback);
+            if (t != null) t.rotation = turn * t.rotation;
+        }
     }
 
     public void React()

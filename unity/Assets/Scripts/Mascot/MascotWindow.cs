@@ -48,6 +48,7 @@ public sealed class MascotWindow : MonoBehaviour
     private float nextTopmostCheck;
     private float nextFullScreenCheck;
     private bool hiddenForFullScreen;
+    private int gamingX, gamingY;
 
     // Sitting on the top edge of a window (seatWindow) or the taskbar (seatWindow = 0, seatOnTaskbar).
     private bool seated;
@@ -185,14 +186,24 @@ public sealed class MascotWindow : MonoBehaviour
         if (Time.unscaledTime >= nextFullScreenCheck)
         {
             nextFullScreenCheck = Time.unscaledTime + FullScreenCheckInterval;
-            MainThreadWatchdog.Mark("Mascot.FullScreenAppOn");
-            bool fullScreen = MascotWindowNative.FullScreenAppOn(hWnd, monitor);
+            MainThreadWatchdog.Mark("Mascot.FullScreenApp");
+            FullScreenPlace place = MascotWindowNative.FullScreenApp(hWnd, monitor, out MascotRect gameMonitor);
+            bool fullScreen = place == FullScreenPlace.MascotMonitor;
             if (fullScreen != hiddenForFullScreen)
             {
                 hiddenForFullScreen = fullScreen;
                 MascotWindowNative.SetHidden(hWnd, fullScreen);
                 stage.SetVisible(!fullScreen);
                 Debug.Log(fullScreen ? "[Mascot] hidden: full-screen app" : "[Mascot] shown again");
+            }
+            // A game (any full-screen app) on another monitor: stay and watch it (2026-12-11 decision).
+            int gx = 0, gy = 0;
+            if (place == FullScreenPlace.OtherMonitor) MascotWindowLayout.DirectionOf(gameMonitor, monitor, out gx, out gy);
+            if (gx != gamingX || gy != gamingY)
+            {
+                gamingX = gx;
+                gamingY = gy;
+                stage.SetGaming(gx, gy);
             }
         }
         if (hiddenForFullScreen)
@@ -293,7 +304,8 @@ public sealed class MascotWindow : MonoBehaviour
         {
             nextSleepCheck = Time.unscaledTime + 1f;
             MainThreadWatchdog.Mark("Mascot.sleep check");
-            stage.SetSleeping(MascotWindowLayout.ShouldSleep(MascotWindowNative.IdleSeconds(), sleepAfterSeconds, pressing));
+            // A game pad does not count as input for Windows, so the character stays awake while a game is on.
+            stage.SetSleeping(!stage.IsGaming && MascotWindowLayout.ShouldSleep(MascotWindowNative.IdleSeconds(), sleepAfterSeconds, pressing));
         }
 
         // Keep receiving the mouse while the button is held, even if the cursor leaves the character.
