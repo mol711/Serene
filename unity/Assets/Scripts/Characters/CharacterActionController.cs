@@ -40,6 +40,10 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool pinningFeet;
     private bool clipDrivesFeet;
     private bool settlingOnSeat;
+    // Turning on the feet back to the chair's front after standing up at its side: foot IK off, the feet move.
+    private bool turningAfterStand;
+    // The way the body faces when seated on the current chair, kept for standing up.
+    private Vector3 seatForward;
     private CharacterNavigation navigation;
     private int SitDownState => Animator.StringToHash(animations.sitDown);
     private int StandUpState => Animator.StringToHash(animations.standUp);
@@ -90,7 +94,7 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         if (footIK == null) return;
         // With pinned feet (sat down through WalkAndSit) they stay pinned until standing up has finished.
-        float target = clipDrivesFeet ? 0f
+        float target = clipDrivesFeet || turningAfterStand ? 0f
             : footIK.IsHolding
                 ? (seated || standingUp || pinningFeet ? 1f : 0f)
                 : (seated && (!standingUp || turningOnSeat) ? 1f : 0f);
@@ -485,6 +489,7 @@ public sealed class CharacterActionController : MonoBehaviour
         }
         if (hips == null || !PlayState(SitDownState)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         standPosition = transform.position;
+        seatForward = forward;
         settlingOnSeat = true;
         seated = true;
         SetSeat(chair.FurnitureId);
@@ -697,6 +702,7 @@ public sealed class CharacterActionController : MonoBehaviour
         turningOnSeat = false;
         pinningFeet = false;
         clipDrivesFeet = false;
+        turningAfterStand = false;
         settlingOnSeat = false;
     }
 
@@ -704,6 +710,24 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         if (activeWorkDisplay != null) activeWorkDisplay.TrySetState(StatusDisplayInput.CharacterScenario, state);
         activeWorkDisplay = null;
+    }
+
+    // After standing up at a chair's side: turn on the feet to the way the chair faces (a turn motion if there is
+    // one, then the code turn for the remainder). Foot IK is off, so the feet turn with the body.
+    private IEnumerator TurnToSeatFront()
+    {
+        Vector3 front = Vector3.ProjectOnPlane(seatForward, Vector3.up);
+        if (front.sqrMagnitude <= 0.0001f) yield break;
+        Quaternion frontRotation = Quaternion.LookRotation(front);
+        turningAfterStand = true;
+        int turn = PickTurnState(Vector3.SignedAngle(transform.forward, front, Vector3.up), seated: false);
+        if (turn != 0) yield return PlayTurnClip(turn, animations.StateHash(CharacterAction.Idle), () => true);
+        while (Quaternion.Angle(transform.rotation, frontRotation) > 0.1f)
+        {
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, frontRotation, turningSpeed * Time.deltaTime);
+            yield return null;
+        }
+        turningAfterStand = false;
     }
 
     private IEnumerator StandUp()
@@ -716,7 +740,8 @@ public sealed class CharacterActionController : MonoBehaviour
         Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
         Vector3 towardStand = hips != null ? standPosition - hips.position : Vector3.zero;
         towardStand.y = 0f;
-        if (towardStand.sqrMagnitude > 0.0001f && Vector3.Angle(transform.forward, towardStand) > 30f)
+        bool standsAtSide = towardStand.sqrMagnitude > 0.0001f && Vector3.Angle(transform.forward, towardStand) > 30f;
+        if (standsAtSide)
         {
             int seatTurn = PickTurnState(Vector3.SignedAngle(transform.forward, towardStand, Vector3.up), seated: true);
             if (seatTurn != 0)
@@ -766,6 +791,10 @@ public sealed class CharacterActionController : MonoBehaviour
             }
             transform.position = Vector3.Lerp(start, standPosition, Mathf.SmoothStep(0f, 1f, progress));
         }
+
+        // Standing at the chair's side, the body faces away from the chair's side. Turn back to the chair's front,
+        // as after standing up from the front. Walking on to another chair turns on its own path, so not then.
+        if (standsAtSide && !pendingChair.HasValue) yield return TurnToSeatFront();
 
         seated = false;
         standingUp = false;
