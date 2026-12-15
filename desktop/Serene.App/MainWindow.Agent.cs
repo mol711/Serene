@@ -19,6 +19,7 @@ public partial class MainWindow
     private string assistantDisplayName = ChatStrings.Default.SenderAssistant;
     private AgentSessionStatus currentAgentStatus = AgentSessionStatus.Starting;
     private bool isUsingTool;
+    private bool personaLookApplied;
     private string? activeApprovalRequestId;
     private string? activeTaskApprovalRequestId;
     private DateTimeOffset? activeTaskStartedAt;
@@ -43,7 +44,8 @@ public partial class MainWindow
             strings: chatStrings,
             initialPersonaId: activePersonaId,
             initialAssistantDisplayName: assistantDisplayName,
-            currentAgentPersonaId: () => agentCoordinator.CurrentPersonaId);
+            currentAgentPersonaId: () => agentCoordinator.CurrentPersonaId,
+            isOtherTurnBusy: IsAnySideTurnBusy);
 
         dialogueController.StateChanged += SyncDialogueUiState;
         dialogueController.TurnStarted += HandleDialogueTurnStarted;
@@ -53,6 +55,7 @@ public partial class MainWindow
         StartMascotBubble(dialogueController);
 
         ChatMessagesList.ItemsSource = dialogueController.Messages;
+        InitializeSideChats();
         ApplyChatStrings();
         ApplyPersonaSnapshot(personaViewState.LoadPersona(activePersonaId), announceSwitch: false);
 
@@ -74,7 +77,10 @@ public partial class MainWindow
 
     private void ApplyChatStrings()
     {
-        SendDialogueButton.Content = chatStrings.SendButton;
+        SendDialogueButton.ToolTip = chatStrings.SendButton;
+        AutomationProperties.SetName(SendDialogueButton, chatStrings.SendButton);
+        ApplyChromeStrings();
+        ApplySideChatStrings();
         RetryDialogueButton.Content = chatStrings.RetryButton;
         OpenSettingsButton.ToolTip = chatStrings.OpenSettingsButton;
         AutomationProperties.SetName(OpenSettingsButton, chatStrings.OpenSettingsButton);
@@ -130,8 +136,11 @@ public partial class MainWindow
 
     private void ApplyPersonaSnapshot(ChatPersonaSnapshot snapshot, bool announceSwitch)
     {
+        bool personaChanged = !string.Equals(activePersonaId, snapshot.PersonaId, StringComparison.Ordinal);
         activePersonaId = snapshot.PersonaId;
         assistantDisplayName = snapshot.AssistantDisplayName;
+        if (personaChanged) ReloadChatIndex();
+        if (personaChanged || !personaLookApplied) { ApplyPersonaLook(activePersonaId); personaLookApplied = true; }
         ThinkingSenderText.Text = assistantDisplayName;
 
         dialogueController?.ApplyPersonaSnapshot(snapshot);

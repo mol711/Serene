@@ -56,6 +56,8 @@
     <Compile Include="../../desktop/Serene.App/Services/ChatHistoryLoader.cs" Link="ChatHistoryLoader.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatPersonaViewState.cs" Link="ChatPersonaViewState.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatTurnController.cs" Link="ChatTurnController.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatIndexStore.cs" Link="ChatIndexStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaLook.cs" Link="PersonaLook.cs" />
     <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AgentExecutableResolver.cs" Link="AgentExecutableResolver.cs" />

@@ -43,9 +43,11 @@ internal static class ChatHistoryLoader
         foreach (ConversationEntry? entry in entries)
         {
             if (entry is null) continue;
+            // An entry without a conversationId is from before conversations were split: it belongs to "main",
+            // never to a side conversation (F2-3).
+            string entryConversationId = string.IsNullOrWhiteSpace(entry.ConversationId) ? "main" : entry.ConversationId;
             if (!string.IsNullOrWhiteSpace(conversationId) &&
-                !string.IsNullOrWhiteSpace(entry.ConversationId) &&
-                !string.Equals(entry.ConversationId, conversationId, StringComparison.Ordinal))
+                !string.Equals(entryConversationId, conversationId, StringComparison.Ordinal))
             {
                 continue;
             }

@@ -1,99 +1,102 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                    xmlns:local="clr-namespace:Serene.Desktop">
 
     <!-- ===================================================================
          1. 色 (Colors) — 見た目を変えるときは、このセクションの色コードを編集します
          =================================================================== -->
 
     <!-- ウィンドウ全体・履歴エリア -->
-    <Color x:Key="ChatWindowBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatHistoryBackgroundColor">#F7F8FA</Color>
-    <Color x:Key="ChatEmptyHintTextColor">#596070</Color>
+    <Color x:Key="ChatWindowBackgroundColor">#181317</Color>
+    <Color x:Key="ChatHistoryBackgroundColor">#181317</Color>
+    <Color x:Key="ChatEmptyHintTextColor">#9A8B82</Color>
 
     <!-- 上部ヘッダー（接続状態バー） -->
-    <Color x:Key="ChatHeaderBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatHeaderBorderColor">#E2E5EC</Color>
-    <Color x:Key="ChatStatusTextColor">#1F2329</Color>
-    <Color x:Key="ChatStatusLogPathTextColor">#4B5262</Color>
-    <Color x:Key="ChatStatusReadyDotColor">#2E8B57</Color>
-    <Color x:Key="ChatStatusBusyDotColor">#C98A1C</Color>
-    <Color x:Key="ChatStatusErrorDotColor">#C93B3B</Color>
-    <Color x:Key="ChatStatusStoppedDotColor">#7D8596</Color>
+    <Color x:Key="ChatHeaderBackgroundColor">#241C23</Color>
+    <Color x:Key="ChatHeaderBorderColor">#E4D3C4</Color>
+    <Color x:Key="ChatStatusTextColor">#C9B9AC</Color>
+    <Color x:Key="ChatStatusLogPathTextColor">#9A8B82</Color>
+    <Color x:Key="ChatStatusReadyDotColor">#7FB58F</Color>
+    <Color x:Key="ChatStatusBusyDotColor">#D9A955</Color>
+    <Color x:Key="ChatStatusErrorDotColor">#D9706F</Color>
+    <Color x:Key="ChatStatusStoppedDotColor">#8A7F7A</Color>
+
+    <!-- 2026-12-15 F2: デザイン担当の UI（黒に近い地・シャンパンゴールドの線・セリフ体）。値は ui2.jpg・dengen.jpg から取った -->
 
     <!-- 自分の吹き出し（ユーザーの発言） -->
-    <Color x:Key="ChatUserBubbleBackgroundColor">#E7F0FA</Color>
-    <Color x:Key="ChatUserBubbleBorderColor">#C5D9EE</Color>
-    <Color x:Key="ChatUserBubbleTextColor">#1A222D</Color>
-    <Color x:Key="ChatUserSenderTextColor">#2C4F75</Color>
-    <Color x:Key="ChatQueuedTagBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatQueuedTagBorderColor">#B5CCE6</Color>
-    <Color x:Key="ChatQueuedTagTextColor">#4B5F78</Color>
+    <Color x:Key="ChatUserBubbleBackgroundColor">#33282F</Color>
+    <Color x:Key="ChatUserBubbleBorderColor">#8C7564</Color>
+    <Color x:Key="ChatUserBubbleTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatUserSenderTextColor">#CDB6A4</Color>
+    <Color x:Key="ChatQueuedTagBackgroundColor">#241C23</Color>
+    <Color x:Key="ChatQueuedTagBorderColor">#8C7564</Color>
+    <Color x:Key="ChatQueuedTagTextColor">#C9B9AC</Color>
 
     <!-- AI の吹き出し（返事） -->
-    <Color x:Key="ChatAssistantBubbleBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatAssistantBubbleBorderColor">#DCE1EA</Color>
-    <Color x:Key="ChatAssistantBubbleTextColor">#1F2329</Color>
-    <Color x:Key="ChatAssistantSenderTextColor">#4B5262</Color>
-    <Color x:Key="ChatEmotionTagBackgroundColor">#EEF1F6</Color>
-    <Color x:Key="ChatEmotionTagTextColor">#3E4656</Color>
+    <Color x:Key="ChatAssistantBubbleBackgroundColor">#211A20</Color>
+    <Color x:Key="ChatAssistantBubbleBorderColor">#5E4E48</Color>
+    <Color x:Key="ChatAssistantBubbleTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatAssistantSenderTextColor">#CDB6A4</Color>
+    <Color x:Key="ChatEmotionTagBackgroundColor">#3A2F35</Color>
+    <Color x:Key="ChatEmotionTagTextColor">#C9B9AC</Color>
 
     <!-- 返事待ち表示（考え中…） -->
-    <Color x:Key="ChatThinkingBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatThinkingBorderColor">#C5D9EE</Color>
-    <Color x:Key="ChatThinkingTextColor">#2C3E55</Color>
-    <Color x:Key="ChatThinkingProgressColor">#2F6396</Color>
-    <Color x:Key="ChatThinkingProgressTrackColor">#E4EAF2</Color>
+    <Color x:Key="ChatThinkingBackgroundColor">#211A20</Color>
+    <Color x:Key="ChatThinkingBorderColor">#5E4E48</Color>
+    <Color x:Key="ChatThinkingTextColor">#C9B9AC</Color>
+    <Color x:Key="ChatThinkingProgressColor">#CDB6A4</Color>
+    <Color x:Key="ChatThinkingProgressTrackColor">#3A2F35</Color>
 
     <!-- ツール許可カード（C-4） -->
-    <Color x:Key="ChatToolApprovalBackgroundColor">#FFFDF7</Color>
-    <Color x:Key="ChatToolApprovalBorderColor">#E4C586</Color>
-    <Color x:Key="ChatToolApprovalTitleTextColor">#1F2329</Color>
-    <Color x:Key="ChatToolApprovalLabelTextColor">#4B5262</Color>
-    <Color x:Key="ChatToolApprovalValueTextColor">#1F2329</Color>
-    <Color x:Key="ChatToolApprovalArgsBackgroundColor">#F7F8FA</Color>
-    <Color x:Key="ChatToolApprovalArgsBorderColor">#DCE1EA</Color>
-    <Color x:Key="ChatToolApprovalHintTextColor">#596070</Color>
+    <Color x:Key="ChatToolApprovalBackgroundColor">#2A2122</Color>
+    <Color x:Key="ChatToolApprovalBorderColor">#C9A46A</Color>
+    <Color x:Key="ChatToolApprovalTitleTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatToolApprovalLabelTextColor">#C9B9AC</Color>
+    <Color x:Key="ChatToolApprovalValueTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatToolApprovalArgsBackgroundColor">#1A1418</Color>
+    <Color x:Key="ChatToolApprovalArgsBorderColor">#5E4E48</Color>
+    <Color x:Key="ChatToolApprovalHintTextColor">#9A8B82</Color>
 
     <!-- エラー表示バー -->
-    <Color x:Key="ChatErrorBackgroundColor">#FDF0F0</Color>
-    <Color x:Key="ChatErrorBorderColor">#E3A3A3</Color>
-    <Color x:Key="ChatErrorTextColor">#7A1F1F</Color>
-    <Color x:Key="ChatErrorCodeTextColor">#993636</Color>
+    <Color x:Key="ChatErrorBackgroundColor">#3A1E24</Color>
+    <Color x:Key="ChatErrorBorderColor">#A0505A</Color>
+    <Color x:Key="ChatErrorTextColor">#F2C9C9</Color>
+    <Color x:Key="ChatErrorCodeTextColor">#D99A9A</Color>
 
     <!-- 入力欄エリア -->
-    <Color x:Key="ChatInputAreaBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatInputAreaBorderColor">#E2E5EC</Color>
-    <Color x:Key="ChatQueueNoticeTextColor">#8F6210</Color>
-    <Color x:Key="ChatInputBackgroundColor">#FFFFFF</Color>
-    <Color x:Key="ChatInputBorderColor">#C9CFD9</Color>
-    <Color x:Key="ChatInputFocusBorderColor">#2F6396</Color>
-    <Color x:Key="ChatInputTextColor">#1F2329</Color>
-    <Color x:Key="ChatInputPlaceholderColor">#6B7280</Color>
+    <Color x:Key="ChatInputAreaBackgroundColor">#1F171E</Color>
+    <Color x:Key="ChatInputAreaBorderColor">#E4D3C4</Color>
+    <Color x:Key="ChatQueueNoticeTextColor">#D9A955</Color>
+    <Color x:Key="ChatInputBackgroundColor">#140F13</Color>
+    <Color x:Key="ChatInputBorderColor">#5E4E48</Color>
+    <Color x:Key="ChatInputFocusBorderColor">#CDB6A4</Color>
+    <Color x:Key="ChatInputTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatInputPlaceholderColor">#7F716A</Color>
 
     <!-- 送信ボタン -->
-    <Color x:Key="ChatSendButtonBackgroundColor">#2F6396</Color>
-    <Color x:Key="ChatSendButtonHoverBackgroundColor">#265380</Color>
-    <Color x:Key="ChatSendButtonDisabledBackgroundColor">#DCE1EA</Color>
-    <Color x:Key="ChatSendButtonTextColor">#FFFFFF</Color>
-    <Color x:Key="ChatSendButtonDisabledTextColor">#6B7280</Color>
+    <Color x:Key="ChatSendButtonBackgroundColor">#D8C3B1</Color>
+    <Color x:Key="ChatSendButtonHoverBackgroundColor">#EADBCE</Color>
+    <Color x:Key="ChatSendButtonDisabledBackgroundColor">#3A2F35</Color>
+    <Color x:Key="ChatSendButtonTextColor">#1A1418</Color>
+    <Color x:Key="ChatSendButtonDisabledTextColor">#7F716A</Color>
 
     <!-- 補助ボタン（再試行・設定を開く） -->
-    <Color x:Key="ChatSecondaryButtonBackgroundColor">#F3F5F8</Color>
-    <Color x:Key="ChatSecondaryButtonHoverBackgroundColor">#E6EAF0</Color>
-    <Color x:Key="ChatSecondaryButtonDisabledBackgroundColor">#F7F8FA</Color>
-    <Color x:Key="ChatSecondaryButtonBorderColor">#C9CFD9</Color>
-    <Color x:Key="ChatSecondaryButtonTextColor">#1F2329</Color>
-    <Color x:Key="ChatSecondaryButtonDisabledTextColor">#8C94A4</Color>
-    <Color x:Key="ChatIconButtonHoverBackgroundColor">#EEF1F6</Color>
-    <Color x:Key="ChatIconButtonForegroundColor">#4B5262</Color>
-    <Color x:Key="ChatIconButtonHoverForegroundColor">#1F2329</Color>
+    <Color x:Key="ChatSecondaryButtonBackgroundColor">#241C23</Color>
+    <Color x:Key="ChatSecondaryButtonHoverBackgroundColor">#33282F</Color>
+    <Color x:Key="ChatSecondaryButtonDisabledBackgroundColor">#1E181C</Color>
+    <Color x:Key="ChatSecondaryButtonBorderColor">#8C7564</Color>
+    <Color x:Key="ChatSecondaryButtonTextColor">#EDE3DA</Color>
+    <Color x:Key="ChatSecondaryButtonDisabledTextColor">#6F625C</Color>
+    <Color x:Key="ChatIconButtonHoverBackgroundColor">#33282F</Color>
+    <Color x:Key="ChatIconButtonForegroundColor">#CDB6A4</Color>
+    <Color x:Key="ChatIconButtonHoverForegroundColor">#F4EADF</Color>
 
     <!-- 開発用パネル（既存ボタンの領域） -->
-    <Color x:Key="ChatDevPanelBackgroundColor">#F7F8FA</Color>
-    <Color x:Key="ChatDevPanelBorderColor">#E2E5EC</Color>
-    <Color x:Key="ChatDevPanelTextColor">#2C323D</Color>
-    <Color x:Key="ChatDevActionTextColor">#2F6396</Color>
+    <Color x:Key="ChatDevPanelBackgroundColor">#1E181C</Color>
+    <Color x:Key="ChatDevPanelBorderColor">#5E4E48</Color>
+    <Color x:Key="ChatDevPanelTextColor">#C9B9AC</Color>
+    <Color x:Key="ChatDevActionTextColor">#CDB6A4</Color>
 
     <!-- ===================================================================
          2. ブラシ (Brushes) — 上の Color を画面部品へ渡します（通常は変更不要）
@@ -181,7 +184,7 @@
          3. フォントと文字サイズ (Fonts & Sizes)
          =================================================================== -->
 
-    <FontFamily x:Key="ChatFontFamily">Yu Gothic UI, Meiryo UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="ChatFontFamily">Georgia, Yu Mincho, MS Mincho</FontFamily>
     <sys:Double x:Key="ChatMessageFontSize">14</sys:Double>
     <sys:Double x:Key="ChatSenderFontSize">11</sys:Double>
     <sys:Double x:Key="ChatEmotionTagFontSize">11</sys:Double>
@@ -249,7 +252,7 @@
     <Thickness x:Key="ChatIconButtonPadding">6</Thickness>
     <CornerRadius x:Key="ChatIconButtonCornerRadius">6</CornerRadius>
 
-    <StreamGeometry x:Key="ChatGearIconGeometry">M19.14,12.94 C19.18,12.64 19.2,12.33 19.2,12 C19.2,11.67 19.18,11.36 19.14,11.06 L21.16,9.48 C21.34,9.34 21.39,9.08 21.28,8.87 L19.36,5.55 C19.24,5.34 18.99,5.26 18.77,5.34 L16.38,6.3 C15.88,5.92 15.34,5.6 14.74,5.36 L14.38,2.81 C14.35,2.58 14.15,2.4 13.91,2.4 L10.09,2.4 C9.85,2.4 9.65,2.58 9.62,2.81 L9.26,5.36 C8.66,5.6 8.12,5.92 7.62,6.3 L5.23,5.34 C5.01,5.26 4.76,5.34 4.64,5.55 L2.72,8.87 C2.61,9.08 2.66,9.34 2.84,9.48 L4.86,11.06 C4.82,11.36 4.8,11.67 4.8,12 C4.8,12.33 4.82,12.64 4.86,12.94 L2.84,14.52 C2.66,14.66 2.61,14.92 2.72,15.13 L4.64,18.45 C4.76,18.66 5.01,18.74 5.23,18.66 L7.62,17.7 C8.12,18.08 8.66,18.4 9.26,18.64 L9.62,21.19 C9.65,21.42 9.85,21.6 10.09,21.6 L13.91,21.6 C14.15,21.6 14.35,21.42 14.38,21.19 L14.74,18.64 C15.34,18.4 15.88,18.08 16.38,17.7 L18.77,18.66 C18.99,18.74 19.24,18.66 19.36,18.45 L21.28,15.13 C21.39,14.92 21.34,14.66 21.16,14.52 L19.14,12.94 Z M12,15.4 C10.12,15.4 8.6,13.88 8.6,12 C8.6,10.12 10.12,8.6 12,8.6 C13.88,8.6 15.4,10.12 15.4,12 C15.4,13.88 13.88,15.4 12,15.4 Z</StreamGeometry>
+    <!-- The icon shapes (gear, power, chat, send...) are in Themes/Icons.xaml (F2). -->
 
     <!-- ===================================================================
          5. コントロールスタイル (Control Styles)
@@ -433,5 +436,145 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+
+    <!-- 吹き出し1つの形（大きな会話とサイドの会話で共通。F2-3） -->
+    <DataTemplate x:Key="ChatBubbleTemplate">
+        <Grid Margin="{StaticResource ChatBubbleMargin}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- The persona's face beside its replies (persona folder face.png, else icon.ico). Hidden when it has none. -->
+            <Border Grid.Column="0"
+                    Width="34" Height="34"
+                    CornerRadius="17"
+                    Margin="0,2,8,0"
+                    VerticalAlignment="Top"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource SereneGoldLineBrush}">
+                <Border.Background>
+                    <ImageBrush ImageSource="{DynamicResource SerenePersonaFace}" Stretch="UniformToFill" />
+                </Border.Background>
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="{DynamicResource SerenePersonaFaceVisibility}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+            <Border Grid.Column="1"
+                    MaxWidth="{StaticResource ChatBubbleMaxWidth}"
+                Tag="{Binding}"
+                    CornerRadius="{StaticResource ChatBubbleCornerRadius}"
+                    Padding="{StaticResource ChatBubblePadding}"
+                    BorderThickness="1">
+                <!-- F2-3: branch a side conversation from this message -->
+            <Border.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Command="{x:Static local:SereneCommands.BranchFromMessage}"
+                              CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </ContextMenu>
+            </Border.ContextMenu>
+            <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="HorizontalAlignment" Value="Left" />
+                        <Setter Property="Background" Value="{StaticResource ChatAssistantBubbleBackgroundBrush}" />
+                        <Setter Property="BorderBrush" Value="{StaticResource ChatAssistantBubbleBorderBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                <Setter Property="HorizontalAlignment" Value="Right" />
+                                <Setter Property="Background" Value="{StaticResource ChatUserBubbleBackgroundBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource ChatUserBubbleBorderBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal"
+                                Margin="{StaticResource ChatBubbleSenderMargin}">
+                        <TextBlock Text="{Binding Sender}"
+                                   FontSize="{StaticResource ChatSenderFontSize}"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource ChatAssistantSenderTextBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource ChatUserSenderTextBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <Border Background="{StaticResource ChatQueuedTagBackgroundBrush}"
+                                BorderBrush="{StaticResource ChatQueuedTagBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource ChatQueuedTagCornerRadius}"
+                                Padding="{StaticResource ChatQueuedTagPadding}"
+                                Margin="{StaticResource ChatQueuedTagMargin}"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsQueued}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding QueuedLabel}"
+                                       FontSize="{StaticResource ChatQueuedTagFontSize}"
+                                       Foreground="{StaticResource ChatQueuedTagTextBrush}" />
+                        </Border>
+
+                        <Border Background="{StaticResource ChatEmotionTagBackgroundBrush}"
+                                CornerRadius="{StaticResource ChatEmotionTagCornerRadius}"
+                                Padding="{StaticResource ChatEmotionTagPadding}"
+                                Margin="{StaticResource ChatEmotionTagMargin}"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasEmotionLabel}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding EmotionLabel}"
+                                       FontSize="{StaticResource ChatEmotionTagFontSize}"
+                                       Foreground="{StaticResource ChatEmotionTagTextBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding Text}"
+                               FontSize="{StaticResource ChatMessageFontSize}"
+                               TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource ChatAssistantBubbleTextBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource ChatUserBubbleTextBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </DataTemplate>
 
 </ResourceDictionary>

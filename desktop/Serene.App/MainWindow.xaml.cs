@@ -133,6 +133,7 @@ public partial class MainWindow : Window, ISettingsHost
             log: message => sessionLog.Append("Roster " + message));
         InitializeResident();
         InitializeComponent();
+        InitializeChrome();
         Title = options.DisplayName;
         Loaded += OnLoaded;
         SystemEvents.SessionSwitch += OnSessionSwitch;

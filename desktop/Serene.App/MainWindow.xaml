@@ -11,40 +11,166 @@
         MinHeight="480"
         MinWidth="560"
         FontFamily="{StaticResource ChatFontFamily}"
-        Background="{StaticResource ChatWindowBackgroundBrush}">
-    <Grid>
+        Foreground="#EDE3DA"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="CanResize"
+        StateChanged="Window_StateChanged"
+        Background="#01000000">
+    <!-- F2 (2026-12-15): the designer's frame (ui2.jpg). No system title bar: the top band is the caption,
+         the gold double line is drawn here, and × / minimize are our own buttons. The window is transparent so its
+         shape is the rounded frame; the almost-transparent background (#01000000) keeps the edges grabbable for resizing. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="52"
+                      ResizeBorderThickness="8"
+                      GlassFrameThickness="0"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border x:Name="WindowRoot" Padding="6">
+    <Border CornerRadius="{StaticResource SereneOuterCornerRadius}"
+            Background="{DynamicResource SereneOuterBackgroundBrush}"
+            BorderBrush="{DynamicResource SereneGoldBrush}"
+            BorderThickness="1.4"
+            Padding="4">
+    <Border CornerRadius="{StaticResource SereneInnerCornerRadius}"
+            BorderBrush="{DynamicResource SereneGoldLineBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource SereneMainBackgroundBrush}">
+    <Grid x:Name="FrameContent" SizeChanged="FrameContent_SizeChanged">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SidebarColumn" Width="{StaticResource SereneSidebarWidth}" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar (F2-2): the big conversation always on top, side conversations by project below (F2-3). -->
+        <Border x:Name="SidebarPanel"
+                Grid.Column="0"
+                CornerRadius="12,0,0,12"
+                Background="{DynamicResource SereneSidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource SereneGoldLineBrush}"
+                BorderThickness="0,0,1,0">
+            <DockPanel Margin="14,0,12,14" LastChildFill="True">
+                <TextBlock x:Name="SidebarTitleText"
+                           DockPanel.Dock="Top"
+                           Height="52"
+                           Padding="4,0,0,0"
+                           FontFamily="{StaticResource SereneTitleFontFamily}"
+                           FontSize="22"
+                           Foreground="{DynamicResource SereneGoldBrush}"
+                           Text="Serene"
+                           VerticalAlignment="Center"
+                           LineHeight="52"
+                           LineStackingStrategy="BlockLineHeight" />
+                <ListBox x:Name="SidebarList"
+                         DockPanel.Dock="Top"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Margin="0,8,0,0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ItemContainerStyle="{StaticResource SereneSidebarItemStyle}"
+                         SelectionChanged="SidebarList_SelectionChanged">
+                    <ListBoxItem x:Name="MainConversationItem" IsSelected="True">
+                        <StackPanel Orientation="Horizontal">
+                            <ContentControl Style="{StaticResource SereneIconStyle}"
+                                            Tag="{DynamicResource IconMainChatFill}"
+                                            Width="16" Height="16"
+                                            Margin="0,0,10,0" />
+                            <TextBlock x:Name="MainConversationText"
+                                       FontSize="14"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ListBoxItem>
+                </ListBox>
+                <!-- F2-3: side conversations grouped by project -->
+                <DockPanel DockPanel.Dock="Top" Margin="6,18,0,4">
+                    <Button x:Name="NewSideConversationButton"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource SereneBandIconButtonStyle}"
+                            Width="26" Height="26" Padding="6"
+                            Content="{DynamicResource IconPlusStroke}"
+                            Click="NewSideConversation_Click" />
+                    <TextBlock x:Name="ProjectsHeadingText"
+                               FontSize="12"
+                               Foreground="{StaticResource SereneSidebarMutedTextBrush}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox x:Name="SideConversationList"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ItemContainerStyle="{StaticResource SereneSidebarItemStyle}"
+                         SelectionChanged="SideConversationList_SelectionChanged" />
+            </DockPanel>
+        </Border>
+
+    <Grid Grid.Column="1">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Agent connection status header (message-contract §8) and settings trigger -->
+        <!-- Row 0: the top band (window caption): sidebar toggle, conversation title and agent status (message-contract §8),
+             settings, minimize and × -->
         <Border Grid.Row="0"
-                Background="{StaticResource ChatHeaderBackgroundBrush}"
-                BorderBrush="{StaticResource ChatHeaderBorderBrush}"
+                MinHeight="52"
+                CornerRadius="0,12,0,0"
+                Background="{DynamicResource SereneBandBackgroundBrush}"
+                BorderBrush="{DynamicResource SereneGoldLineBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="{StaticResource ChatHeaderPadding}">
+                Padding="10,6,10,6">
             <DockPanel LastChildFill="True">
+                <Button x:Name="ToggleSidebarButton"
+                        DockPanel.Dock="Left"
+                        Style="{StaticResource SereneBandIconButtonStyle}"
+                        Content="{DynamicResource IconSidebarStroke}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,6,0"
+                        Click="ToggleSidebar_Click" />
+                <Button x:Name="BackToMainButton"
+                        DockPanel.Dock="Left"
+                        Style="{StaticResource SereneBandIconButtonStyle}"
+                        Content="{DynamicResource IconBackStroke}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,6,0"
+                        Visibility="Collapsed"
+                        Click="BackToMain_Click" />
+                <Button x:Name="CloseWindowButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource SereneBandIconButtonStyle}"
+                        Content="{DynamicResource IconCloseStroke}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Click="CloseWindow_Click" />
+                <Button x:Name="MinimizeWindowButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource SereneBandIconButtonStyle}"
+                        Content="{DynamicResource IconMinimizeStroke}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,4,0"
+                        Click="MinimizeWindow_Click" />
                 <Button x:Name="OpenSettingsButton"
                         DockPanel.Dock="Right"
-                        Style="{StaticResource ChatIconButtonStyle}"
-                        Margin="{StaticResource ChatSendButtonMargin}"
+                        Style="{StaticResource SereneBandIconButtonStyle}"
+                        Tag="{DynamicResource IconGearFill}"
+                        Content="{DynamicResource IconGearStroke}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
                         VerticalAlignment="Center"
-                        Click="OpenSettings_Click">
-                    <Viewbox Width="{StaticResource ChatIconGlyphSize}"
-                             Height="{StaticResource ChatIconGlyphSize}">
-                        <Canvas Width="24" Height="24">
-                            <Path Data="{StaticResource ChatGearIconGeometry}"
-                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                        </Canvas>
-                    </Viewbox>
-                </Button>
+                        Margin="0,0,4,0"
+                        Click="OpenSettings_Click" />
                 <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ConversationTitleText"
+                               FontFamily="{StaticResource SereneTitleFontFamily}"
+                               FontSize="16"
+                               Foreground="{DynamicResource SereneGoldBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,0">
                         <Ellipse x:Name="AgentStatusDot"
                                  Width="{StaticResource ChatStatusDotSize}"
                                  Height="{StaticResource ChatStatusDotSize}"
@@ -55,10 +181,11 @@
                                    Foreground="{StaticResource ChatStatusTextBrush}"
                                    FontSize="{StaticResource ChatStatusFontSize}"
                                    VerticalAlignment="Center"
-                                   TextWrapping="Wrap" />
+                                   TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <TextBox x:Name="AgentLogPathText"
                              Style="{StaticResource ChatReadOnlyLogTextBoxStyle}"
+                             WindowChrome.IsHitTestVisibleInChrome="True"
                              Margin="17,4,0,0"
                              Visibility="Collapsed" />
                 </StackPanel>
@@ -102,159 +229,8 @@
             </DockPanel>
         </Border>
 
-        <!-- Row 2: Conversation history and thinking indicator -->
-        <Grid Grid.Row="2"
-              Background="{StaticResource ChatHistoryBackgroundBrush}">
-            <ScrollViewer x:Name="ChatScrollViewer"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          Padding="{StaticResource ChatHistoryPadding}">
-                <StackPanel>
-                    <TextBlock x:Name="EmptyHistoryText"
-                               Foreground="{StaticResource ChatEmptyHintTextBrush}"
-                               FontSize="{StaticResource ChatHintFontSize}"
-                               HorizontalAlignment="Center"
-                               TextAlignment="Center"
-                               TextWrapping="Wrap"
-                               Margin="0,24,0,24" />
-
-                    <ItemsControl x:Name="ChatMessagesList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="{StaticResource ChatBubbleMargin}">
-                                    <Border MaxWidth="{StaticResource ChatBubbleMaxWidth}"
-                                            CornerRadius="{StaticResource ChatBubbleCornerRadius}"
-                                            Padding="{StaticResource ChatBubblePadding}"
-                                            BorderThickness="1">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="HorizontalAlignment" Value="Left" />
-                                                <Setter Property="Background" Value="{StaticResource ChatAssistantBubbleBackgroundBrush}" />
-                                                <Setter Property="BorderBrush" Value="{StaticResource ChatAssistantBubbleBorderBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsUser}" Value="True">
-                                                        <Setter Property="HorizontalAlignment" Value="Right" />
-                                                        <Setter Property="Background" Value="{StaticResource ChatUserBubbleBackgroundBrush}" />
-                                                        <Setter Property="BorderBrush" Value="{StaticResource ChatUserBubbleBorderBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-
-                                        <StackPanel>
-                                            <StackPanel Orientation="Horizontal"
-                                                        Margin="{StaticResource ChatBubbleSenderMargin}">
-                                                <TextBlock Text="{Binding Sender}"
-                                                           FontSize="{StaticResource ChatSenderFontSize}"
-                                                           FontWeight="SemiBold"
-                                                           VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource ChatAssistantSenderTextBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsUser}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{StaticResource ChatUserSenderTextBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-
-                                                <Border Background="{StaticResource ChatQueuedTagBackgroundBrush}"
-                                                        BorderBrush="{StaticResource ChatQueuedTagBorderBrush}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="{StaticResource ChatQueuedTagCornerRadius}"
-                                                        Padding="{StaticResource ChatQueuedTagPadding}"
-                                                        Margin="{StaticResource ChatQueuedTagMargin}"
-                                                        VerticalAlignment="Center">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsQueued}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Visible" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock Text="{Binding QueuedLabel}"
-                                                               FontSize="{StaticResource ChatQueuedTagFontSize}"
-                                                               Foreground="{StaticResource ChatQueuedTagTextBrush}" />
-                                                </Border>
-
-                                                <Border Background="{StaticResource ChatEmotionTagBackgroundBrush}"
-                                                        CornerRadius="{StaticResource ChatEmotionTagCornerRadius}"
-                                                        Padding="{StaticResource ChatEmotionTagPadding}"
-                                                        Margin="{StaticResource ChatEmotionTagMargin}"
-                                                        VerticalAlignment="Center">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding HasEmotionLabel}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Visible" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock Text="{Binding EmotionLabel}"
-                                                               FontSize="{StaticResource ChatEmotionTagFontSize}"
-                                                               Foreground="{StaticResource ChatEmotionTagTextBrush}" />
-                                                </Border>
-                                            </StackPanel>
-
-                                            <TextBlock Text="{Binding Text}"
-                                                       FontSize="{StaticResource ChatMessageFontSize}"
-                                                       TextWrapping="Wrap">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Foreground" Value="{StaticResource ChatAssistantBubbleTextBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsUser}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource ChatUserBubbleTextBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <!-- Visible while waiting for Gemini reply (~6-8 seconds) -->
-                    <Border x:Name="ThinkingBubble"
-                            HorizontalAlignment="Left"
-                            MaxWidth="{StaticResource ChatBubbleMaxWidth}"
-                            Background="{StaticResource ChatThinkingBackgroundBrush}"
-                            BorderBrush="{StaticResource ChatThinkingBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{StaticResource ChatBubbleCornerRadius}"
-                            Padding="{StaticResource ChatThinkingPadding}"
-                            Margin="{StaticResource ChatThinkingMargin}"
-                            Visibility="Collapsed">
-                        <StackPanel MinWidth="180">
-                            <TextBlock x:Name="ThinkingSenderText"
-                                       Foreground="{StaticResource ChatAssistantSenderTextBrush}"
-                                       FontSize="{StaticResource ChatSenderFontSize}"
-                                       FontWeight="SemiBold"
-                                       Margin="{StaticResource ChatBubbleSenderMargin}" />
-                            <TextBlock x:Name="ThinkingText"
-                                       Foreground="{StaticResource ChatThinkingTextBrush}"
-                                       FontSize="{StaticResource ChatMessageFontSize}"
-                                       Margin="0,0,0,8" />
-                            <ProgressBar IsIndeterminate="True"
-                                         Style="{StaticResource ChatThinkingProgressBarStyle}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
-
-        <!-- Row 3: MCP tool approval card (C-4, U4 §2) and task approval card (T1 §4) -->
-        <StackPanel Grid.Row="3">
+        <!-- Row 2 (shared by both conversations): MCP tool approval card (C-4, U4 §2) and task approval card (T1 §4) -->
+        <StackPanel Grid.Row="2">
         <Border x:Name="ToolApprovalCard"
                 Background="{StaticResource ChatToolApprovalBackgroundBrush}"
                 BorderBrush="{StaticResource ChatToolApprovalBorderBrush}"
@@ -409,9 +385,74 @@
         </Border>
         </StackPanel>
 
+        <!-- Row 3: the conversations. Column 0 the big conversation ("main"), column 1 a side conversation (F2-3):
+             side by side when both get 420 or more, else the side conversation takes the whole area. -->
+        <Grid x:Name="PanesGrid" Grid.Row="3" SizeChanged="PanesGrid_SizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="MainPaneColumn" Width="*" />
+                <ColumnDefinition x:Name="SidePaneColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <!-- The persona's background image (persona folder background.png), faint, behind both conversations -->
+            <Image x:Name="PersonaBackgroundImage"
+                   Grid.ColumnSpan="2"
+                   Stretch="UniformToFill"
+                   IsHitTestVisible="False"
+                   Visibility="Collapsed" />
+        <Grid x:Name="MainPane" Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+        <!-- Conversation history and thinking indicator -->
+        <Grid Grid.Row="0">
+            <ScrollViewer x:Name="ChatScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="{StaticResource ChatHistoryPadding}">
+                <StackPanel>
+                    <TextBlock x:Name="EmptyHistoryText"
+                               Foreground="{StaticResource ChatEmptyHintTextBrush}"
+                               FontSize="{StaticResource ChatHintFontSize}"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,24,0,24" />
+
+                    <ItemsControl x:Name="ChatMessagesList" ItemTemplate="{StaticResource ChatBubbleTemplate}" />
+
+                    <!-- Visible while waiting for Gemini reply (~6-8 seconds) -->
+                    <Border x:Name="ThinkingBubble"
+                            HorizontalAlignment="Left"
+                            MaxWidth="{StaticResource ChatBubbleMaxWidth}"
+                            Background="{StaticResource ChatThinkingBackgroundBrush}"
+                            BorderBrush="{StaticResource ChatThinkingBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource ChatBubbleCornerRadius}"
+                            Padding="{StaticResource ChatThinkingPadding}"
+                            Margin="{StaticResource ChatThinkingMargin}"
+                            Visibility="Collapsed">
+                        <StackPanel MinWidth="180">
+                            <TextBlock x:Name="ThinkingSenderText"
+                                       Foreground="{StaticResource ChatAssistantSenderTextBrush}"
+                                       FontSize="{StaticResource ChatSenderFontSize}"
+                                       FontWeight="SemiBold"
+                                       Margin="{StaticResource ChatBubbleSenderMargin}" />
+                            <TextBlock x:Name="ThinkingText"
+                                       Foreground="{StaticResource ChatThinkingTextBrush}"
+                                       FontSize="{StaticResource ChatMessageFontSize}"
+                                       Margin="0,0,0,8" />
+                            <ProgressBar IsIndeterminate="True"
+                                         Style="{StaticResource ChatThinkingProgressBarStyle}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
         <!-- Row 4: Failure notification and retry action (message-contract §5.6, §7.2) -->
         <Border x:Name="ErrorBanner"
-                Grid.Row="4"
+                Grid.Row="1"
                 Background="{StaticResource ChatErrorBackgroundBrush}"
                 BorderBrush="{StaticResource ChatErrorBorderBrush}"
                 BorderThickness="1"
@@ -442,9 +483,9 @@
         </Border>
 
         <!-- Row 5: Message input box and send button -->
-        <Border Grid.Row="5"
+        <Border Grid.Row="2"
                 Background="{StaticResource ChatInputAreaBackgroundBrush}"
-                BorderBrush="{StaticResource ChatInputAreaBorderBrush}"
+                BorderBrush="{DynamicResource SereneGoldLineBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="{StaticResource ChatInputAreaPadding}">
             <StackPanel>
@@ -487,12 +528,23 @@
 
                     <Button x:Name="SendDialogueButton"
                             Grid.Column="2"
-                            Style="{StaticResource ChatSendButtonStyle}"
+                            Style="{StaticResource SereneRoundIconButtonStyle}"
+                            Tag="{DynamicResource IconSendFill}"
+                            Padding="12,12,13,11"
                             Margin="{StaticResource ChatSendButtonMargin}"
                             VerticalAlignment="Bottom"
                             Click="SendDialogue_Click" />
                 </Grid>
             </StackPanel>
         </Border>
+        </Grid>
+            <local:SideConversationPane x:Name="SidePane"
+                                        Grid.Column="1"
+                                        Visibility="Collapsed" />
+        </Grid>
     </Grid>
+    </Grid>
+    </Border>
+    </Border>
+    </Border>
 </Window>

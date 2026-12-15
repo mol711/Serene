@@ -109,6 +109,9 @@ internal sealed class SettingsStore
     private const string TasksWorkspaceKey = "workspace";
     private const string ResidentDisplayModeKey = "displayMode";
     private const string ResidentAutoMascotKey = "autoMascot";
+    // F2-2: the chat window's own layout (sidebar shown or hidden).
+    private const string ChatWindowKey = "chatWindow";
+    private const string ChatWindowSidebarVisibleKey = "sidebarVisible";
 
     private readonly string settingsPath;
     public SettingsStore(string directory) { settingsPath = Path.Combine(directory, "settings.json"); }
@@ -584,6 +587,35 @@ internal sealed class SettingsStore
                 return (bool)value;
             log?.Invoke($"settings.json resident.{key} is not a boolean; using {fallback}.");
             return fallback;
+        }
+    }
+
+    // Loads chatWindow.sidebarVisible (F2-2). Missing or not a boolean: shown.
+    public bool LoadSidebarVisible(Action<string>? log = null)
+    {
+        if (!File.Exists(settingsPath)) return true;
+        JObject? root = TryReadObject(log);
+        if (root?[ChatWindowKey] is not JObject obj ||
+            !obj.TryGetValue(ChatWindowSidebarVisibleKey, StringComparison.Ordinal, out JToken? value))
+        {
+            return true;
+        }
+        if (value.Type == JTokenType.Boolean) return (bool)value;
+        log?.Invoke($"settings.json {ChatWindowKey}.{ChatWindowSidebarVisibleKey} is not a boolean; showing the sidebar.");
+        return true;
+    }
+
+    // Saves chatWindow.sidebarVisible while preserving all other keys (and other chatWindow keys).
+    public void SaveSidebarVisible(bool visible)
+    {
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            JObject chatWindow = root[ChatWindowKey] as JObject ?? new JObject();
+            chatWindow[ChatWindowSidebarVisibleKey] = visible;
+            root[ChatWindowKey] = chatWindow;
+            WriteRootText(root.ToString(Formatting.Indented));
         }
     }
 
