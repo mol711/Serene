@@ -201,7 +201,22 @@ namespace Serene.Shared.Contract
         // image of the room (without the character) that Serene sets as the Windows wallpaper. Null when unknown.
         public string DisplayMode { get; set; }
         public string StillImagePath { get; set; }
+        // Contract version 1.8 (ticket F2-4): in mascot mode, whether the cursor is on the character, and the
+        // character box in screen pixels when it came on. Serene shows its icons next to the character. Null otherwise.
+        public bool? MascotHover { get; set; }
+        public ScreenRect MascotBox { get; set; }
+        // Also 1.8: true while the character is dragged; Serene hides its icons at once. Null outside the mascot.
+        public bool? MascotDragging { get; set; }
         public long ObservedAt { get; set; }
+    }
+
+    // A rectangle on the screen in physical pixels (virtual-screen coordinates).
+    public sealed class ScreenRect
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
     }
 
     public sealed class FurnitureState

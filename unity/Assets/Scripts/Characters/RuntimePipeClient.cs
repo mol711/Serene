@@ -159,6 +159,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
+        MascotWindow.HoverChanged -= OnDisplayChanged;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -191,6 +192,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         expressions.ExpressionChanged += OnExpressionChanged;
         if (actions != null) actions.StateChanged += SendCharacterChanged;
         DisplayModeController.Changed += OnDisplayChanged;
+        MascotWindow.HoverChanged += OnDisplayChanged;
 
         if (handoff != null)
         {
@@ -209,6 +211,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
+        MascotWindow.HoverChanged -= OnDisplayChanged;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -862,8 +865,23 @@ public sealed class RuntimePipeClient : MonoBehaviour
         EditingFurniture = editingFurniture,
         DisplayMode = Serene.Display.DisplayLaunchOptions.Name(DisplayModeController.ShownMode),
         StillImagePath = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot ? DisplayModeController.StillImagePath : null,
+        MascotHover = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot ? MascotHoverNow(out _) : (bool?)null,
+        MascotBox = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot && MascotHoverNow(out Serene.Mascot.MascotRect box)
+            ? new ScreenRect { X = box.X, Y = box.Y, Width = box.Width, Height = box.Height }
+            : null,
+        MascotDragging = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot
+            ? MascotWindow.Current != null && MascotWindow.Current.IsDragging
+            : (bool?)null,
         ObservedAt = observedAt
     };
+
+    private static bool MascotHoverNow(out Serene.Mascot.MascotRect box)
+    {
+        MascotWindow mascot = MascotWindow.Current;
+        if (mascot != null) return mascot.TryGetCursorOnCharacter(out box);
+        box = default;
+        return false;
+    }
 
     private static FurnitureState BuildFurnitureState(EditableFurniture item, bool occupied, long observedAt)
     {
