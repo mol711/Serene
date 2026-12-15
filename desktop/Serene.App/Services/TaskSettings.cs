@@ -14,6 +14,18 @@ internal static class TaskCliIds
         IsKnown(cliId) ? Antigravity : Antigravity;
 }
 
+internal enum WorkspaceCheck
+{
+    Ok,
+    IsDefault,
+    NotAbsolute,
+    NotFound,
+    DriveRoot,
+    SereneFolder,
+    ProtectedFolder,
+    HasGitOrAgents,
+}
+
 // Settings for read-only background agent tasks stored in settings.json under "tasks" (T1 §5).
 internal sealed record TaskSettings
 {
@@ -27,29 +39,77 @@ internal sealed record TaskSettings
 
     public static TaskSettings Default { get; } = new();
 
-    // P1 only permits the dedicated Serene workspace folder (<settingsDirectory>\workspace).
-    // Any custom tasks.workspace value in settings.json is ignored without logging the path value itself.
+    // The workspace is the dedicated Serene folder (<settingsDirectory>\workspace) unless the user chose another folder
+    // on the settings page (2026-12-15). A chosen folder is used only while CheckCustomWorkspace accepts it; otherwise
+    // the dedicated folder is used and one notice is logged without the path value itself.
     public string ResolveWorkspacePath(string settingsDirectory, Action<string>? log = null)
     {
         string dedicated = GetDefaultWorkspacePath(settingsDirectory);
-        if (!string.IsNullOrWhiteSpace(Workspace))
-        {
-            bool differs = true;
-            try
-            {
-                string candidate = Path.GetFullPath(Workspace.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string normalizedDedicated = dedicated.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                differs = !string.Equals(candidate, normalizedDedicated, StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                differs = true;
-            }
+        if (string.IsNullOrWhiteSpace(Workspace)) return dedicated;
 
-            if (differs)
-                log?.Invoke("tasks.workspace was ignored; using the dedicated Serene workspace folder.");
-        }
+        WorkspaceCheck check = CheckCustomWorkspace(Workspace, settingsDirectory, out string? full);
+        if (check == WorkspaceCheck.Ok && full is not null) return full;
+        if (check != WorkspaceCheck.IsDefault)
+            log?.Invoke($"tasks.workspace was ignored ({check}); using the dedicated Serene workspace folder.");
         return dedicated;
+    }
+
+    // Whether a folder may be the task workspace. The AI may read everything inside it, so folders that hold Serene's
+    // own files (API key, memory), the whole user profile, a drive or Windows itself are refused. A folder with its own
+    // .git or .agents is refused too: the task runner puts a temporary .git and .agents there and would refuse to start.
+    public static WorkspaceCheck CheckCustomWorkspace(string? path, string settingsDirectory, out string? fullPath)
+    {
+        fullPath = null;
+        if (string.IsNullOrWhiteSpace(path)) return WorkspaceCheck.IsDefault;
+        string trimmed = path.Trim();
+        if (!Path.IsPathFullyQualified(trimmed)) return WorkspaceCheck.NotAbsolute;
+
+        string full;
+        try { full = TrimSeparators(Path.GetFullPath(trimmed)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return WorkspaceCheck.NotAbsolute;
+        }
+
+        string dedicated = TrimSeparators(GetDefaultWorkspacePath(settingsDirectory));
+        if (string.Equals(full, dedicated, StringComparison.OrdinalIgnoreCase)) return WorkspaceCheck.IsDefault;
+        if (string.Equals(full, TrimSeparators(Path.GetPathRoot(full) ?? string.Empty), StringComparison.OrdinalIgnoreCase))
+            return WorkspaceCheck.DriveRoot;
+
+        string settings = TrimSeparators(Path.GetFullPath(settingsDirectory));
+        if (IsSameOrInside(full, settings) || IsSameOrInside(settings, full)) return WorkspaceCheck.SereneFolder;
+
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (profile.Length > 0 && string.Equals(full, TrimSeparators(profile), StringComparison.OrdinalIgnoreCase))
+            return WorkspaceCheck.ProtectedFolder;
+        foreach (Environment.SpecialFolder special in new[]
+        {
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData
+        })
+        {
+            string folder = Environment.GetFolderPath(special);
+            if (folder.Length > 0 && (IsSameOrInside(full, TrimSeparators(folder)) || IsSameOrInside(TrimSeparators(folder), full)))
+                return WorkspaceCheck.ProtectedFolder;
+        }
+
+        if (!Directory.Exists(full)) return WorkspaceCheck.NotFound;
+        if (Directory.Exists(Path.Combine(full, ".git")) || File.Exists(Path.Combine(full, ".git")) ||
+            Directory.Exists(Path.Combine(full, ".agents")))
+            return WorkspaceCheck.HasGitOrAgents;
+
+        fullPath = full;
+        return WorkspaceCheck.Ok;
+    }
+
+    private static string TrimSeparators(string path) =>
+        path.Length > 3 ? path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : path;
+
+    private static bool IsSameOrInside(string path, string folder)
+    {
+        if (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)) return true;
+        string prefix = folder.EndsWith(Path.DirectorySeparatorChar) ? folder : folder + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
     public string ResolveSearchWorkspacePath(string settingsDirectory) =>

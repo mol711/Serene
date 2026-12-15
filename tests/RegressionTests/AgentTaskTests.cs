@@ -1579,7 +1579,7 @@ static class AgentTaskTests
         Check(!defaults.Enabled && defaults.Cli == TaskCliIds.Antigravity && defaults.Workspace == null);
         Check(string.Equals(defaults.ResolveWorkspacePath(dir), Path.GetFullPath(Path.Combine(dir, "workspace")), StringComparison.OrdinalIgnoreCase));
 
-        // Round-trip preserving other sections; custom tasks.workspace is ALWAYS ignored in P1.
+        // Round-trip preserving other sections; a tasks.workspace inside the settings folder is refused and ignored.
         string customFolder = Path.Combine(dir, "forbidden-custom-ws-marker");
         store.SaveAiSettings(new AiConnectionSettings { Provider = AiProviderIds.AntigravityCli, TimeoutSeconds = 90 });
         store.SaveTaskSettings(new TaskSettings { Enabled = true, Cli = TaskCliIds.Antigravity, Workspace = customFolder });

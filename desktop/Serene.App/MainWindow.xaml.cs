@@ -322,7 +322,38 @@ public partial class MainWindow : Window, ISettingsHost
         Enabled: taskSettings.Enabled,
         Cli: TaskCliIds.Normalize(taskSettings.Cli),
         WorkspacePath: taskSettings.ResolveWorkspacePath(options.SettingsDirectory, message => sessionLog.Append("Task " + message)),
-        IdleSearchEnabled: taskSettings.IdleSearchEnabled);
+        IdleSearchEnabled: taskSettings.IdleSearchEnabled,
+        WorkspaceIsCustom: TaskSettings.CheckCustomWorkspace(taskSettings.Workspace, options.SettingsDirectory, out _) == WorkspaceCheck.Ok);
+
+    TaskSettingsSaveResult ISettingsHost.SetTaskWorkspace(string? folderPath)
+    {
+        string? stored = null;
+        if (!string.IsNullOrWhiteSpace(folderPath))
+        {
+            WorkspaceCheck check = TaskSettings.CheckCustomWorkspace(folderPath, options.SettingsDirectory, out string? full);
+            if (check == WorkspaceCheck.Ok) stored = full;
+            else if (check != WorkspaceCheck.IsDefault)
+            {
+                sessionLog.Append($"Task workspace refused ({check}).");
+                return new TaskSettingsSaveResult(false, settingsStrings.TasksWorkspaceRejectedMessage(check));
+            }
+        }
+
+        TaskSettings next = taskSettings with { Workspace = stored };
+        try
+        {
+            settings.SaveTaskSettings(next);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            sessionLog.Append($"Failed to save task workspace ({ex.GetType().Name}).");
+            RecordStatusError(settingsStrings.TasksSaveFailedMessage);
+            return new TaskSettingsSaveResult(false, settingsStrings.TasksSaveFailedMessage);
+        }
+        taskSettings = next;
+        sessionLog.Append(stored is null ? "Task workspace: dedicated folder." : "Task workspace: a folder the user chose.");
+        return new TaskSettingsSaveResult(true, stored is null ? settingsStrings.TasksWorkspaceResetMessage : settingsStrings.TasksWorkspaceChosenMessage);
+    }
 
     TaskSettingsSaveResult ISettingsHost.SaveTaskSettings(TaskSettingsSaveRequest request)
     {
