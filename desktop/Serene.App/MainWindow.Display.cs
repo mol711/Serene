@@ -59,6 +59,7 @@ public partial class MainWindow
             // Wallpaper: the room covers the Windows wallpaper; the still image stays for the next time the mascot
             // comes out, so the desktop does not flash.
         }
+        UpdateDesktopIcons();
     }
 
     // The renderer stopped, or Serene is closing: the user's own wallpaper comes back.
@@ -66,6 +67,7 @@ public partial class MainWindow
     {
         shownDisplayMode = null;
         mascotBubble?.SetMascotRunning(false);
+        HideDesktopIcons();
         wallpaper.Restore();
     }
 }

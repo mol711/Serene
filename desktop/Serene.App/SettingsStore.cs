@@ -109,6 +109,7 @@ internal sealed class SettingsStore
     private const string TasksWorkspaceKey = "workspace";
     private const string ResidentDisplayModeKey = "displayMode";
     private const string ResidentAutoMascotKey = "autoMascot";
+    private const string ResidentPowerActionKey = "powerAction";
     // F2-2: the chat window's own layout (sidebar shown or hidden).
     private const string ChatWindowKey = "chatWindow";
     private const string ChatWindowSidebarVisibleKey = "sidebarVisible";
@@ -564,8 +565,18 @@ internal sealed class SettingsStore
             CloseToTray = ReadBool(obj, ResidentCloseToTrayKey, defaults.CloseToTray, log),
             LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log),
             DisplayMode = ReadDisplayMode(obj, defaults.DisplayMode, log),
-            AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log)
+            AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log),
+            PowerAction = ReadPowerAction(obj, defaults.PowerAction, log)
         };
+
+        static string ReadPowerAction(JObject obj, string fallback, Action<string>? log)
+        {
+            if (!obj.TryGetValue(ResidentPowerActionKey, StringComparison.Ordinal, out JToken? value) || value.Type == JTokenType.Null)
+                return fallback;
+            if (value.Type == JTokenType.String && PowerActions.IsKnown((string?)value)) return (string)value!;
+            log?.Invoke($"settings.json 'resident.{ResidentPowerActionKey}' is not a known action; using '{fallback}'.");
+            return fallback;
+        }
 
         static string ReadDisplayMode(JObject obj, string fallback, Action<string>? log)
         {
@@ -632,7 +643,8 @@ internal sealed class SettingsStore
                 [ResidentCloseToTrayKey] = residentSettings.CloseToTray,
                 [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
                 [ResidentDisplayModeKey] = residentSettings.DisplayMode,
-                [ResidentAutoMascotKey] = residentSettings.AutoMascot
+                [ResidentAutoMascotKey] = residentSettings.AutoMascot,
+                [ResidentPowerActionKey] = residentSettings.PowerAction
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }

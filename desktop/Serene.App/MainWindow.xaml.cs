@@ -699,6 +699,7 @@ public partial class MainWindow : Window, ISettingsHost
         trayIcon?.Dispose();
         trayIcon = null;
         EndDisplay();
+        CloseDesktopIcons();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         CancelPendingRendererRestart();
