@@ -614,7 +614,7 @@ static class AiConnectionTests
                 secretsStore,
                 messageHandler: handler);
 
-            Check(provider is GeminiModelProvider, "Missing 'ai' section must create GeminiModelProvider");
+            Check(provider is RetryingModelProvider { Inner: GeminiModelProvider }, "Missing 'ai' section must create GeminiModelProvider (with the busy-service retry)");
             ModelGenerateResultPayload result = await provider.GenerateAsync(new ModelGeneratePayload
             {
                 Messages = new List<ModelMessage> { new() { Role = ModelRoles.User, Text = "テスト" } },

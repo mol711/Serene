@@ -49,6 +49,7 @@
     <Compile Include="../../desktop/Serene.App/Services/OpenAiCompatibleModelProvider.cs" Link="OpenAiCompatibleModelProvider.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CliModelProvider.cs" Link="CliModelProvider.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ModelProviderFactory.cs" Link="ModelProviderFactory.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RetryingModelProvider.cs" Link="RetryingModelProvider.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AiConnectionTester.cs" Link="AiConnectionTester.cs" />
     <Compile Include="../../desktop/Serene.App/Services/ChatStrings.cs" Link="ChatStrings.cs" />
     <Compile Include="../../desktop/Serene.App/Services/SettingsStrings.cs" Link="SettingsStrings.cs" />

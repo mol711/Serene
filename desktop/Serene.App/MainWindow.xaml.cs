@@ -459,6 +459,13 @@ public partial class MainWindow : Window, ISettingsHost
         OpenDirectoryInExplorer(owner, personaStore.PersonasDirectory);
     }
 
+    void ISettingsHost.OpenPersonaMemoryFolder(Window owner, string personaId)
+    {
+        // Only the Agent writes notes; an empty kb folder is what the Agent itself treats as "no memory yet".
+        string personaDirectory = personaStore.EnsurePersonaDirectory(personaId);
+        OpenDirectoryInExplorer(owner, PersonaStore.MemoryDirectoryOf(personaDirectory));
+    }
+
     private void OpenDirectoryInExplorer(Window owner, string directory)
     {
         try
