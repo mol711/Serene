@@ -42,6 +42,7 @@ python tools/room-models/check_glb.py artifacts/room-models/chair.glb
 | `items/<item>.py` | 家具ごとの形。`build()` がオブジェクトの一覧を返す |
 | `check_glb.py` | Blender なしで GLB の大きさと向きを確かめる |
 | `compose.py` | 作った GLB を配置図どおりに部屋へ置き、確認用の画像を作る |
+| `desk_props.py` | Unity の `RoomDesk.glb` を直接直す。机の上の本の貼り方（背表紙をカメラ側、表紙を上）と紙の位置（机の中央）。再生成した机には再実行する |
 
 家具を足すときは `items/` にファイルを作り、`build.py` の `ITEMS` に名前を足します。
 

@@ -42,10 +42,11 @@ public static class RoomModelPrefabs
     // bay centre x 22.6 cm, compartment floor 73.1 cm), so it moves with the bookshelf. It stood on the desk for a
     // while (designer feedback 2026-12-15); the user moved it back to the bookshelf the same day.
     internal static readonly Vector3 GramophoneInBookshelf = new Vector3(0.226f, 0.731f, 0f);
-    // The jug with its flowers stands, at 60 %, on the night table (top 60 cm): the wall shelf it stood on became
-    // a window.
-    internal static readonly Vector3 VaseOnNightstand = new Vector3(0f, 0.60f, 0f);
-    internal const float VaseOnNightstandScale = 0.6f;
+    // The jug with its flowers stands, at 60 %, on the dresser (top 80 cm) by the right wall, at the end toward the
+    // back wall (local -X under yaw 90) and near the open front (-Z), so it shows at the back right of the camera's
+    // view (user feedback 2026-12-16; it stood on the night table, out of view, before).
+    internal static readonly Vector3 VaseOnDresser = new Vector3(-0.42f, 0.80f, -0.14f);
+    internal const float VaseOnDresserScale = 0.6f;
 
     // Moving parts by GLB node name (tools/room-models puts each part's origin on its hinge or outer edge).
     // Unity local axes of the model: front = -Z, room side of the window and door = -Z.
@@ -192,7 +193,7 @@ public static class RoomModelPrefabs
                     root.AddComponent<FurnitureClock>().Configure(Find("Clock_HourHand"), Find("Clock_MinuteHand"), Find("Clock_Pendulum"));
                 }
                 if (item == "bookshelf") AddChildModel(root.transform, "RoomGramophone", "Gramophone", GramophoneInBookshelf, 1f);
-                if (item == "nightstand") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnNightstand, VaseOnNightstandScale);
+                if (item == "dresser") AddChildModel(root.transform, "RoomVase", "Vase", VaseOnDresser, VaseOnDresserScale);
                 if (item == "bed")
                 {
                     var seat = new SerializedObject(root.AddComponent<FurnitureSeat>());
