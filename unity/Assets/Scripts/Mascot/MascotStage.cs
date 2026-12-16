@@ -50,6 +50,7 @@ public sealed class MascotStage : MonoBehaviour
     private float standingFullHeight;
 
     public Camera Camera => mascotCamera;
+    internal bool IsFramed => framed && actions != null;
 
     // Framing, 0 = full body, 1 = face (MascotWindow sets it from Ctrl + wheel). The framed height follows it smoothly.
     public float Zoom { get; set; }
@@ -96,7 +97,12 @@ public sealed class MascotStage : MonoBehaviour
         clearCamera.GetUniversalAdditionalCameraData().renderPostProcessing = false;
 
         mascotCamera = CreateCamera("MascotCamera", 100f);
+        // Do not flash a full-screen model before the saved viewport is applied.
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        mascotCamera.cullingMask = 0;
+#else
         mascotCamera.cullingMask = 1 << CharacterLayer;
+#endif
         mascotCamera.fieldOfView = FieldOfView;
         mascotCamera.nearClipPlane = 0.05f;
         mascotCamera.farClipPlane = 50f;
@@ -172,6 +178,7 @@ public sealed class MascotStage : MonoBehaviour
         float x0 = Mathf.Max(0f, full.xMin), y0 = Mathf.Max(0f, full.yMin);
         float x1 = Mathf.Min(1f, full.xMax), y1 = Mathf.Min(1f, full.yMax);
         if (x1 <= x0 || y1 <= y0 || full.width <= 0f || full.height <= 0f) return;
+        mascotCamera.cullingMask = 1 << CharacterLayer;
         mascotCamera.rect = Rect.MinMaxRect(x0, y0, x1, y1);
         bool cropped = x0 > full.xMin || y0 > full.yMin || x1 < full.xMax || y1 < full.yMax;
         if (!cropped)

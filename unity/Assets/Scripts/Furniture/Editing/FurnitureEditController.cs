@@ -15,6 +15,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     private const float DoubleClickDistanceSquared = 64f;
 
     [SerializeField] private Camera roomCamera;
+    internal Camera RoomViewCamera => roomCamera;
     [SerializeField] private CharacterActionController characterActions;
     [SerializeField] private string[] lockImageExcludedRootNames;
     [SerializeField] private Transform[] lockImageExcludedRoots;
