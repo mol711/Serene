@@ -160,9 +160,9 @@ public static class RoomShellCheck
                    swingB.min.x > clockBox.min.x + 0.03f && swingB.max.x < clockBox.max.x - 0.03f, "the pendulum stays inside the case", failures);
         }
 
-        // The jug with its flowers stands on the night table (top 60 cm).
-        Transform vase = nightstandFrame.Find("Vase");
-        Expect(vase != null && Mathf.Abs(RendererBounds(vase).min.y - 0.60f) < 0.01f, "the jug stands on the night table", failures);
+        // The jug with its flowers stands on the dresser (top 80 cm).
+        Transform vase = dresserFrame.Find("Vase");
+        Expect(vase != null && Mathf.Abs(RendererBounds(vase).min.y - 0.80f) < 0.01f, "the jug stands on the dresser", failures);
         // The gramophone stands in the bookshelf's display compartment, inside the case.
         Transform shelf = Placed(shell.transform, "RoomBookshelf");
         Transform gramophone = shelf.Find("Gramophone");

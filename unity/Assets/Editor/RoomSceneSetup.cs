@@ -15,9 +15,10 @@ using UnityEngine;
 // window on the left wall above the bed's foot, the bed along the left wall in the foreground, and the desk
 // (with the gramophone and a stack of books) just in front of the camera with the chair on its far side, so
 // Mogana sits facing the camera and works at the laptop. The right wall's window, the door (behind the camera),
-// the dresser and the night table (with the flowers) stay out of view. Designer feedback 2026-12-15: the left
-// wall's shelf became the window, the gramophone moved from the bookshelf to the desk, and the character starts
-// inside the camera's view.
+// the dresser and the night table stay out of view. Designer feedback 2026-12-15: the left wall's shelf became the
+// window, the gramophone moved from the bookshelf to the desk, and the character starts inside the camera's view.
+// User feedback 2026-12-16: the camera moved 30 cm right (the desk's left edge at the frame's left edge) and the
+// flowers moved from the night table to the dresser's back end, at the back right of the view.
 //
 public static class RoomSceneSetup
 {
@@ -39,8 +40,8 @@ public static class RoomSceneSetup
     };
 
     // Camera (room cm) and its vertical field of view.
-    internal static readonly Vector3 CameraFrom = new Vector3(150f, 112f, 292f);
-    internal static readonly Vector3 CameraAt = new Vector3(160f, 75f, 0f);
+    internal static readonly Vector3 CameraFrom = new Vector3(180f, 112f, 292f);   // 2026-12-16: 30 cm right, the desk's left edge at the frame's left edge
+    internal static readonly Vector3 CameraAt = new Vector3(190f, 75f, 0f);
     internal const float CameraFieldOfView = 60f;
     // Where the character stands when the scene starts (room cm: x, z).
     internal static readonly Vector2 CharacterStart = new Vector2(285f, 115f);
