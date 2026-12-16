@@ -44,7 +44,7 @@ public static class RoomSceneSetup
     internal static readonly Vector3 CameraAt = new Vector3(190f, 75f, 0f);
     internal const float CameraFieldOfView = 60f;
     // Where the character stands when the scene starts (room cm: x, z).
-    internal static readonly Vector2 CharacterStart = new Vector2(285f, 115f);
+    internal static readonly Vector2 CharacterStart = new Vector2(260f, 115f);   // 2026-12-16: 25 cm left with the camera move, her head clear of the clock's pendulum
 
     // Old temporary room objects (scene roots) that the new room replaces.
     private static readonly string[] OldRoots = { "Room", "Desk" };
