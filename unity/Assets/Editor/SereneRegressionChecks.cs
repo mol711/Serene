@@ -88,6 +88,10 @@ public static class SereneRegressionChecks
         Check("upper body layer exists with upper-only avatar mask", TestUpperBodyLayerAndMask);
         Check("upper body overlay selects Working_Upper and Sitting_Upper and targets zero otherwise", TestUpperBodyOverlayDecision);
         Check("upper body overlay keeps zero weight when target state has no motion", TestUpperBodyOverlayZeroWeightWithoutMotion);
+        Check("ambient behavior and doze effect attach on CharacterActionController", TestAmbientComponentsAttach);
+        Check("ambient.pause stops active ambient activity and clears doze", TestAmbientPauseStopsActivity);
+        Check("upper body overlay selects Reading_Upper only for Sitting + read and targets zero without motion", TestUpperBodyOverlayReadingDecision);
+        Check("reading prop attaches once, parents book to hand, and hides on ambient.pause", TestReadingPropAttachesAndHidesOnPause);
         Debug.Log($"SERENE_REGRESSION_RESULT: {passed}/{passed + failures.Count} passed");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("; ", failures));
 
@@ -200,6 +204,7 @@ public static class SereneRegressionChecks
         Require(stateNames.Contains(UpperBodyOverlay.EmptyStateName), "Upper Body layer is missing state 'Empty'.");
         Require(stateNames.Contains(UpperBodyOverlay.WorkingUpperStateName), "Upper Body layer is missing state 'Working_Upper'.");
         Require(stateNames.Contains(UpperBodyOverlay.SittingUpperStateName), "Upper Body layer is missing state 'Sitting_Upper'.");
+        Require(stateNames.Contains(UpperBodyOverlay.ReadingUpperStateName), "Upper Body layer is missing state 'Reading_Upper'.");
         Require(upperLayer.stateMachine.defaultState != null &&
                 string.Equals(upperLayer.stateMachine.defaultState.name, UpperBodyOverlay.EmptyStateName, StringComparison.Ordinal),
                 "Upper Body layer default state must be 'Empty'.");
@@ -288,6 +293,138 @@ public static class SereneRegressionChecks
             "Weight must remain 0 when Sitting_Upper has no Motion.");
         Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0.5f, sittingNoMotion.TargetWeight, 0.25f), 0f),
             "Active weight must fade back to 0 when target state has no Motion.");
+    }
+
+    private static void TestAmbientComponentsAttach()
+    {
+        var go = new GameObject("Regression ambient character");
+        try
+        {
+            // Awake does not run in edit mode, so check the helper CharacterActionController.Awake calls.
+            Require(AmbientBehavior.EnsureOn(go) != null, "AmbientBehavior.EnsureOn must attach AmbientBehavior.");
+            Require(AmbientBehavior.EnsureOn(go) == go.GetComponent<AmbientBehavior>(), "AmbientBehavior.EnsureOn must not add a second copy.");
+            Require(go.GetComponent<DozeEffect>() != null, "CharacterActionController must attach DozeEffect at runtime.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
+    }
+
+    private static void TestAmbientPauseStopsActivity()
+    {
+        var go = new GameObject("Regression ambient pause");
+        try
+        {
+            AmbientBehavior ambient = AmbientBehavior.EnsureOn(go);
+            DozeEffect doze = go.GetComponent<DozeEffect>();
+            Require(ambient != null && doze != null, "AmbientBehavior and DozeEffect must be present.");
+
+            int changes = 0;
+            ambient.ActivityChanged += () => changes++;
+            ambient.ActivateForTest(Serene.Shared.Contract.AmbientActivities.Doze);
+            Require(ambient.CurrentActivity == Serene.Shared.Contract.AmbientActivities.Doze, "Test activity did not activate.");
+            Require(doze.IsDozing, "DozeEffect must turn on for doze activity.");
+
+            ambient.Pause(Serene.Shared.Contract.AmbientPauseRules.DefaultPauseSeconds);
+            Require(ambient.CurrentActivity == null, "ambient.pause must clear the active ambient activity.");
+            Require(!doze.IsDozing, "ambient.pause must wake up DozeEffect.");
+            Require(ambient.IsPaused, "ambient.pause(300) must enter paused state.");
+            Require(changes >= 2, "ActivityChanged must fire on start and pause.");
+
+            ambient.Pause(0);
+            Require(!ambient.IsPaused, "ambient.pause(0) must clear pause immediately.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
+    }
+
+    private static void TestUpperBodyOverlayReadingDecision()
+    {
+        int workingHash = Animator.StringToHash("Base Layer.Working");
+        int sittingHash = Animator.StringToHash("Base Layer.Sitting");
+        int idleHash = Animator.StringToHash("Base Layer.Idle");
+        int walkingHash = Animator.StringToHash("Base Layer.Walking");
+        int sitDownHash = Animator.StringToHash("Base Layer.SitDown");
+        int standUpHash = Animator.StringToHash("Base Layer.StandUp");
+
+        UpperBodyOverlay.Decision readingWithMotion = UpperBodyOverlay.Decide(
+            sittingHash, false, workingHash, sittingHash, true, true, isReading: true, hasReadingMotion: true);
+        Require(readingWithMotion.StateName == UpperBodyOverlay.ReadingUpperStateName && Mathf.Approximately(readingWithMotion.TargetWeight, 1f),
+            "Sitting + read with Reading_Upper motion must select Reading_Upper with target weight 1.");
+
+        UpperBodyOverlay.Decision readingNoMotion = UpperBodyOverlay.Decide(
+            sittingHash, false, workingHash, sittingHash, true, true, isReading: true, hasReadingMotion: false);
+        Require(readingNoMotion.StateName == UpperBodyOverlay.ReadingUpperStateName && Mathf.Approximately(readingNoMotion.TargetWeight, 0f),
+            "Sitting + read without Reading_Upper motion must keep target weight 0.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0f, readingNoMotion.TargetWeight, 0.25f), 0f),
+            "Weight must remain 0 when Reading_Upper has no motion.");
+        Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0.5f, readingNoMotion.TargetWeight, 0.25f), 0f),
+            "Active weight must fade back to 0 when Reading_Upper has no motion.");
+
+        UpperBodyOverlay.Decision sittingNotReading = UpperBodyOverlay.Decide(
+            sittingHash, false, workingHash, sittingHash, true, true, isReading: false, hasReadingMotion: true);
+        Require(sittingNotReading.StateName == UpperBodyOverlay.SittingUpperStateName && Mathf.Approximately(sittingNotReading.TargetWeight, 1f),
+            "Sitting without read activity must stay on Sitting_Upper.");
+
+        UpperBodyOverlay.Decision workingWhileReadingFlag = UpperBodyOverlay.Decide(
+            workingHash, false, workingHash, sittingHash, true, true, isReading: true, hasReadingMotion: true);
+        Require(workingWhileReadingFlag.StateName == UpperBodyOverlay.WorkingUpperStateName && Mathf.Approximately(workingWhileReadingFlag.TargetWeight, 1f),
+            "Working state must stay on Working_Upper even if reading flag is true.");
+
+        UpperBodyOverlay.Decision sittingTransition = UpperBodyOverlay.Decide(
+            sittingHash, true, workingHash, sittingHash, true, true, isReading: true, hasReadingMotion: true);
+        Require(sittingTransition.StateName == null && Mathf.Approximately(sittingTransition.TargetWeight, 0f),
+            "Base Layer transition during Sitting + read must target weight 0.");
+
+        foreach (int otherHash in new[] { idleHash, walkingHash, sitDownHash, standUpHash })
+        {
+            UpperBodyOverlay.Decision other = UpperBodyOverlay.Decide(
+                otherHash, false, workingHash, sittingHash, true, true, isReading: true, hasReadingMotion: true);
+            Require(other.StateName == null && Mathf.Approximately(other.TargetWeight, 0f),
+                "Non-seated Base Layer states must target weight 0 even when reading flag is true.");
+        }
+    }
+
+    private static void TestReadingPropAttachesAndHidesOnPause()
+    {
+        var go = new GameObject("Regression reading character");
+        try
+        {
+            ReadingProp first = ReadingProp.EnsureOn(go);
+            ReadingProp second = ReadingProp.EnsureOn(go);
+            Require(first != null && ReferenceEquals(first, second), "ReadingProp.EnsureOn must attach once.");
+            Require(go.GetComponents<ReadingProp>().Length == 1, "ReadingProp must not be duplicated.");
+
+            Require(ReadingProp.ShouldShowBook(true, 0.51f, true), "Book must show when on Reading_Upper with weight > 0.5.");
+            Require(!ReadingProp.ShouldShowBook(true, 0.5f, true), "Book must stay hidden at weight == 0.5.");
+            Require(!ReadingProp.ShouldShowBook(true, 0f, true), "Book must stay hidden at weight 0.");
+            Require(!ReadingProp.ShouldShowBook(false, 1f, true), "Book must stay hidden outside Reading_Upper.");
+            Require(!ReadingProp.ShouldShowBook(true, 1f, false), "Book must hide when reading activity is inactive.");
+
+            var handBone = new GameObject("RightHand");
+            handBone.transform.SetParent(go.transform, false);
+            Require(first.AttachToTransform(handBone.transform), "ReadingProp must attach procedural book to hand transform.");
+            Require(first.BookInstance != null && first.BookInstance.transform.parent == handBone.transform,
+                "Book instance must be parented to the hand transform.");
+            Require(!first.IsVisible, "Newly attached book must start hidden.");
+            Require(first.BookInstance.GetComponentsInChildren<MeshRenderer>(true).Length >= 3,
+                "Procedural open book must have cover and page renderers.");
+            Require(first.BookInstance.GetComponentsInChildren<Collider>(true).Length == 0,
+                "Procedural open book must not keep colliders.");
+
+            var nextHandBone = new GameObject("RightHand_Switched");
+            nextHandBone.transform.SetParent(go.transform, false);
+            Require(first.AttachToTransform(nextHandBone.transform) && first.BookInstance.transform.parent == nextHandBone.transform,
+                "ReadingProp must re-parent the book when re-attached to a new hand bone.");
+
+            AmbientBehavior ambient = AmbientBehavior.EnsureOn(go);
+            Require(ReferenceEquals(go.GetComponent<ReadingProp>(), first), "AmbientBehavior.EnsureOn must reuse existing ReadingProp.");
+            ambient.ActivateForTest(Serene.Shared.Contract.AmbientActivities.Read);
+            first.SetVisible(true);
+            Require(first.IsVisible, "Book should be visible before ambient.pause.");
+
+            ambient.Pause(Serene.Shared.Contract.AmbientPauseRules.DefaultPauseSeconds);
+            Require(ambient.CurrentActivity == null, "ambient.pause must stop read activity.");
+            Require(!first.IsVisible, "ambient.pause must hide the book immediately.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
     }
 
     private static void WithFile(Action<string> action)

@@ -304,6 +304,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 if (!string.IsNullOrEmpty(ch.SeatFurnitureId))
                     sb.Append(", 着席中: ").Append(FormatFurnitureReference(ch.SeatFurnitureId, worldState.Furniture));
                 sb.AppendLine();
+                if (FormatAmbientActivityLine(ch.Activity) is string activityLine)
+                    sb.AppendLine(activityLine);
                 if (!string.IsNullOrEmpty(ch.Action) &&
                     !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
                 {
@@ -400,6 +402,19 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    public static string? FormatAmbientActivityLine(string? activity)
+    {
+        string? description = activity?.Trim() switch
+        {
+            AmbientActivities.Read => "本を読んでいる",
+            AmbientActivities.Doze => "うとうとしている",
+            AmbientActivities.SitBed => "ベッドに座って休んでいる",
+            AmbientActivities.SitChair => "机の椅子に座って休んでいる",
+            _ => null
+        };
+        return description is null ? null : $"- 現在の様子 (character.activity): {description}";
     }
 
     public static string FormatLocalDateTime(DateTimeOffset now)

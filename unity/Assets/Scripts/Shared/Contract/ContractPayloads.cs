@@ -148,6 +148,8 @@ namespace Serene.Shared.Contract
         public int? MouthFrameMs { get; set; }
         public List<float> MouthLevels { get; set; }
         public bool? AutoMascot { get; set; }
+        // ambient.pause (contract version 1.9, message-contract 5.12): pause duration in seconds (0..3600).
+        public int? Seconds { get; set; }
     }
 
     // command.result (5.2)
@@ -189,6 +191,8 @@ namespace Serene.Shared.Contract
         // Null means the character is not seated.
         public string SeatFurnitureId { get; set; }
         public string ControlledBy { get; set; }
+        // Contract version 1.9 (message-contract 5.3, 5.12): current ambient activity (AmbientActivities) or null.
+        public string Activity { get; set; }
         public string ModelId { get; set; }
         public long ObservedAt { get; set; }
     }

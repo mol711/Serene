@@ -14,20 +14,6 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class RuntimePipeClient : MonoBehaviour
 {
-    private readonly struct SeatPose
-    {
-        public SeatPose(Vector3 hips, Vector3 approach, Vector3 forward)
-        {
-            Hips = hips;
-            Approach = approach;
-            Forward = forward;
-        }
-
-        public Vector3 Hips { get; }
-        public Vector3 Approach { get; }
-        public Vector3 Forward { get; }
-    }
-
     private sealed class PipeConnectionState : IDisposable
     {
         public readonly RuntimeLinkClient Link;
@@ -99,6 +85,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
     private ICharacterExpressionTarget expressions;
     private CharacterActionController actions;
+    private AmbientBehavior ambient;
     private FurnitureEditController furniture;
     private GestureTable gestureTable;
     private PipeConnectionState connectionState;
@@ -158,6 +145,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        if (ambient != null) ambient.ActivityChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
         MascotWindow.HoverChanged -= OnDisplayChanged;
         UnbindFurniture();
@@ -188,9 +176,12 @@ public sealed class RuntimePipeClient : MonoBehaviour
             return;
         }
         actions = GetComponent<CharacterActionController>();
+        ambient = GetComponent<AmbientBehavior>();
+        if (ambient == null && actions != null) ambient = gameObject.AddComponent<AmbientBehavior>();
         bodyCommands = new BodyCommandTracker(EmitBodyResult);
         expressions.ExpressionChanged += OnExpressionChanged;
         if (actions != null) actions.StateChanged += SendCharacterChanged;
+        if (ambient != null) ambient.ActivityChanged += SendCharacterChanged;
         DisplayModeController.Changed += OnDisplayChanged;
         MascotWindow.HoverChanged += OnDisplayChanged;
 
@@ -210,6 +201,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         if (expressions != null) expressions.ExpressionChanged -= OnExpressionChanged;
         if (actions != null) actions.StateChanged -= SendCharacterChanged;
+        if (ambient != null) ambient.ActivityChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
         MascotWindow.HoverChanged -= OnDisplayChanged;
         UnbindFurniture();
@@ -427,6 +419,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
             case CommandVerbs.SpeechMouth:
                 ExecuteSpeechMouth(message, command, args);
                 return;
+            case CommandVerbs.AmbientPause:
+                ExecuteAmbientPause(message, command, args);
+                return;
             default:
                 Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                 return;
@@ -445,6 +440,21 @@ public sealed class RuntimePipeClient : MonoBehaviour
         LipSyncController lipSync = GetComponent<LipSyncController>();
         if (lipSync == null) lipSync = gameObject.AddComponent<LipSyncController>();
         lipSync.Play(args.MouthFrameMs ?? SpeechMouthRules.FrameMs, levels);
+        Result(message, command, ResultStatus.Accepted, null);
+        Result(message, command, ResultStatus.Completed, null);
+    }
+
+    // ambient.pause (contract version 1.9, message-contract 5.12):
+    // not an AI action, so it leaves controlledBy, body commands and expressions alone.
+    private void ExecuteAmbientPause(Envelope message, CharacterCommandPayload command, CharacterCommandArgs args)
+    {
+        if (!AmbientPauseRules.TryValidate(message?.Payload, args?.Seconds, out int seconds))
+        {
+            Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
+            return;
+        }
+        if (ambient == null) ambient = GetComponent<AmbientBehavior>();
+        ambient?.Pause(seconds);
         Result(message, command, ResultStatus.Accepted, null);
         Result(message, command, ResultStatus.Completed, null);
     }
@@ -540,76 +550,32 @@ public sealed class RuntimePipeClient : MonoBehaviour
         }
 
         IReadOnlyList<EditableFurniture> activeFurniture = furniture.ActiveFurniture;
-        var candidates = new List<SeatCandidate>(activeFurniture.Count);
-        var chairById = new Dictionary<string, EditableFurniture>(StringComparer.Ordinal);
-        var poseById = new Dictionary<string, SeatPose>(StringComparer.Ordinal);
-        var seatById = new Dictionary<string, FurnitureSeat>(StringComparer.Ordinal);
-        Vector3 startPosition = actions.PathStartPosition;
-        string currentSeatId = actions.SeatFurnitureId;
-
-        foreach (EditableFurniture item in activeFurniture)
-        {
-            if (item == null || !item.gameObject.activeInHierarchy || !item.isActiveAndEnabled || string.IsNullOrEmpty(item.FurnitureId))
-                continue;
-            if (chairById.ContainsKey(item.FurnitureId)) continue;
-
-            bool hasSeat = item.TryGetComponent(out FurnitureSeat seat);
-            bool hasValidPose = false;
-            float distanceSq = float.PositiveInfinity;
-            if (hasSeat && seat.TryGetPose(out Vector3 hips, out Vector3 approach, out Vector3 forward))
-            {
-                hasValidPose = true;
-                distanceSq = (approach - startPosition).sqrMagnitude;
-                poseById.Add(item.FurnitureId, new SeatPose(hips, approach, forward));
-                seatById.Add(item.FurnitureId, seat);
-            }
-            bool occupied = item.FurnitureId == currentSeatId;
-
-            chairById.Add(item.FurnitureId, item);
-            candidates.Add(new SeatCandidate(item.FurnitureId, hasSeat, hasValidPose, occupied, distanceSq));
-        }
-
-        Vector3[] matchedCorners = null;
-        bool CanReach(string id)
-        {
-            if (!poseById.TryGetValue(id, out SeatPose pose)) return false;
-            // Front first, then the seat's side approaches (only when the front is blocked).
-            if (!actions.TryFindSeatApproachFromStart(seatById[id], activeFurniture, out Vector3 approach,
-                    out Vector3[] corners)) return false;
-            poseById[id] = new SeatPose(pose.Hips, approach, pose.Forward);
-            matchedCorners = corners;
-            return true;
-        }
-
         bool stayIfAlreadySeated = seatedAction == CharacterAction.Sitting && actions.IsSeatedIdle;
-        SeatSelectionResult selection = SeatCandidateSelector.Select(candidates, args.FurnitureId, CanReach,
-            currentSeatId, stayIfAlreadySeated);
-        if (!selection.Succeeded)
+        ResolvedSeatPlan plan = SeatPathResolver.Resolve(actions, activeFurniture, args.FurnitureId, stayIfAlreadySeated);
+        if (!plan.Succeeded)
         {
-            bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, selection.FailureReason);
+            bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, plan.FailureReason);
             return;
         }
 
         bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
-        if (selection.AlreadySeated)
+        if (plan.AlreadySeated)
         {
             actions.AdoptSeatedCommand(controller);
-            int stayToken = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, selection.SelectedFurnitureId);
+            int stayToken = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, plan.FurnitureId);
             bodyCommands.Complete(stayToken);
             return;
         }
 
-        EditableFurniture targetChair = chairById[selection.SelectedFurnitureId];
-        SeatPose targetPose = poseById[selection.SelectedFurnitureId];
         FurnitureStatusDisplay workDisplay = seatedAction == CharacterAction.Working
-            ? furniture.FindNearestStatusDisplay(targetChair)
+            ? furniture.FindNearestStatusDisplay(plan.Chair)
             : null;
 
         bool keepWorkingUntilInterrupted = seatedAction == CharacterAction.Working && !string.IsNullOrEmpty(args.TaskId);
-        int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, selection.SelectedFurnitureId);
-        if (!actions.TryStartChairCommand(targetChair, seatedAction, matchedCorners, targetPose.Hips, targetPose.Approach,
-            targetPose.Forward, activeFurniture, () => furniture != null && furniture.IsDraggingFurniture,
+        int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, plan.FurnitureId);
+        if (!actions.TryStartChairCommand(plan.Chair, seatedAction, plan.Corners, plan.Hips, plan.Approach,
+            plan.Forward, activeFurniture, () => furniture != null && furniture.IsDraggingFurniture,
             workDisplay, controller, (status, reason) => CompleteBodyCommand(token, status, reason),
             keepWorkingUntilInterrupted))
         {
@@ -712,6 +678,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 Expression = expressions.CurrentExpression,
                 SeatFurnitureId = seat,
                 ControlledBy = actions != null ? actions.CurrentControlledBy : ControlledBy.None,
+                Activity = ambient != null ? ambient.CurrentActivity : null,
                 ModelId = CurrentModelId,
                 ObservedAt = now
             }

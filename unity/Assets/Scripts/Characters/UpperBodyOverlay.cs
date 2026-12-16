@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Serene.Shared.Contract;
 using UnityEngine;
 
-// Drives the Animator's "Upper Body" layer while seated in Working or Sitting (motion-studio-spec 10.5).
+// Drives the Animator's "Upper Body" layer while seated in Working, Sitting, or ambient Reading (motion-studio-spec 10.5, ticket I2).
 // Keeps the layer weight at 0 whenever the Base Layer is outside Working/Sitting, in transition, or the
 // target upper-body state has no Motion assigned, so appearance and seated foot IK stay unchanged until
 // an upper-body clip is assigned.
@@ -13,7 +14,16 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     public const string EmptyStateName = "Empty";
     public const string WorkingUpperStateName = "Working_Upper";
     public const string SittingUpperStateName = "Sitting_Upper";
+    public const string ReadingUpperStateName = "Reading_Upper";
     public const float DefaultFadeSeconds = 0.25f;
+    private const int MaxReadingProbeWaitFrames = 3;
+
+    private enum ReadingProbeState
+    {
+        Pending,
+        InFlight,
+        Done
+    }
 
     public readonly struct Decision
     {
@@ -31,6 +41,7 @@ public sealed class UpperBodyOverlay : MonoBehaviour
 
     private Animator animator;
     private CharacterActionController actionController;
+    private AmbientBehavior ambientBehavior;
     private CharacterAnimationSettings animationSettings;
     private RuntimeAnimatorController observedController;
     private int upperLayerIndex = -1;
@@ -39,13 +50,23 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     private int emptyUpperHash;
     private int workingUpperHash;
     private int sittingUpperHash;
+    private int readingUpperHash;
     private int currentUpperStateHash;
     private bool? hasWorkingMotion;
     private bool? hasSittingMotion;
+    private bool? hasReadingMotion;
+    private ReadingProbeState readingProbeState = ReadingProbeState.Pending;
+    private int probeReturnStateHash;
+    private int probeWaitFrames;
     private float currentWeight;
     private readonly List<AnimatorClipInfo> clipInfoBuffer = new List<AnimatorClipInfo>(4);
 
     public float CurrentWeight => currentWeight;
+    public bool HasReadingMotion => hasReadingMotion == true;
+    public bool IsReadingUpperActive =>
+        readingProbeState != ReadingProbeState.InFlight &&
+        readingUpperHash != 0 &&
+        currentUpperStateHash == readingUpperHash;
 
     public static Decision Decide(
         int baseStateFullPathHash,
@@ -53,7 +74,9 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         int workingStateHash,
         int sittingStateHash,
         bool hasWorkingMotion,
-        bool hasSittingMotion)
+        bool hasSittingMotion,
+        bool isReading = false,
+        bool hasReadingMotion = false)
     {
         if (baseInTransition)
             return new Decision(null, 0f);
@@ -62,7 +85,11 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             return new Decision(WorkingUpperStateName, hasWorkingMotion ? 1f : 0f);
 
         if (sittingStateHash != 0 && baseStateFullPathHash == sittingStateHash)
+        {
+            if (isReading)
+                return new Decision(ReadingUpperStateName, hasReadingMotion ? 1f : 0f);
             return new Decision(SittingUpperStateName, hasSittingMotion ? 1f : 0f);
+        }
 
         return new Decision(null, 0f);
     }
@@ -90,6 +117,10 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         if (animator == null) animator = GetComponentInChildren<Animator>();
         actionController = GetComponent<CharacterActionController>();
         if (actionController == null) actionController = GetComponentInParent<CharacterActionController>();
+        ambientBehavior = actionController != null
+            ? actionController.GetComponent<AmbientBehavior>()
+            : GetComponent<AmbientBehavior>();
+        if (ambientBehavior == null) ambientBehavior = GetComponentInParent<AmbientBehavior>();
         ResolveBaseStateHashes();
         ResetLayerBindings();
     }
@@ -98,6 +129,9 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     {
         currentWeight = 0f;
         currentUpperStateHash = 0;
+        probeWaitFrames = 0;
+        if (readingProbeState == ReadingProbeState.InFlight)
+            readingProbeState = ReadingProbeState.Pending;
         if (animator != null && upperLayerIndex >= 0 && upperLayerIndex < animator.layerCount)
             animator.SetLayerWeight(upperLayerIndex, 0f);
     }
@@ -108,12 +142,18 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         if (animator == null || !animator.isActiveAndEnabled || upperLayerIndex < 0 || upperLayerIndex >= animator.layerCount)
             return;
 
+        if (TryStepReadingMotionProbe())
+            return;
+
         UpdateMotionObservation();
 
         bool baseInTransition = animator.IsInTransition(0);
         int baseStateHash = animator.GetCurrentAnimatorStateInfo(0).fullPathHash;
         bool workingHasMotion = hasWorkingMotion == true && animator.HasState(upperLayerIndex, workingUpperHash);
         bool sittingHasMotion = hasSittingMotion == true && animator.HasState(upperLayerIndex, sittingUpperHash);
+        bool readingHasMotion = hasReadingMotion == true && animator.HasState(upperLayerIndex, readingUpperHash);
+        bool isReading = ambientBehavior != null &&
+            string.Equals(ambientBehavior.CurrentActivity, AmbientActivities.Read, StringComparison.Ordinal);
 
         Decision decision = Decide(
             baseStateHash,
@@ -121,7 +161,9 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             workingBaseHash,
             sittingBaseHash,
             workingHasMotion,
-            sittingHasMotion);
+            sittingHasMotion,
+            isReading,
+            readingHasMotion);
 
         int desiredUpperHash = ResolveUpperStateHash(decision.StateName);
         if (desiredUpperHash != 0 && animator.HasState(upperLayerIndex, desiredUpperHash))
@@ -165,6 +207,13 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             actionController = GetComponent<CharacterActionController>();
             if (actionController == null) actionController = GetComponentInParent<CharacterActionController>();
         }
+        if (ambientBehavior == null)
+        {
+            ambientBehavior = actionController != null
+                ? actionController.GetComponent<AmbientBehavior>()
+                : GetComponent<AmbientBehavior>();
+            if (ambientBehavior == null) ambientBehavior = GetComponentInParent<AmbientBehavior>();
+        }
         if (animationSettings == null && actionController != null)
         {
             animationSettings = actionController.AnimationSettings;
@@ -190,13 +239,86 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         emptyUpperHash = Animator.StringToHash(LayerName + "." + EmptyStateName);
         workingUpperHash = Animator.StringToHash(LayerName + "." + WorkingUpperStateName);
         sittingUpperHash = Animator.StringToHash(LayerName + "." + SittingUpperStateName);
+        readingUpperHash = Animator.StringToHash(LayerName + "." + ReadingUpperStateName);
         hasWorkingMotion = null;
         hasSittingMotion = null;
+        hasReadingMotion = null;
+        readingProbeState = ReadingProbeState.Pending;
+        probeReturnStateHash = 0;
+        probeWaitFrames = 0;
         currentUpperStateHash = 0;
         currentWeight = 0f;
 
         if (animator != null && upperLayerIndex >= 0 && upperLayerIndex < animator.layerCount)
             animator.SetLayerWeight(upperLayerIndex, 0f);
+    }
+
+    // Probes Reading_Upper once per controller while the Upper Body layer weight is 0 so AmbientBehavior
+    // can know whether a reading motion is assigned before ever selecting the `read` activity.
+    private bool TryStepReadingMotionProbe()
+    {
+        if (readingProbeState == ReadingProbeState.Done)
+            return false;
+
+        if (!animator.HasState(upperLayerIndex, readingUpperHash))
+        {
+            hasReadingMotion = false;
+            readingProbeState = ReadingProbeState.Done;
+            return false;
+        }
+
+        if (readingProbeState == ReadingProbeState.Pending)
+        {
+            if (hasReadingMotion.HasValue)
+            {
+                readingProbeState = ReadingProbeState.Done;
+                return false;
+            }
+
+            if (currentWeight > 0f || animator.IsInTransition(upperLayerIndex))
+                return false;
+
+            probeReturnStateHash = currentUpperStateHash != 0 ? currentUpperStateHash : emptyUpperHash;
+            probeWaitFrames = 0;
+            currentWeight = 0f;
+            animator.SetLayerWeight(upperLayerIndex, 0f);
+            animator.Play(readingUpperHash, upperLayerIndex, 0f);
+            currentUpperStateHash = readingUpperHash;
+            readingProbeState = ReadingProbeState.InFlight;
+            return true;
+        }
+
+        animator.SetLayerWeight(upperLayerIndex, 0f);
+        AnimatorStateInfo currentInfo = animator.GetCurrentAnimatorStateInfo(upperLayerIndex);
+        if (currentInfo.fullPathHash != readingUpperHash)
+        {
+            probeWaitFrames++;
+            if (probeWaitFrames < MaxReadingProbeWaitFrames)
+                return true;
+            hasReadingMotion = false;
+        }
+        else
+        {
+            hasReadingMotion = HasCurrentClip(upperLayerIndex);
+        }
+
+        int restoreHash = probeReturnStateHash != 0 && animator.HasState(upperLayerIndex, probeReturnStateHash)
+            ? probeReturnStateHash
+            : emptyUpperHash;
+        if (restoreHash != 0 && animator.HasState(upperLayerIndex, restoreHash))
+        {
+            animator.Play(restoreHash, upperLayerIndex, 0f);
+            currentUpperStateHash = restoreHash;
+        }
+        else
+        {
+            currentUpperStateHash = 0;
+        }
+
+        probeReturnStateHash = 0;
+        probeWaitFrames = 0;
+        readingProbeState = ReadingProbeState.Done;
+        return false;
     }
 
     private void UpdateMotionObservation()
@@ -208,6 +330,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
                 hasWorkingMotion = HasNextClip(upperLayerIndex);
             else if (nextHash == sittingUpperHash)
                 hasSittingMotion = HasNextClip(upperLayerIndex);
+            else if (nextHash == readingUpperHash)
+                hasReadingMotion = HasNextClip(upperLayerIndex);
             return;
         }
 
@@ -216,6 +340,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             hasWorkingMotion = HasCurrentClip(upperLayerIndex);
         else if (currentHash == sittingUpperHash)
             hasSittingMotion = HasCurrentClip(upperLayerIndex);
+        else if (currentHash == readingUpperHash)
+            hasReadingMotion = HasCurrentClip(upperLayerIndex);
     }
 
     private bool HasCurrentClip(int layerIndex)
@@ -246,6 +372,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             return workingUpperHash;
         if (string.Equals(stateName, SittingUpperStateName, StringComparison.Ordinal))
             return sittingUpperHash;
+        if (string.Equals(stateName, ReadingUpperStateName, StringComparison.Ordinal))
+            return readingUpperHash;
         return 0;
     }
 

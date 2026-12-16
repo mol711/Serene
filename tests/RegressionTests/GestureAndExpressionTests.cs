@@ -442,11 +442,11 @@ static class GestureAndExpressionTests
 
         DialogueReplyPayload reply = await coordinator.SendUserMessageAsync("手を振って");
         Check(!string.IsNullOrWhiteSpace(reply.Text));
-        await WaitUntil(() => bridge.Commands.Count == 1, "action.gesture dispatched");
+        await WaitUntil(() => bridge.Commands.Count(c => c.Verb != CommandVerbs.AmbientPause) == 1, "action.gesture dispatched");
         await WaitUntil(() => agentResults.Count >= 2, "accepted and completed received");
         await Task.Delay(100);
 
-        var cmd = bridge.Commands.Single();
+        var cmd = bridge.Commands.Single(c => c.Verb != CommandVerbs.AmbientPause);
         Check(cmd.Verb == CommandVerbs.ActionGesture && cmd.Args.Name == Gestures.Wave);
         var results = agentResults.ToList();
         Check(results.Count == 2, $"Expected exactly 2 results (accepted + completed), got {results.Count}");
