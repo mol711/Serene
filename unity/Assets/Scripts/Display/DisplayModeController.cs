@@ -13,7 +13,7 @@ using UnityEngine;
 //               underneath; Serene sets a still image of it (without the character) as the Windows wallpaper.
 // Hybrid (2026-12-14): in wallpaper mode, a window of another app over the wallpaper turns the character into the
 // mascot; when the desktop is clear again it goes back into the wallpaper. Serene's setting can turn this off.
-public sealed class DisplayModeController : MonoBehaviour
+public sealed partial class DisplayModeController : MonoBehaviour
 {
     private const float CoverCheckInterval = 0.25f;
     private const float KeepOnTopInterval = 2f;
@@ -95,6 +95,9 @@ public sealed class DisplayModeController : MonoBehaviour
         ApplyEffective();
     }
 
+    private readonly MosaicTransition mosaic = new MosaicTransition();
+    private DisplayMode destination;
+
     private void Update()
     {
         if (!ready) return;
@@ -103,6 +106,24 @@ public sealed class DisplayModeController : MonoBehaviour
             nextCoverCheck = Time.unscaledTime + CoverCheckInterval;
             bool before = cover.Covered;
             if (cover.Update(OtherWindowOver(), Time.unscaledTimeAsDouble) != before) ApplyEffective();
+        }
+        if (destination != ShownMode || mosaic.Amount > 0)
+        {
+            // A covering window can disappear during the outgoing animation, before
+            // the normal debounce would notice. Recheck once before changing styles.
+            if (destination != ShownMode && mosaic.Amount >= 1 &&
+                DisplayModePolicy.WatchesWindows(requested, autoMascot))
+            {
+                bool covered = OtherWindowOver();
+                if (covered != cover.Covered)
+                {
+                    cover.Reset(covered);
+                    ApplyEffective();
+                }
+            }
+            bool framed = mascotRoot == null || mascotRoot.GetComponent<MascotStage>().IsFramed;
+            if (mosaic.Advance(ShownMode, destination, Time.unscaledDeltaTime, framed))
+                SwitchTo(destination);
         }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
         if (ShownMode == DisplayMode.Wallpaper && Time.unscaledTime >= nextKeepOnTop)
@@ -132,8 +153,10 @@ public sealed class DisplayModeController : MonoBehaviour
         if (!ready) return;
         DisplayMode target = DisplayModePolicy.Effective(requested, autoMascot, cover.Covered);
         // The first apply always places the window: a room start may need its size fixed (see RoomRect).
-        if (firstPlacementDone && target == ShownMode) return;
-        SwitchTo(target);
+        destination = target;
+        if (firstPlacementDone && target != DisplayMode.Room && ShownMode != DisplayMode.Room) return;
+        mosaic.Reset();
+        if (!firstPlacementDone || target != ShownMode) SwitchTo(target);
     }
 
     private bool firstPlacementDone;
@@ -192,6 +215,8 @@ public sealed class DisplayModeController : MonoBehaviour
             mascotRoot.AddComponent<MascotStage>();
             mascotRoot.AddComponent<MascotWindow>();
         }
+        destination = target;
+        if (target == DisplayMode.Room) mosaic.Reset();
         ShownMode = target;
         Debug.Log($"[Display] {DisplayLaunchOptions.Name(from)} -> {DisplayLaunchOptions.Name(target)}" +
             (target == DisplayMode.Mascot ? $" (still {StillImagePath ?? "none"})" : ""));

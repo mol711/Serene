@@ -30,6 +30,50 @@ namespace Serene.Display
         }
     }
 
+    // Keep the source completely covered for one frame before moving the native window.
+    // Reversing the request unwinds the same progress, including while revealing the destination.
+    public sealed class MosaicTransition
+    {
+        public double Amount { get; private set; }
+        private bool holdDestination;
+
+        public void Reset()
+        {
+            Amount = 0;
+            holdDestination = false;
+        }
+
+        public bool Advance(DisplayMode shown, DisplayMode target, double delta, bool framed)
+        {
+            if (shown == DisplayMode.Room || target == DisplayMode.Room)
+            {
+                Reset();
+                return shown != target;
+            }
+
+            double step = Math.Max(0, Math.Min(delta, 0.05));
+            if (shown != target)
+            {
+                if (Amount >= 1)
+                {
+                    holdDestination = true;
+                    return true;
+                }
+                Amount = Math.Min(1, Amount + step / 0.22);
+            }
+            else if (holdDestination)
+            {
+                // MascotWindow.Start sets the viewport and MascotStage.LateUpdate frames the model.
+                if (framed) holdDestination = false;
+            }
+            else
+            {
+                Amount = Math.Max(0, Amount - step / 0.30);
+            }
+            return false;
+        }
+    }
+
     // Debounce of "a window is over the wallpaper": a window that flashes up for a moment (a dialog that closes at
     // once, the window switcher) does not switch the mode. Leaving the wallpaper is quick, coming back waits longer
     // so that closing one window and opening the next does not bounce the character in and out.

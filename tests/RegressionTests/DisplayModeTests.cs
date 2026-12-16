@@ -17,6 +17,7 @@ static class DisplayModeTests
     {
         ("display launch flags match the renderer, always Direct3D 11, older renderers are restarted", Sync(LaunchArguments)),
         ("hybrid: a window over the wallpaper makes the mascot only when allowed; chosen modes stay", Sync(EffectiveMode)),
+        ("pastel mosaic covers both directions, reverses and bypasses room mode", Sync(Mosaic)),
         ("window cover is debounced: quick to leave the wallpaper, slower to come back", Sync(Debounce)),
         ("only a real part of a window on the wallpaper monitor counts as covering it", Sync(CoverGeometry)),
         ("resident.displayMode and autoMascot round trip; old mascotMode is read; strings load", Sync(Settings)),
@@ -62,6 +63,29 @@ static class DisplayModeTests
         Check(DisplayModePolicy.WatchesWindows(DisplayMode.Wallpaper, true), "wallpaper + auto watches windows");
         Check(!DisplayModePolicy.WatchesWindows(DisplayMode.Wallpaper, false) && !DisplayModePolicy.WatchesWindows(DisplayMode.Mascot, true),
             "nothing else watches");
+    }
+
+    static void Mosaic()
+    {
+        const DisplayMode wall = DisplayMode.Wallpaper, pet = DisplayMode.Mascot;
+        var effect = new MosaicTransition();
+        Check(!effect.Advance(wall, pet, 2, true) && effect.Amount < 0.25);
+        double partialAmount = effect.Amount;
+        Check(!effect.Advance(wall, wall, 0.02, true) && effect.Amount < partialAmount);
+        for (int i = 0; i < 10; i++) Check(!effect.Advance(wall, wall, 0.05, true));
+        Check(effect.Amount == 0);
+
+        foreach (var (from, to) in new[] { (wall, pet), (pet, wall) })
+        {
+            for (int i = 0; i < 5; i++) Check(!effect.Advance(from, to, 0.05, true));
+            Check(effect.Amount == 1 && effect.Advance(from, to, 0.05, true));
+            Check(!effect.Advance(to, to, 0.05, false) && effect.Amount == 1);
+            Check(!effect.Advance(to, to, 0.05, true) && effect.Amount == 1);
+            for (int i = 0; i < 8; i++) Check(!effect.Advance(to, to, 0.05, true));
+            Check(effect.Amount == 0);
+        }
+        Check(!effect.Advance(pet, wall, 0.05, true));
+        Check(effect.Advance(pet, DisplayMode.Room, 0.05, true) && effect.Amount == 0);
     }
 
     static void Debounce()
