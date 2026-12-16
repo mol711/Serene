@@ -192,6 +192,15 @@ public partial class MainWindow
             .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
     }
 
+    // Fire and forget (message-contract 5.12): pause ambient behavior when the user starts push-to-talk.
+    private void SendAmbientPause()
+    {
+        if (!runtimeLink.IsConnected) return;
+        var args = new CharacterCommandArgs { Seconds = AmbientPauseRules.DefaultPauseSeconds };
+        _ = runtimeLink.SendCommandAsync(CommandVerbs.AmbientPause, args, cancellationToken: lifetime.Token)
+            .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+    }
+
     private async void VoiceInput_Click(object sender, RoutedEventArgs e)
     {
         if (micRecorder is null || asrServer is null) return;
@@ -225,6 +234,7 @@ public partial class MainWindow
             ShowVoiceStatus(chatStrings.VoiceNoMicrophone);
             return;
         }
+        SendAmbientPause();
         VoiceInputButton.Content = chatStrings.VoiceStopButton;
         ShowVoiceStatus(chatStrings.VoiceListening);
         if (!asrServer.IsRunning)

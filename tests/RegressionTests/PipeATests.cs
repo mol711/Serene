@@ -220,10 +220,10 @@ static class PipeATests
             Check(reply.Emotion != null && !string.IsNullOrEmpty(reply.Emotion.Dominant));
 
             int expectedCommands = i + 1;
-            await WaitUntil(() => bridge.Commands.Count >= expectedCommands, "command " + c.ExpectedVerb);
+            await WaitUntil(() => bridge.Commands.Count(cmd => cmd.Verb != CommandVerbs.AmbientPause) >= expectedCommands, "command " + c.ExpectedVerb);
             await WaitUntil(() => agentResults.Count >= expectedCommands * 2, "accepted+completed for " + c.ExpectedVerb);
 
-            var cmd = bridge.Commands.ElementAt(i);
+            var cmd = bridge.Commands.Where(entry => entry.Verb != CommandVerbs.AmbientPause).ElementAt(i);
             Check(cmd.Verb == c.ExpectedVerb, $"Expected {c.ExpectedVerb}, got {cmd.Verb}");
             Check(!string.IsNullOrEmpty(cmd.DecisionId));
             if (c.ExpectedDuration.HasValue)
@@ -639,7 +639,8 @@ static class PipeATests
             string correlationId = null, CancellationToken cancellationToken = default, string commandId = null)
         {
             string id = commandId ?? Envelope.NewId();
-            Dispatched.TrySetResult((id, decisionId));
+            if (verb != CommandVerbs.AmbientPause)
+                Dispatched.TrySetResult((id, decisionId));
             // Return accepted immediately BEFORE CommandResultReceived fires so DispatchCommandAsync continues first.
             return Task.FromResult(new CommandResultPayload
             {

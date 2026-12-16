@@ -603,6 +603,10 @@ internal sealed class AgentCoordinator : IDisposable
             trackedDialogue = true;
 
             TimeSpan waitLimit = timeout ?? DialogueTimeout;
+            if (runtimeBridge.IsConnected)
+            {
+                _ = SendAmbientPauseAsync(request.CorrelationId);
+            }
             try
             {
                 await channel.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -1380,6 +1384,23 @@ internal sealed class AgentCoordinator : IDisposable
         catch (ObjectDisposedException)
         {
             // Shutting down; proceed immediately.
+        }
+    }
+
+    private async Task SendAmbientPauseAsync(string? correlationId)
+    {
+        try
+        {
+            await runtimeBridge.SendCommandAsync(
+                CommandVerbs.AmbientPause,
+                new CharacterCommandArgs { Seconds = AmbientPauseRules.DefaultPauseSeconds },
+                decisionId: null,
+                correlationId: correlationId,
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
+        {
+            log($"ambient.pause did not complete: {ex.Message}");
         }
     }
 

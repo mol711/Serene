@@ -27,6 +27,7 @@
     <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelSwitchPolicy.cs" Link="CharacterModelSwitchPolicy.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/ExpressionMapResolver.cs" Link="ExpressionMapResolver.cs" />
     <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/AmbientActivityPicker.cs" Link="AmbientActivityPicker.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Import/ImportedModelId.cs" Link="ImportedModelId.cs" />
     <Compile Include="../../unity/Assets/Scripts/Furniture/Editing/FurnitureEditHistory.cs" Link="FurnitureEditHistory.cs" />
