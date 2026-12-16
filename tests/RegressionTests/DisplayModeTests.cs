@@ -23,7 +23,25 @@ static class DisplayModeTests
         ("resident.displayMode and autoMascot round trip; old mascotMode is read; strings load", Sync(Settings)),
         ("display.set and room.displayMode / stillImagePath round trip in contract 1.4", Sync(Contract)),
         ("the user's wallpaper is saved before the first change and restored once", Sync(WallpaperRestore)),
+        ("wallpaper monitor: the saved point round trips, bad text falls back; room.wallpaperMonitor in contract 1.10", Sync(WallpaperMonitor)),
     };
+
+    static void WallpaperMonitor()
+    {
+        string text = DisplayModePolicy.FormatMonitorPoint(-1920, 540);
+        Check(text == "-1920 540", text);
+        Check(DisplayModePolicy.TryParseMonitorPoint(text + "\n", out int x, out int y) && x == -1920 && y == 540, "round trip");
+        Check(!DisplayModePolicy.TryParseMonitorPoint(null, out _, out _), "missing file");
+        Check(!DisplayModePolicy.TryParseMonitorPoint("1920", out _, out _), "one number");
+        Check(!DisplayModePolicy.TryParseMonitorPoint("a b", out _, out _), "not numbers");
+
+        var room = new RoomState { DisplayMode = DisplayModes.Wallpaper, WallpaperMonitor = new ScreenRect { X = -1920, Y = 0, Width = 1920, Height = 1080 } };
+        string json = Newtonsoft.Json.JsonConvert.SerializeObject(room, ContractJson.Settings);
+        Check(json.Contains("\"wallpaperMonitor\":{\"x\":-1920", StringComparison.Ordinal), json);
+        RoomState back = Newtonsoft.Json.JsonConvert.DeserializeObject<RoomState>(json, ContractJson.Settings)!;
+        Check(back.WallpaperMonitor!.X == -1920 && back.WallpaperMonitor.Width == 1920, "read back");
+        Check(Newtonsoft.Json.JsonConvert.DeserializeObject<RoomState>("{\"displayMode\":\"mascot\"}", ContractJson.Settings)!.WallpaperMonitor is null, "absent before 1.10");
+    }
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
     static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }

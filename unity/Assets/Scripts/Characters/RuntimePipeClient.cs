@@ -406,9 +406,13 @@ public sealed class RuntimePipeClient : MonoBehaviour
                 Result(message, command, ResultStatus.Completed, null);
                 return;
             case CommandVerbs.MascotMoveDisplay:
-                // Only the mascot window can move between monitors; with one monitor there is nowhere to go.
+                // The mascot, or the wallpaper (contract 1.10), moves to the next monitor; in the room window, or with
+                // one monitor, there is nowhere to go.
                 MascotWindow window = MascotRuntime.IsActive ? MascotWindow.Current : null;
-                if (window == null || !window.MoveToNextMonitor())
+                DisplayModeController shown = DisplayModeController.Current;
+                bool moved = window != null ? window.MoveToNextMonitor()
+                    : shown != null && shown.MoveWallpaperToNextMonitor();
+                if (!moved)
                 {
                     Result(message, command, ResultStatus.Failed, ResultReasons.NotPossible);
                     return;
@@ -839,6 +843,9 @@ public sealed class RuntimePipeClient : MonoBehaviour
         MascotDragging = DisplayModeController.ShownMode == Serene.Display.DisplayMode.Mascot
             ? MascotWindow.Current != null && MascotWindow.Current.IsDragging
             : (bool?)null,
+        WallpaperMonitor = DisplayModeController.ShownWallpaperMonitor is Serene.Mascot.MascotRect monitor
+            ? new ScreenRect { X = monitor.X, Y = monitor.Y, Width = monitor.Width, Height = monitor.Height }
+            : null,
         ObservedAt = observedAt
     };
 

@@ -254,6 +254,7 @@ internal sealed record SettingsStrings
     public string DesktopIconChat { get; init; } = "会話を開く";
     public string PowerMenuCloseRenderer { get; init; } = "3D を閉じる";
     public string PowerMenuToggleDisplay { get; init; } = "表示を切り替える（壁紙 ⇄ マスコット）";
+    public string PowerMenuMoveDisplay { get; init; } = "次のモニターへ移す（Ctrl + Alt + M）";
     public string PowerMenuQuit { get; init; } = "Serene を終了";
     public string ErrorRendererAutoStartNotFound { get; init; } = "3D の実行ファイルが見つからないため、自動では起動しませんでした。「開発者向け」の「3Dを起動」から選んでください。";
     public string TrayTooltip { get; init; } = "Serene";
@@ -266,6 +267,7 @@ internal sealed record SettingsStrings
     public string TrayDisplayRoom { get; init; } = "ウィンドウ";
     public string TrayDisplayWallpaper { get; init; } = "壁紙";
     public string TrayDisplayMascot { get; init; } = "マスコット";
+    public string TrayMoveDisplay { get; init; } = "次のモニターへ移す（Ctrl + Alt + M）";
     public string TrayHiddenNoticeTitle { get; init; } = "Serene はタスクトレイで動いています";
     public string TrayHiddenNotice { get; init; } = "終了するときは、このアイコンを右クリックして「Serene を終了」を選んでください。";
     public string ExitWaitingRenderer { get; init; } = "3Dの終了を待っています…";
@@ -742,6 +744,7 @@ internal sealed record SettingsStrings
                 DesktopIconChat = ReadString(obj, "desktopIconChat", Default.DesktopIconChat),
                 PowerMenuCloseRenderer = ReadString(obj, "powerMenuCloseRenderer", Default.PowerMenuCloseRenderer),
                 PowerMenuToggleDisplay = ReadString(obj, "powerMenuToggleDisplay", Default.PowerMenuToggleDisplay),
+                PowerMenuMoveDisplay = ReadString(obj, "powerMenuMoveDisplay", Default.PowerMenuMoveDisplay),
                 PowerMenuQuit = ReadString(obj, "powerMenuQuit", Default.PowerMenuQuit),
                 ErrorRendererAutoStartNotFound = ReadString(obj, "errorRendererAutoStartNotFound", Default.ErrorRendererAutoStartNotFound),
                 TrayTooltip = ReadString(obj, "trayTooltip", Default.TrayTooltip),
@@ -754,6 +757,7 @@ internal sealed record SettingsStrings
                 TrayDisplayRoom = ReadString(obj, "trayDisplayRoom", Default.TrayDisplayRoom),
                 TrayDisplayWallpaper = ReadString(obj, "trayDisplayWallpaper", Default.TrayDisplayWallpaper),
                 TrayDisplayMascot = ReadString(obj, "trayDisplayMascot", Default.TrayDisplayMascot),
+                TrayMoveDisplay = ReadString(obj, "trayMoveDisplay", Default.TrayMoveDisplay),
                 TrayHiddenNoticeTitle = ReadString(obj, "trayHiddenNoticeTitle", Default.TrayHiddenNoticeTitle),
                 TrayHiddenNotice = ReadString(obj, "trayHiddenNotice", Default.TrayHiddenNotice),
                 ExitWaitingRenderer = ReadString(obj, "exitWaitingRenderer", Default.ExitWaitingRenderer),

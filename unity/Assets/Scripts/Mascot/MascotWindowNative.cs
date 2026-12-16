@@ -376,10 +376,7 @@ internal static class MascotWindowNative
     // Call once a frame. overCharacter: the cursor is on the character (the window is taking clicks).
     public static void PollInput(bool overCharacter)
     {
-        bool hotKeyDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
-            && (GetAsyncKeyState((int)MoveMonitorKey) & 0x8000) != 0;
-        if (hotKeyDown && !hotKeyWasDown) hotKeyPresses++;
-        hotKeyWasDown = hotKeyDown;
+        PollMoveHotKey();
 
         var mouse = UnityEngine.InputSystem.Mouse.current;
         float y = mouse != null ? mouse.scroll.ReadValue().y : 0f;
@@ -392,6 +389,16 @@ internal static class MascotWindowNative
         if (delta == 0) return;
         if (IsControlDown()) zoomDelta += delta;
         else wheelDelta += delta;
+    }
+
+    // Ctrl + Alt + M, counted once per press. The mascot polls it in PollInput; the wallpaper (DisplayModeController)
+    // polls it alone, since its window never takes focus.
+    public static void PollMoveHotKey()
+    {
+        bool hotKeyDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+            && (GetAsyncKeyState((int)MoveMonitorKey) & 0x8000) != 0;
+        if (hotKeyDown && !hotKeyWasDown) hotKeyPresses++;
+        hotKeyWasDown = hotKeyDown;
     }
 
     public static int TakeHotKeyPresses() { int n = hotKeyPresses; hotKeyPresses = 0; return n; }

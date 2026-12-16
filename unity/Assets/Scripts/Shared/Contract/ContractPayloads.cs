@@ -211,6 +211,9 @@ namespace Serene.Shared.Contract
         public ScreenRect MascotBox { get; set; }
         // Also 1.8: true while the character is dragged; Serene hides its icons at once. Null outside the mascot.
         public bool? MascotDragging { get; set; }
+        // Contract version 1.10: in wallpaper mode, the monitor the wallpaper is on (screen pixels); Serene puts its
+        // icons on that monitor. Null outside the wallpaper. mascot.move_display moves it to the next monitor.
+        public ScreenRect WallpaperMonitor { get; set; }
         public long ObservedAt { get; set; }
     }
 

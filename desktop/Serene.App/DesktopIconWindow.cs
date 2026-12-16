@@ -106,6 +106,17 @@ internal sealed class DesktopIconWindow : Window
         bottom = area.Bottom;
     }
 
+    // The work area of the monitor the wallpaper is on (room.wallpaperMonitor, contract 1.10).
+    public static void WorkAreaOf(int monitorX, int monitorY, int monitorWidth, int monitorHeight,
+        out int left, out int top, out int right, out int bottom)
+    {
+        RECT area = WorkAreaAt(monitorX + monitorWidth / 2, monitorY + monitorHeight / 2);
+        left = area.Left;
+        top = area.Top;
+        right = area.Right;
+        bottom = area.Bottom;
+    }
+
     private static RECT WorkAreaAt(int x, int y)
     {
         IntPtr monitor = MonitorFromPoint(new POINT { X = x, Y = y }, MONITOR_DEFAULTTONEAREST);

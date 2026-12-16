@@ -347,7 +347,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
         sb.AppendLine("  - 手を振る・うなずくときは \"gesture\" を使い、gestureName に \"wave\"（手を振る）または \"nod\"（うなずく）を指定する。");
         sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
-        sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。デスクトップに直接表示されているとき（マスコット表示）だけ実行でき、それ以外やモニターが1台のときは実行できない。");
+        sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。マスコット表示ならキャラクターが、壁紙表示なら部屋の壁紙ごと次のモニターへ移る。ウィンドウ表示のときやモニターが1台のときは実行できない。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");
         sb.AppendLine("  - 話し方や呼び方の変更: { \"op\": \"set_relationship\", \"key\": \"speech_style\", \"value\": \"casual\" | \"polite\" } または { \"op\": \"set_relationship\", \"key\": \"user_call_name\", \"value\": \"呼び方（20字まで）\" }。");

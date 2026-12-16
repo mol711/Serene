@@ -28,6 +28,21 @@ namespace Serene.Display
             int height = Math.Min(window.Bottom, monitor.Bottom) - Math.Max(window.Y, monitor.Y);
             return width >= MinCoverWidth && height >= MinCoverHeight;
         }
+
+        // The monitor the wallpaper is on is kept as a point on it ("x y", virtual-screen pixels): the monitor nearest
+        // to the point is used, so the wallpaper still finds a monitor after one is unplugged or rearranged.
+        public static string FormatMonitorPoint(int x, int y) =>
+            x.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
+            y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        public static bool TryParseMonitorPoint(string text, out int x, out int y)
+        {
+            x = y = 0;
+            string[] parts = text?.Trim().Split(' ');
+            return parts != null && parts.Length == 2 &&
+                int.TryParse(parts[0], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out x) &&
+                int.TryParse(parts[1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out y);
+        }
     }
 
     // Keep the source completely covered for one frame before moving the native window.
