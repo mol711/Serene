@@ -41,6 +41,7 @@ public sealed class MascotStage : MonoBehaviour
     private CharacterActionController actions;
     private Animator animator;
     private ICharacterExpressionTarget expressions;
+    private DozeEffect doze;
     private float nextScan;
     private Vector3 viewDirection;
     private Vector3 smoothedCenter;
@@ -376,6 +377,12 @@ public sealed class MascotStage : MonoBehaviour
                     if (component is ICharacterExpressionTarget target) { expressions = target; break; }
             framed = false;
             vrm = null;
+            doze = actions != null ? DozeEffect.EnsureOn(actions.gameObject) : null;
+            if (doze != null)
+            {
+                doze.ExternalDrive = true;
+                doze.SetDozing(sleeping);
+            }
             if (actions != null) SoftenRimLight(actions.transform);
         }
         if (actions != null)
@@ -508,11 +515,15 @@ public sealed class MascotStage : MonoBehaviour
         }
         softenedRims.Clear();
 
+        if (doze != null)
+        {
+            doze.ResetImmediate();
+            doze.ExternalDrive = false;
+            doze = null;
+        }
         if (actions != null)
         {
             if (IsSitting) Stand();
-            if (sleepAmount > 0f && CurrentVrm() != null && vrm.Runtime != null && vrm.Runtime.Expression != null)
-                vrm.Runtime.Expression.SetWeight(ExpressionKey.Blink, 0f);
             if (roomPoseSaved)
             {
                 actions.transform.position = roomPosition;
@@ -603,7 +614,7 @@ public sealed class MascotStage : MonoBehaviour
         DesiredAspect = MeasureAspect(feet.y, top, fullHeight);
         // From the viewer's side: the light turns with the camera, so it always comes from in front of the screen.
         keyLight.transform.rotation = mascotCamera.transform.rotation * Quaternion.Euler(KeyLightPitch, KeyLightYaw, 0f);
-        UpdateDoze();
+        doze?.ApplyFrame(Time.unscaledDeltaTime, Time.unscaledTime);
         UpdateGaming();
     }
 
@@ -644,12 +655,8 @@ public sealed class MascotStage : MonoBehaviour
         return viewport.z > 0f;
     }
 
-    // Dozing: the eyes close and the head drops a little, breathing slowly. Any input wakes the character.
-    private const float DozeHeadAngle = 16f;
-    private const float DozeBreathAngle = 2.5f;
-    private const float DozeFadeSeconds = 1.5f;
+    // Dozing: delegated to shared DozeEffect so mascot and room share identical eyelids/neck/breath behavior.
     private bool sleeping;
-    private float sleepAmount;
     private Vrm10Instance vrm;
     public bool IsSleeping => sleeping;
 
@@ -657,26 +664,8 @@ public sealed class MascotStage : MonoBehaviour
     {
         if (sleeping == value) return;
         sleeping = value;
+        doze?.SetDozing(value);
         Debug.Log(value ? "[Mascot] dozing off" : "[Mascot] awake");
-    }
-
-    private void UpdateDoze()
-    {
-        float target = sleeping ? 1f : 0f;
-        float previous = sleepAmount;
-        sleepAmount = Mathf.MoveTowards(sleepAmount, target, Time.unscaledDeltaTime / DozeFadeSeconds);
-        // Dozing owns the blink weight: the automatic blinking waits until the eyes are open again.
-        if (expressions is CharacterExpressionController blinker) blinker.AutoBlinkPaused = sleepAmount > 0f;
-        if (actions == null || (previous <= 0f && sleepAmount <= 0f)) return;
-        CurrentVrm();
-        // Only while dozing or waking up: other expressions keep the blink weight otherwise.
-        if (vrm != null && vrm.Runtime != null && vrm.Runtime.Expression != null)
-            vrm.Runtime.Expression.SetWeight(ExpressionKey.Blink, sleepAmount);
-        if (sleepAmount <= 0f) return;
-        Transform neck = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
-        if (neck == null) return;
-        float breath = Mathf.Sin(Time.unscaledTime * 0.9f) * DozeBreathAngle;
-        neck.rotation = Quaternion.AngleAxis((DozeHeadAngle + breath) * sleepAmount, actions.transform.right) * neck.rotation;
     }
 
     // Watching a game on another monitor (2026-12-11 decision; 2026-12-15 first version). The upper body and the

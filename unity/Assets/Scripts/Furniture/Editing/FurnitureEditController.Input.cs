@@ -34,6 +34,15 @@ public sealed partial class FurnitureEditController
             SetEditMode(!isEditMode);
         }
 
+        if (keyboard != null &&
+            !(keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed) &&
+            keyboard.digit8Key.wasPressedThisFrame)
+        {
+            AmbientBehavior ambient = characterActions != null ? characterActions.GetComponent<AmbientBehavior>() : null;
+            if (ambient == null || !ambient.TriggerNextNow())
+                Debug.LogWarning("待機行動を開始できません。座れるベッドか椅子と通路を確認してください。");
+        }
+
         if (!isEditMode)
         {
             return;

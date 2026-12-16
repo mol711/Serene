@@ -404,4 +404,24 @@ internal static class MascotWindowNative
 
     public static void ReleaseHotKey(IntPtr hWnd) => UnregisterHotKey(hWnd, MoveMonitorHotKeyId);
 }
+#else
+internal static class MascotWindowNative
+{
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint Size; public uint Time; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+    public static double IdleSeconds()
+    {
+        var info = new LASTINPUTINFO { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return 0;
+        return unchecked((uint)System.Environment.TickCount - info.Time) / 1000.0;
+    }
+#else
+    public static double IdleSeconds() => 0;
+#endif
+}
 #endif

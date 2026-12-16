@@ -105,6 +105,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     // Read by the runtime pipe to report furniture in state.snapshot (message-contract 5.3).
     internal IReadOnlyList<EditableFurniture> ActiveFurniture => activeFurniture;
     internal bool IsDraggingFurniture => furnitureDrag.HasMoved;
+    internal bool IsEditMode => isEditMode;
     internal bool IsLoadingLayout => isLoadingLayout;
     internal CharacterModelSwitcher ModelSwitcher => modelSwitcher;
     internal void SetActiveCharacterActions(CharacterActionController actions)

@@ -88,6 +88,8 @@ public static class SereneRegressionChecks
         Check("upper body layer exists with upper-only avatar mask", TestUpperBodyLayerAndMask);
         Check("upper body overlay selects Working_Upper and Sitting_Upper and targets zero otherwise", TestUpperBodyOverlayDecision);
         Check("upper body overlay keeps zero weight when target state has no motion", TestUpperBodyOverlayZeroWeightWithoutMotion);
+        Check("ambient behavior and doze effect attach on CharacterActionController", TestAmbientComponentsAttach);
+        Check("ambient.pause stops active ambient activity and clears doze", TestAmbientPauseStopsActivity);
         Debug.Log($"SERENE_REGRESSION_RESULT: {passed}/{passed + failures.Count} passed");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("; ", failures));
 
@@ -288,6 +290,46 @@ public static class SereneRegressionChecks
             "Weight must remain 0 when Sitting_Upper has no Motion.");
         Require(Mathf.Approximately(UpperBodyOverlay.StepWeight(0.5f, sittingNoMotion.TargetWeight, 0.25f), 0f),
             "Active weight must fade back to 0 when target state has no Motion.");
+    }
+
+    private static void TestAmbientComponentsAttach()
+    {
+        var go = new GameObject("Regression ambient character");
+        try
+        {
+            // Awake does not run in edit mode, so check the helper CharacterActionController.Awake calls.
+            Require(AmbientBehavior.EnsureOn(go) != null, "AmbientBehavior.EnsureOn must attach AmbientBehavior.");
+            Require(AmbientBehavior.EnsureOn(go) == go.GetComponent<AmbientBehavior>(), "AmbientBehavior.EnsureOn must not add a second copy.");
+            Require(go.GetComponent<DozeEffect>() != null, "CharacterActionController must attach DozeEffect at runtime.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
+    }
+
+    private static void TestAmbientPauseStopsActivity()
+    {
+        var go = new GameObject("Regression ambient pause");
+        try
+        {
+            AmbientBehavior ambient = AmbientBehavior.EnsureOn(go);
+            DozeEffect doze = go.GetComponent<DozeEffect>();
+            Require(ambient != null && doze != null, "AmbientBehavior and DozeEffect must be present.");
+
+            int changes = 0;
+            ambient.ActivityChanged += () => changes++;
+            ambient.ActivateForTest(Serene.Shared.Contract.AmbientActivities.Doze);
+            Require(ambient.CurrentActivity == Serene.Shared.Contract.AmbientActivities.Doze, "Test activity did not activate.");
+            Require(doze.IsDozing, "DozeEffect must turn on for doze activity.");
+
+            ambient.Pause(Serene.Shared.Contract.AmbientPauseRules.DefaultPauseSeconds);
+            Require(ambient.CurrentActivity == null, "ambient.pause must clear the active ambient activity.");
+            Require(!doze.IsDozing, "ambient.pause must wake up DozeEffect.");
+            Require(ambient.IsPaused, "ambient.pause(300) must enter paused state.");
+            Require(changes >= 2, "ActivityChanged must fire on start and pause.");
+
+            ambient.Pause(0);
+            Require(!ambient.IsPaused, "ambient.pause(0) must clear pause immediately.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
     }
 
     private static void WithFile(Action<string> action)

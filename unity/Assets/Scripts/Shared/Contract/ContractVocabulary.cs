@@ -117,7 +117,9 @@ namespace Serene.Shared.Contract
         public const string DisplaySet = "display.set";
         // Mouth movement while Serene reads a reply aloud (contract version 1.7): args.mouthFrameMs and args.mouthLevels.
         public const string SpeechMouth = "speech.mouth";
-        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay, DisplaySet, SpeechMouth };
+        // Pause ambient idle behavior (contract version 1.9, message-contract 5.12): args.seconds (0..3600).
+        public const string AmbientPause = "ambient.pause";
+        static readonly string[] All = { ExpressionSet, ActionIdle, ActionSitAt, ActionWorkAt, ActionGesture, ModelSet, MascotMoveDisplay, DisplaySet, SpeechMouth, AmbientPause };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
@@ -215,6 +217,17 @@ namespace Serene.Shared.Contract
         public const string Agent = "agent";
         public const string User = "user";
         public const string None = "none";
+    }
+
+    // character.activity values (message-contract 5.3, 5.12, contract version 1.9).
+    public static class AmbientActivities
+    {
+        public const string Read = "read";
+        public const string Doze = "doze";
+        public const string SitBed = "sit_bed";
+        public const string SitChair = "sit_chair";
+        static readonly string[] All = { Read, Doze, SitBed, SitChair };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
     public static class FurnitureCapabilities

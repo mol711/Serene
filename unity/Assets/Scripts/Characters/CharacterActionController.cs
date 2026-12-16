@@ -72,6 +72,8 @@ public sealed class CharacterActionController : MonoBehaviour
     internal Vector3 PathStartPosition => seated || standingUp ? standPosition : transform.position;
     // Raised on the main thread when CurrentAction, SeatFurnitureId, or CurrentControlledBy changes.
     public event System.Action StateChanged;
+    // Raised when an agent or user action starts (never for ControlledBy.None).
+    internal event System.Action ExternalActionStarted;
 
     private void Awake()
     {
@@ -80,6 +82,7 @@ public sealed class CharacterActionController : MonoBehaviour
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
+        EnsureAmbientBehavior();
     }
 
     private void EnsureFootIK()
@@ -97,6 +100,8 @@ public sealed class CharacterActionController : MonoBehaviour
         if (overlay == null) overlay = animator.gameObject.AddComponent<UpperBodyOverlay>();
         overlay.Configure(animator, animations);
     }
+
+    private void EnsureAmbientBehavior() => AmbientBehavior.EnsureOn(gameObject);
 
     // Feet on the floor while seated (including sitting down), released while standing up.
     private void Update()
@@ -145,6 +150,10 @@ public sealed class CharacterActionController : MonoBehaviour
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
+        EnsureAmbientBehavior();
+        AmbientBehavior oldAmbient = source.GetComponent<AmbientBehavior>();
+        AmbientBehavior newAmbient = GetComponent<AmbientBehavior>();
+        if (oldAmbient != null && newAmbient != null) newAmbient.CopyStateFrom(oldAmbient);
 
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;
@@ -232,6 +241,7 @@ public sealed class CharacterActionController : MonoBehaviour
         string targetController = action == CharacterAction.Idle ? ControlledBy.None : controller;
         if (standingUp)
         {
+            NotifyExternalAction(controller);
             FinishActive(ResultStatus.Cancelled, interruptReason);
             pendingChair = null;
             standUpNextAction = action;
@@ -241,11 +251,12 @@ public sealed class CharacterActionController : MonoBehaviour
             return true;
         }
 
-        FinishActive(ResultStatus.Cancelled, interruptReason);
-        StopMovement();
-        FinishWorkDisplay(StatusDisplayState.Ready);
         if (seated)
         {
+            NotifyExternalAction(controller);
+            FinishActive(ResultStatus.Cancelled, interruptReason);
+            StopMovement();
+            FinishWorkDisplay(StatusDisplayState.Ready);
             pendingChair = null;
             standUpNextAction = action;
             standUpController = targetController;
@@ -255,7 +266,11 @@ public sealed class CharacterActionController : MonoBehaviour
             return true;
         }
 
+        FinishActive(ResultStatus.Cancelled, interruptReason);
+        StopMovement();
+        FinishWorkDisplay(StatusDisplayState.Ready);
         if (!PlayState(animations.StateHash(action))) return false;
+        NotifyExternalAction(controller);
         UpdateReportedState(action, SeatFurnitureId, targetController, updateAction: true, updateSeat: false);
         outcome?.Invoke(ResultStatus.Completed, null);
         return true;
@@ -295,7 +310,7 @@ public sealed class CharacterActionController : MonoBehaviour
         IReadOnlyList<EditableFurniture> furniture, System.Func<bool> isDraggingFurniture,
         FurnitureStatusDisplay workDisplay = null)
     {
-        if (movement != null && CurrentAction != CharacterAction.Gesturing && CurrentControlledBy != ControlledBy.Agent) return true;
+        if (movement != null && CurrentAction != CharacterAction.Gesturing && CurrentControlledBy == ControlledBy.User) return true;
         if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
             !chair.TryGetComponent(out FurnitureSeat seat) ||
             !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward)) return false;
@@ -319,8 +334,11 @@ public sealed class CharacterActionController : MonoBehaviour
             keepWorkingUntilInterrupted);
     }
 
-    internal void AdoptSeatedCommand(string controller) =>
+    internal void AdoptSeatedCommand(string controller)
+    {
+        NotifyExternalAction(controller);
         UpdateReportedState(CurrentAction, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+    }
 
     internal void StopAgentAction()
     {
@@ -355,6 +373,7 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         if (standingUp || seated)
         {
+            NotifyExternalAction(controller);
             FinishActive(ResultStatus.Cancelled, interruptReason);
             if (!standingUp)
             {
@@ -393,6 +412,7 @@ public sealed class CharacterActionController : MonoBehaviour
         }
 
         activeOutcome = outcome;
+        NotifyExternalAction(controller);
         UpdateReportedState(CharacterAction.Walking, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         workDisplay?.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Ready);
         movement = StartCoroutine(WalkAndSit(chair, seatedAction, corners, hipsPosition, forward, approach,
@@ -879,6 +899,12 @@ public sealed class CharacterActionController : MonoBehaviour
         UpdateReportedState(CurrentAction, null, ControlledBy.None, updateAction: false, updateSeat: true);
     }
 
+    private void NotifyExternalAction(string controller)
+    {
+        if (controller == ControlledBy.Agent || controller == ControlledBy.User)
+            ExternalActionStarted?.Invoke();
+    }
+
     private void FinishActive(string status, string reason = null)
     {
         System.Action<string, string> callback = activeOutcome;
@@ -952,6 +978,7 @@ public sealed class CharacterActionController : MonoBehaviour
         if (!PlayState(stateHash)) return false;
 
         activeOutcome = outcome;
+        NotifyExternalAction(controller);
         UpdateReportedState(CharacterAction.Gesturing, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         movement = StartCoroutine(WatchGesture(stateHash));
         return true;
