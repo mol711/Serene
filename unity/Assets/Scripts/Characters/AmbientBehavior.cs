@@ -5,8 +5,8 @@ using Serene.Display;
 using Serene.Shared.Contract;
 using UnityEngine;
 
-// Drives autonomous ambient idle behavior in room and wallpaper display modes (serene-idle-behavior §4, §7; ticket I1):
-// waits 90 seconds while free, picks a weighted activity (sit_bed / doze / sit_chair; read reserved for I2),
+// Drives autonomous ambient idle behavior in room and wallpaper display modes (serene-idle-behavior §4, §5, §7; tickets I1, I2):
+// waits 90 seconds while free, picks a weighted activity (sit_bed / doze / sit_chair / read when Reading_Upper has motion),
 // walks and sits through CharacterActionController with ControlledBy.None, and yields immediately to any
 // AI command, user action, furniture drag, mascot mode, or ambient.pause.
 [DisallowMultipleComponent]
@@ -18,6 +18,8 @@ public sealed class AmbientBehavior : MonoBehaviour
 
     private CharacterActionController actions;
     private DozeEffect dozeEffect;
+    private UpperBodyOverlay upperBodyOverlay;
+    private ReadingProp readingProp;
     private FurnitureEditController furniture;
     private AmbientActivityPicker picker;
     private bool ambientEnabled = true;
@@ -32,7 +34,7 @@ public sealed class AmbientBehavior : MonoBehaviour
     private int requestGeneration;
     private bool wasEditMode;
 
-    // Hook for I2 (reading motion); always false in I1 so `read` is never selected.
+    // Synced from UpperBodyOverlay.HasReadingMotion when an overlay is attached; false when Reading_Upper has no motion.
     public bool HasReadMotion { get; set; }
 
     public string CurrentActivity => currentActivity;
@@ -40,11 +42,12 @@ public sealed class AmbientBehavior : MonoBehaviour
 
     public event Action ActivityChanged;
 
-    // Attaches DozeEffect and AmbientBehavior to a character (CharacterActionController.Awake and model switches).
+    // Attaches DozeEffect, ReadingProp and AmbientBehavior to a character (CharacterActionController.Awake and model switches).
     public static AmbientBehavior EnsureOn(GameObject target)
     {
         if (target == null) return null;
         DozeEffect.EnsureOn(target);
+        ReadingProp.EnsureOn(target);
         AmbientBehavior existing = target.GetComponent<AmbientBehavior>();
         return existing != null ? existing : target.AddComponent<AmbientBehavior>();
     }
@@ -58,6 +61,8 @@ public sealed class AmbientBehavior : MonoBehaviour
         EnsurePicker();
         actions = GetComponent<CharacterActionController>();
         dozeEffect = DozeEffect.EnsureOn(gameObject);
+        readingProp = ReadingProp.EnsureOn(gameObject);
+        upperBodyOverlay = GetComponentInChildren<UpperBodyOverlay>();
     }
 
     private void OnEnable()
@@ -65,6 +70,8 @@ public sealed class AmbientBehavior : MonoBehaviour
         EnsurePicker();
         if (actions == null) actions = GetComponent<CharacterActionController>();
         if (dozeEffect == null) dozeEffect = DozeEffect.EnsureOn(gameObject);
+        if (readingProp == null) readingProp = ReadingProp.EnsureOn(gameObject);
+        if (upperBodyOverlay == null) upperBodyOverlay = GetComponentInChildren<UpperBodyOverlay>();
         if (actions != null) actions.ExternalActionStarted += OnExternalActionStarted;
         DisplayModeController.Changed += OnDisplayModeChanged;
     }
@@ -126,12 +133,15 @@ public sealed class AmbientBehavior : MonoBehaviour
         pendingActivity = null;
         if (dozeEffect != null && !dozeEffect.ExternalDrive)
             dozeEffect.SetDozing(string.Equals(activity, AmbientActivities.Doze, StringComparison.Ordinal));
+        if (!string.Equals(activity, AmbientActivities.Read, StringComparison.Ordinal))
+            HideReadingBookImmediate();
         SetCurrentActivity(activity);
     }
 
     private void Update()
     {
         if (actions == null) return;
+        SyncReadMotionFromOverlay();
         EnsureFurnitureBound();
 
         if (MascotRuntime.IsActive)
@@ -217,6 +227,8 @@ public sealed class AmbientBehavior : MonoBehaviour
             !actions.CanStartChairActions(CharacterAction.Sitting))
             return false;
 
+        SyncReadMotionFromOverlay();
+
         string bedId = FindSeatFurnitureIdByModel(BedModelId);
         string chairId = FindSeatFurnitureIdByModel(ChairModelId);
         double pcIdle = MascotWindowNative.IdleSeconds();
@@ -234,7 +246,32 @@ public sealed class AmbientBehavior : MonoBehaviour
         {
             picker.BanFurniture(pick.TargetFurnitureId);
             Debug.Log($"[Ambient] could not reach '{pick.TargetFurnitureId}' ({plan.FailureReason}); banned for 10 min.", this);
-            return false;
+
+            // Spec D6: `read` prefers the bed, falling back to the desk chair if the bed cannot be used.
+            if (string.Equals(pick.Activity, AmbientActivities.Read, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(chairId) &&
+                !string.Equals(pick.TargetFurnitureId, chairId, StringComparison.Ordinal))
+            {
+                plan = SeatPathResolver.Resolve(
+                    actions,
+                    furniture.ActiveFurniture,
+                    chairId,
+                    stayIfAlreadySeated: actions.IsSeatedIdle);
+                if (plan.Succeeded)
+                {
+                    pick = new AmbientPick(pick.Activity, chairId, pick.DurationSeconds);
+                }
+                else
+                {
+                    picker.BanFurniture(chairId);
+                    Debug.Log($"[Ambient] could not reach fallback chair '{chairId}' ({plan.FailureReason}); banned for 10 min.", this);
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
         }
 
         if (plan.AlreadySeated)
@@ -245,6 +282,7 @@ public sealed class AmbientBehavior : MonoBehaviour
         }
 
         if (dozeEffect != null && !dozeEffect.ExternalDrive) dozeEffect.SetDozing(false);
+        HideReadingBookImmediate();
         SetCurrentActivity(null);
         pendingActivity = pick.Activity;
         targetFurnitureId = pick.TargetFurnitureId;
@@ -323,6 +361,8 @@ public sealed class AmbientBehavior : MonoBehaviour
         nextIdleCheckAt = now + DozeIdlePollInterval;
         if (dozeEffect != null && !dozeEffect.ExternalDrive)
             dozeEffect.SetDozing(string.Equals(activity, AmbientActivities.Doze, StringComparison.Ordinal));
+        if (!string.Equals(activity, AmbientActivities.Read, StringComparison.Ordinal))
+            HideReadingBookImmediate();
         SetCurrentActivity(activity);
         Debug.Log($"[Ambient] started {activity} on '{furnitureId}' for {durationSeconds:0} s", this);
     }
@@ -359,6 +399,7 @@ public sealed class AmbientBehavior : MonoBehaviour
         freeSince = -1.0;
         if (dozeEffect != null && !dozeEffect.ExternalDrive)
             dozeEffect.SetDozing(false);
+        HideReadingBookImmediate();
 
         if (notify)
             SetCurrentActivity(null);
@@ -438,6 +479,20 @@ public sealed class AmbientBehavior : MonoBehaviour
         if (furniture == null) return;
         furniture.FurnitureDraggingChanged -= OnFurnitureDraggingChanged;
         furniture = null;
+    }
+
+    private void SyncReadMotionFromOverlay()
+    {
+        if (upperBodyOverlay == null)
+            upperBodyOverlay = GetComponentInChildren<UpperBodyOverlay>();
+        if (upperBodyOverlay != null)
+            HasReadMotion = upperBodyOverlay.HasReadingMotion;
+    }
+
+    private void HideReadingBookImmediate()
+    {
+        if (readingProp == null) readingProp = GetComponent<ReadingProp>();
+        readingProp?.HideImmediate();
     }
 
     private void EnsurePicker()

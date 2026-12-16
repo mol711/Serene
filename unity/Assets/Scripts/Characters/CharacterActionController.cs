@@ -83,6 +83,7 @@ public sealed class CharacterActionController : MonoBehaviour
         EnsureFootIK();
         EnsureUpperBodyOverlay();
         EnsureAmbientBehavior();
+        EnsureReadingProp();
     }
 
     private void EnsureFootIK()
@@ -102,6 +103,8 @@ public sealed class CharacterActionController : MonoBehaviour
     }
 
     private void EnsureAmbientBehavior() => AmbientBehavior.EnsureOn(gameObject);
+
+    private void EnsureReadingProp() => ReadingProp.EnsureOn(gameObject);
 
     // Feet on the floor while seated (including sitting down), released while standing up.
     private void Update()
@@ -151,9 +154,13 @@ public sealed class CharacterActionController : MonoBehaviour
         EnsureFootIK();
         EnsureUpperBodyOverlay();
         EnsureAmbientBehavior();
+        EnsureReadingProp();
         AmbientBehavior oldAmbient = source.GetComponent<AmbientBehavior>();
         AmbientBehavior newAmbient = GetComponent<AmbientBehavior>();
         if (oldAmbient != null && newAmbient != null) newAmbient.CopyStateFrom(oldAmbient);
+        ReadingProp oldReadingProp = source.GetComponent<ReadingProp>();
+        ReadingProp newReadingProp = GetComponent<ReadingProp>();
+        if (oldReadingProp != null && newReadingProp != null) newReadingProp.CopyConfigurationFrom(oldReadingProp);
 
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;

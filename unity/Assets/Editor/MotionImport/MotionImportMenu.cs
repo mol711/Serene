@@ -187,7 +187,7 @@ public static class MotionImportMenu
 
     /// <summary>
     /// Batchmode entrypoint:
-    /// -vrma &lt;Assets/...&gt; -target Gesture|Idle|Walking|None|SitDown|StandUp|TurnRight90|Turn180|SeatTurnRight90|WorkingUpper|SittingUpper -name &lt;Name&gt; -loop true|false -outDir &lt;Assets/...&gt;
+    /// -vrma &lt;Assets/...&gt; -target Gesture|Idle|Walking|None|SitDown|StandUp|TurnRight90|Turn180|SeatTurnRight90|WorkingUpper|SittingUpper|ReadingUpper -name &lt;Name&gt; -loop true|false -outDir &lt;Assets/...&gt;
     /// </summary>
     public static void BakeFromCommandLine()
     {
@@ -204,7 +204,7 @@ public static class MotionImportMenu
             throw new ArgumentException("Missing required -vrma <Assets/...> argument.");
 
         if (!Enum.TryParse(targetStr, ignoreCase: true, out MotionAssignTarget target))
-            throw new ArgumentException($"Invalid -target '{targetStr}'. Expected Gesture, Idle, Walking, None, SitDown, StandUp, TurnRight90, Turn180, SeatTurnRight90, WorkingUpper or SittingUpper.");
+            throw new ArgumentException($"Invalid -target '{targetStr}'. Expected Gesture, Idle, Walking, None, SitDown, StandUp, TurnRight90, Turn180, SeatTurnRight90, WorkingUpper, SittingUpper or ReadingUpper.");
 
         if (string.IsNullOrWhiteSpace(clipName))
             clipName = Path.GetFileNameWithoutExtension(vrmaPath);
@@ -255,6 +255,18 @@ public static class MotionImportMenu
             AnimatorStateAssigner.RestoreStateMotionByGuid("Idle", restoreIdleGuid, restoreIdleName, restoreIdleLocalId);
 
         SereneBuild.Validate();
+    }
+
+    /// <summary>
+    /// Batchmode entrypoint: ensures the Upper Body layer, mask, and states (including Reading_Upper)
+    /// exist on ShinoAnimator.controller without assigning any motion clip.
+    /// </summary>
+    public static void EnsureUpperBodyLayerFromCommandLine()
+    {
+        AnimatorController controller = AnimatorStateAssigner.LoadController();
+        AnimatorStateAssigner.EnsureUpperBodyLayer(controller);
+        AssetDatabase.SaveAssets();
+        Debug.Log("SERENE_UPPER_BODY_LAYER_OK");
     }
 
     private static Transform FindMappedAncestor(Transform node, HashSet<Transform> mapped, Transform root)
@@ -427,7 +439,7 @@ public static class MotionImportMenu
                 new[] { "Idle", "Walking", "新しいジェスチャー (Gesture_*)", "割り当てない (.anim のみ)",
                         "座る (SitDown)", "立つ (StandUp)", "その場で右に 90° (TurnRight90。左は反転で作る)",
                         "その場で 180° (Turn180)", "座面の上で右に 90° (SeatTurnRight90。左は反転で作る)",
-                        "Working（上半身）", "Sitting（上半身）" });
+                        "Working（上半身）", "Sitting（上半身）", "Reading（上半身）" });
             if (EditorGUI.EndChangeCheck())
             {
                 target = nextTarget;

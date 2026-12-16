@@ -18,9 +18,10 @@ namespace Serene.Editor.MotionImport
         TurnRight90,        // also creates TurnLeft90 as its mirror
         Turn180,
         SeatTurnRight90,    // also creates SeatTurnLeft90 as its mirror
-        // Upper Body layer overlays while seated (spec 10.5).
+        // Upper Body layer overlays while seated (spec 10.5, ticket I2).
         WorkingUpper,
         SittingUpper,
+        ReadingUpper,
     }
 
     /// <summary>
@@ -35,6 +36,7 @@ namespace Serene.Editor.MotionImport
         public const string UpperBodyEmptyStateName = "Empty";
         public const string WorkingUpperStateName = "Working_Upper";
         public const string SittingUpperStateName = "Sitting_Upper";
+        public const string ReadingUpperStateName = "Reading_Upper";
 
         public static string ResolveGestureStateName(string clipName)
         {
@@ -96,7 +98,9 @@ namespace Serene.Editor.MotionImport
         }
 
         public static bool IsUpperBodyTarget(MotionAssignTarget target) =>
-            target == MotionAssignTarget.WorkingUpper || target == MotionAssignTarget.SittingUpper;
+            target == MotionAssignTarget.WorkingUpper ||
+            target == MotionAssignTarget.SittingUpper ||
+            target == MotionAssignTarget.ReadingUpper;
 
         public static void ConfigureUpperBodyMask(AvatarMask mask)
         {
@@ -189,6 +193,7 @@ namespace Serene.Editor.MotionImport
             }
             EnsureUpperBodyState(upperMachine, WorkingUpperStateName, new Vector3(50f, 260f, 0f));
             EnsureUpperBodyState(upperMachine, SittingUpperStateName, new Vector3(50f, 320f, 0f));
+            EnsureUpperBodyState(upperMachine, ReadingUpperStateName, new Vector3(50f, 380f, 0f));
 
             EditorUtility.SetDirty(upperMachine);
             EditorUtility.SetDirty(controller);
@@ -211,7 +216,13 @@ namespace Serene.Editor.MotionImport
         private static string AssignUpperBodyState(AnimatorController controller, AnimationClip clip, MotionAssignTarget target)
         {
             AnimatorStateMachine upperMachine = EnsureUpperBodyLayer(controller);
-            string stateName = target == MotionAssignTarget.WorkingUpper ? WorkingUpperStateName : SittingUpperStateName;
+            string stateName = target switch
+            {
+                MotionAssignTarget.WorkingUpper => WorkingUpperStateName,
+                MotionAssignTarget.SittingUpper => SittingUpperStateName,
+                MotionAssignTarget.ReadingUpper => ReadingUpperStateName,
+                _ => throw new ArgumentOutOfRangeException(nameof(target), target, "Unsupported Upper Body target.")
+            };
             AnimatorState targetState = FindState(upperMachine, stateName);
             if (targetState == null)
                 throw new InvalidOperationException($"State '{stateName}' was not found in '{UpperBodyLayerName}' of '{ControllerAssetPath}'.");
