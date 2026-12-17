@@ -34,7 +34,6 @@
     <Compile Include="..\..\unity\Assets\Scripts\Display\DisplayLaunchOptions.cs" Link="Shared\DisplayLaunchOptions.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets/DefaultWallpaper.png" />
     <Content Include="Assets\Personas\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Strings\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

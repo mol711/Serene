@@ -33,6 +33,7 @@ public partial class SettingsWindow : Window
         developerView = new DeveloperSectionView(host);
         var residentView = new ResidentSectionView(host);
         var voiceView = new VoiceSectionView(host);
+        var shortcutsView = new ShortcutsSectionView(host);
 
         navigationItems = new List<NavigationItem>
         {
@@ -42,6 +43,7 @@ public partial class SettingsWindow : Window
             new("mcp-servers", s.NavMcpServers, FindGeometry("SettingsIconMcpServersGeometry"), mcpServersView),
             new("resident", s.NavResident, FindGeometry("SettingsIconResidentGeometry"), residentView),
             new("voice", s.NavVoice, FindGeometry("SettingsIconVoiceGeometry"), voiceView),
+            new("shortcuts", s.NavShortcuts, FindGeometry("SettingsIconShortcutsGeometry"), shortcutsView),
             new("developer", s.NavDeveloper, FindGeometry("SettingsIconDeveloperGeometry"), developerView)
         };
 
