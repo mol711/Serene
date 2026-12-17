@@ -13,7 +13,9 @@ static class ResidentTrayTests
     {
         ("r2 --startup starts hidden; other arguments do not", Sync(StartupArguments)),
         ("r2 autostart registers the quoted exe with --startup, removes it and repairs a moved path", Sync(Autostart)),
-        ("r2 resident settings default to close-to-tray on and 3D-on-start off, round trip and keep other keys", Sync(ResidentSettingsStore)),
+        ("r2 resident settings default to close-to-tray on and 3D-on-start on, round trip and keep other keys", Sync(ResidentSettingsStore)),
+        ("settings: the mascot wallpaper path round trips and keeps ImagePath", Sync(MascotWallpaperPath)),
+        ("settings: the shortcut page lists E for the window display only and every row has a condition", Sync(ShortcutPage)),
         ("r2 exit flow stops a renderer that ignores the close request and marks the exit as requested", StopAndWaitKillsUnresponsiveProcess),
         ("r2 tray and startup strings load from Settings.ja.json", Sync(ResidentStrings)),
     };
@@ -113,6 +115,39 @@ static class ResidentTrayTests
         ResidentSettings notObject = store.LoadResidentSettings();
         Check(notObject.CloseToTray && notObject.LaunchRendererOnStart, "non-object uses defaults");
     });
+
+    static void MascotWallpaperPath() => Temporary(directory =>
+    {
+        var store = new SettingsStore(directory);
+        Check(store.LoadMascotWallpaperPath() is null, "none at first");
+        store.SaveImagePath(@"C:\old.png");
+        store.SaveMascotWallpaperPath(@"C:\still\display-still-1.png");
+        Check(store.LoadMascotWallpaperPath() == @"C:\still\display-still-1.png", "round trip");
+        Check(store.LoadImagePath() == @"C:\old.png", "ImagePath is kept");
+        store.SaveResidentSettings(new ResidentSettings());
+        Check(store.LoadMascotWallpaperPath() == @"C:\still\display-still-1.png", "kept by other saves");
+    });
+
+    static void ShortcutPage()
+    {
+        var groups = Serene.Desktop.Settings.ShortcutCatalog.Groups;
+        Check(groups.Count >= 4, "groups");
+        foreach (var group in groups)
+        {
+            Check(!string.IsNullOrWhiteSpace(group.Title) && !string.IsNullOrWhiteSpace(group.Note) && group.Entries.Count > 0, "group " + group.Title);
+            foreach (var entry in group.Entries)
+                Check(!string.IsNullOrWhiteSpace(entry.Keys) && !string.IsNullOrWhiteSpace(entry.Action) && !string.IsNullOrWhiteSpace(entry.Condition), "row " + entry.Keys);
+        }
+        var windowGroup = groups.Single(g => g.Entries.Any(e => e.Keys == "E"));
+        Check(windowGroup.Note.Contains("ウィンドウ") && windowGroup.Note.Contains("壁紙"), "E: window display only");
+
+        SettingsStrings loaded = SettingsStrings.LoadDefault();
+        SettingsStrings d = SettingsStrings.Default;
+        Check(loaded.NavShortcuts == d.NavShortcuts && loaded.ShortcutsIntro == d.ShortcutsIntro &&
+            loaded.ShortcutsConditionHeader == d.ShortcutsConditionHeader, "shortcut strings in JSON");
+        Check(loaded.DevImageGroupTitle == d.DevImageGroupTitle && loaded.DevImageHint == d.DevImageHint &&
+            loaded.DevImageNone == d.DevImageNone, "mascot wallpaper strings in JSON");
+    }
 
     static async Task StopAndWaitKillsUnresponsiveProcess()
     {

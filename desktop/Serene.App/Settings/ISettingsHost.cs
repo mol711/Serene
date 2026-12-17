@@ -8,7 +8,9 @@ internal sealed record DeveloperViewState(
     string RendererStatus,
     bool CanStartRenderer,
     bool CanStopRenderer,
+    // The room's still image that Serene sets as the Windows wallpaper in mascot mode; null before the first one.
     ImageSource? WallpaperPreview,
+    string? WallpaperPreviewPath,
     string AgentActionStatus);
 
 internal sealed record AiConnectionViewState(
@@ -99,7 +101,6 @@ internal interface ISettingsHost
 
     void StartRenderer(Window owner);
     void StopRenderer();
-    void ChooseImage(Window owner);
     void OpenSettingsFolder(Window owner);
 
     IReadOnlyList<McpServerStatusSnapshot> GetMcpServers();

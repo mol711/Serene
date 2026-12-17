@@ -26,7 +26,7 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | 千駄ヶ谷 篠 | `unity/Assets/3Dmodels/Sendagaya_shino`。元プロジェクト資料ではVRoid公式CC0モデルを採用と記録。出典は下記 |
 | もがな（Moganav2、VRM 版 1.0） | `unity/Assets/3Dmodels/Mogana/mogana.vrm`。チームのデザイン担当（作者名 xine）が制作したモデル。作者の同意を得て、このリポジトリで配布している（2026-12-14）。**Apache-2.0 は適用しない。** 利用条件は VRM のメタ情報のとおり：アバターとしての利用は別途許可した人だけ、法人の営利利用まで可、改変可、再配布可、クレジット表記が必要（作者 xine。[VRM Public License 1.0](https://vrm.dev/licenses/1.0/)）。2026-12-14 に、Tripo AI で生成した検証用モデル（v0.15）から差し替えた |
 | もがなのアイコン | `desktop/Serene.App/Assets/Personas/mogana/icon.ico`。チームのデザイン担当が描いた絵を、16〜256 px の .ico に変換したもの。チームが作者として、このリポジトリで配布している（第三者の素材の再配布ではない）。Apache-2.0 を適用するかは未定（デザイン担当に確認する。2026-12-12） |
-| AI生成家具・既定壁紙画像 | `unity/Assets/3Dmodels/AI_generate`、`desktop/Serene.App/Assets/DefaultWallpaper.png`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
+| AI生成家具 | `unity/Assets/3Dmodels/AI_generate`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
 
 出典（元プロジェクトの記録）：[千駄ヶ谷 篠](https://hub.vroid.com/characters/5860098757548846785/models/6567311261748429976)、[公式ライセンス説明](https://vroid.pixiv.help/hc/ja/articles/360013482714)、[Kenney](https://kenney.nl/assets)、[Quaternius](https://quaternius.com/)。Kenney と Quaternius は配布物に同梱のライセンス文書で確認しました。千駄ヶ谷 篠の条件は、今回Webページで再確認したものではありません。
 

@@ -25,6 +25,11 @@ public partial class DeveloperSectionView : UserControl
 
         if (!ReferenceEquals(WallpaperImage.Source, state.WallpaperPreview))
             WallpaperImage.Source = state.WallpaperPreview;
+        bool hasImage = state.WallpaperPreview is not null;
+        WallpaperImage.Visibility = hasImage ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperNoneText.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
+        WallpaperPathText.Text = state.WallpaperPreviewPath ?? string.Empty;
+        WallpaperPathText.Visibility = string.IsNullOrEmpty(state.WallpaperPreviewPath) ? Visibility.Collapsed : Visibility.Visible;
 
         AgentActionText.Text = state.AgentActionStatus;
         AgentActionText.Visibility = string.IsNullOrWhiteSpace(state.AgentActionStatus)
@@ -42,7 +47,8 @@ public partial class DeveloperSectionView : UserControl
 
         StartRendererButton.Content = s.DevStartRendererButton;
         StopRendererButton.Content = s.DevStopRendererButton;
-        ChooseImageButton.Content = s.DevChooseImageButton;
+        WallpaperHintText.Text = s.DevImageHint;
+        WallpaperNoneText.Text = s.DevImageNone;
         OpenSettingsFolderButton.Content = s.DevOpenSettingsFolderButton;
     }
 
@@ -54,13 +60,6 @@ public partial class DeveloperSectionView : UserControl
     }
 
     private void StopRenderer_Click(object sender, RoutedEventArgs e) => host.StopRenderer();
-
-    private void ChooseImage_Click(object sender, RoutedEventArgs e)
-    {
-        Window? owner = Window.GetWindow(this);
-        if (owner is not null)
-            host.ChooseImage(owner);
-    }
 
     private void OpenSettingsFolder_Click(object sender, RoutedEventArgs e)
     {

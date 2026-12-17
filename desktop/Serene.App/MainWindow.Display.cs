@@ -51,7 +51,11 @@ public partial class MainWindow
         switch (mode)
         {
             case DisplayModes.Mascot:
-                if (!string.IsNullOrEmpty(room!.StillImagePath)) wallpaper.Apply(room.StillImagePath);
+                if (!string.IsNullOrEmpty(room!.StillImagePath))
+                {
+                    wallpaper.Apply(room.StillImagePath);
+                    ShowMascotWallpaper(room.StillImagePath, save: true);
+                }
                 break;
             case DisplayModes.Room:
                 wallpaper.Restore();

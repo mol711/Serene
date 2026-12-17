@@ -83,6 +83,8 @@ internal sealed class SettingsStore
 
     private const string SettingsVersionKey = "settingsVersion";
     private const string ImagePathKey = "ImagePath";
+    // The newest still image of the room the 3D wrote for mascot mode (shown in the developer section).
+    private const string MascotWallpaperPathKey = "mascotWallpaperPath";
     private const string PersonaIdKey = "personaId";
     private const string ModelPersonasKey = "modelPersonas";
     private const string AiKey = "ai";
@@ -169,6 +171,29 @@ internal sealed class SettingsStore
             return (string?)token;
         }
         return null;
+    }
+
+    public string? LoadMascotWallpaperPath()
+    {
+        JObject? root = TryReadObject(log: null);
+        if (root is not null &&
+            root.TryGetValue(MascotWallpaperPathKey, StringComparison.Ordinal, out JToken? token) &&
+            token.Type == JTokenType.String)
+        {
+            return (string?)token;
+        }
+        return null;
+    }
+
+    public void SaveMascotWallpaperPath(string path)
+    {
+        lock (FileGate)
+        {
+            JObject root = ReadRootForWrite();
+            EnsureVersionForWrite(root);
+            root[MascotWallpaperPathKey] = path;
+            WriteRootText(root.ToString(Formatting.Indented));
+        }
     }
 
     // Resolves personaId from settings.json (message-contract §5.4).

@@ -39,6 +39,7 @@
     <Compile Include="../../desktop/Serene.App/Services/IcoFileWriter.cs" Link="IcoFileWriter.cs" />
     <Compile Include="../../desktop/Serene.App/Services/UiStallDetector.cs" Link="UiStallDetector.cs" />
     <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Settings/ShortcutCatalog.cs" Link="ShortcutCatalog.cs" />
     <Compile Include="../../desktop/Serene.App/Services/PermissionManager.cs" Link="PermissionManager.cs" />
     <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />
     <Compile Include="../../desktop/Serene.App/Services/PersonaStore.cs" Link="PersonaStore.cs" />
