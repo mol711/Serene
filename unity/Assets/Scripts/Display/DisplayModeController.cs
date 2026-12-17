@@ -31,6 +31,10 @@ public sealed partial class DisplayModeController : MonoBehaviour
     public static event Action Changed;
     // The monitor the wallpaper is shown on, while it is shown (room.wallpaperMonitor, contract 1.10); else null.
     public static MascotRect? ShownWallpaperMonitor { get; private set; }
+    // The player window once found (zero before, and in the Editor). WallpaperTouch and CharacterScreenBox use it.
+    public static IntPtr PlayerWindow { get; private set; }
+    // True while a mode change is under way (the mosaic transition): clicks on the room are ignored then.
+    public static bool Switching => Current != null && (Current.destination != ShownMode || Current.mosaic.Amount > 0);
 
     private DisplayMode requested;
     private bool autoMascot;
@@ -55,6 +59,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
         ShownMode = DisplayMode.Room;
         StillImagePath = null;
         ShownWallpaperMonitor = null;
+        PlayerWindow = IntPtr.Zero;
         Current = null;
         Changed = null;
     }
@@ -93,6 +98,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
             Debug.LogWarning("[Display] player window not found; the display stays a room window.");
             yield break;
         }
+        PlayerWindow = hWnd;
         WallpaperWindowNative.SaveOriginalStyle(hWnd);
         roomRect = WallpaperWindowNative.GetRect(hWnd);
         roomRectKnown = roomRect.Width >= MinRoomWidth;
@@ -100,6 +106,10 @@ public sealed partial class DisplayModeController : MonoBehaviour
         yield return null;
 #endif
         ready = true;
+        // Clicks on the clock and the desk papers in the wallpaper (room.touched), and where the character is drawn
+        // for Serene's speech bubble outside the mascot.
+        gameObject.AddComponent<WallpaperTouch>();
+        gameObject.AddComponent<CharacterScreenBox>();
         if (DisplayModePolicy.WatchesWindows(requested, autoMascot)) cover.Reset(OtherWindowOver());
         ApplyEffective();
     }
