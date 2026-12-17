@@ -67,7 +67,7 @@ static class DesktopIconTests
         try
         {
             var store = new SettingsStore(directory);
-            Check(store.LoadResidentSettings().PowerAction == PowerActions.Menu, "menu by default");
+            Check(store.LoadResidentSettings().PowerAction == PowerActions.QuitSerene, "quit Serene by default");
             store.SaveResidentSettings(new ResidentSettings { PowerAction = PowerActions.ToggleDisplay });
             Check(store.LoadResidentSettings().PowerAction == PowerActions.ToggleDisplay, "round trip");
 
@@ -76,7 +76,7 @@ static class DesktopIconTests
             saved["resident"]!["powerAction"] = "shutdownWindows";
             File.WriteAllText(path, saved.ToString());
             var log = new List<string>();
-            Check(store.LoadResidentSettings(log.Add).PowerAction == PowerActions.Menu && log.Count == 1, "unknown falls back and is logged");
+            Check(store.LoadResidentSettings(log.Add).PowerAction == PowerActions.QuitSerene && log.Count == 1, "unknown falls back and is logged");
         }
         finally
         {

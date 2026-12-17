@@ -192,7 +192,7 @@ internal sealed record SettingsStrings
     public string ResidentDisplayRoom { get; init; } = "ウィンドウ（部屋を窓で表示する）";
     public string ResidentDisplayWallpaper { get; init; } = "壁紙（部屋をデスクトップ全体に表示する。デスクトップのアイコンは隠れます）";
     public string ResidentDisplayMascot { get; init; } = "マスコット（キャラクターだけをデスクトップの最前面に出す）";
-    public string ResidentDisplayModeHint { get; init; } = "3D の起動中でも、起動し直さずに切り替わります。マスコットの間は、キャラクターのいない部屋の画像を Windows の壁紙にします。ウィンドウに戻すか、3D や Serene を終了すると、元の壁紙に戻します。マスコットは、ドラッグで移動、ホイールで拡大・縮小、クリックで反応し、返答を吹き出しでも表示します。";
+    public string ResidentDisplayModeHint { get; init; } = "家具の編集（E キー）は「ウィンドウ」のときだけできます。壁紙・マスコットのときは、ウィンドウに切り替えてから編集してください。3D の起動中でも、起動し直さずに切り替わります。マスコットの間は、キャラクターのいない部屋の画像を Windows の壁紙にします。ウィンドウに戻すか、3D や Serene を終了すると、元の壁紙に戻します。マスコットは、ドラッグで移動、ホイールで拡大・縮小、クリックで反応し、返答を吹き出しでも表示します。";
     public string ResidentAutoMascot { get; init; } = "壁紙の上にほかのアプリのウィンドウが出たら、マスコットに切り替える（デスクトップが空いたら壁紙に戻す）";
     public string ResidentAutostartFailed { get; init; } = "Windows の起動設定を変更できませんでした。";
     public string ResidentSaveFailed { get; init; } = "設定を保存できませんでした。";
