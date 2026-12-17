@@ -49,13 +49,14 @@ public partial class MainWindow
             trayIcon = new TrayIconService(
                 settingsStrings,
                 () => new TrayMenuState(CanStartRenderer, renderer.IsRunning || pendingRendererRestart is not null,
-                    residentSettings.DisplayMode),
+                    residentSettings.DisplayMode, CanMoveDisplay),
                 new TrayActions(
                     OpenChat: ShowChatWindow,
                     OpenSettings: OpenSettingsWindow,
                     StartRenderer: StartRendererFromTray,
                     StopRenderer: () => ((ISettingsHost)this).StopRenderer(),
                     SetDisplayMode: SetDisplayModeFromTray,
+                    MoveDisplay: MoveDisplayToNextMonitor,
                     Exit: RequestExit));
         }
         catch (Exception ex) when (ex is Win32Exception or System.Runtime.InteropServices.ExternalException or InvalidOperationException)

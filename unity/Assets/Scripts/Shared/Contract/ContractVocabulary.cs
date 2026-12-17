@@ -112,6 +112,7 @@ namespace Serene.Shared.Contract
         public const string ActionWorkAt = "action.work_at";
         public const string ActionGesture = "action.gesture";
         public const string ModelSet = "model.set";
+        // To the next monitor: the mascot, or since contract version 1.10 the wallpaper too.
         public const string MascotMoveDisplay = "mascot.move_display";
         // Display mode of the renderer (contract version 1.4): args.displayMode and args.autoMascot.
         public const string DisplaySet = "display.set";

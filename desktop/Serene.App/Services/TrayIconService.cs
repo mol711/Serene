@@ -6,7 +6,7 @@ using Forms = System.Windows.Forms;
 namespace Serene.Desktop;
 
 // DisplayMode: the chosen display (DisplayModes), checked in the "表示" submenu.
-internal sealed record TrayMenuState(bool CanStartRenderer, bool CanStopRenderer, string DisplayMode);
+internal sealed record TrayMenuState(bool CanStartRenderer, bool CanStopRenderer, string DisplayMode, bool CanMoveDisplay);
 
 internal sealed record TrayActions(
     Action OpenChat,
@@ -14,6 +14,7 @@ internal sealed record TrayActions(
     Action StartRenderer,
     Action StopRenderer,
     Action<string> SetDisplayMode,
+    Action MoveDisplay,
     Action Exit);
 
 // Notification-area icon and its menu. Created and used on the WPF UI thread (WPF pumps the messages it needs).
@@ -54,6 +55,11 @@ internal sealed class TrayIconService : IDisposable
             item.Click += (_, _) => actions.SetDisplayMode(mode);
             display.DropDownItems.Add(item);
         }
+        // The wallpaper or the mascot to the next monitor (shown only with two or more monitors).
+        var moveDisplay = new Forms.ToolStripMenuItem(strings.TrayMoveDisplay, null, (_, _) => actions.MoveDisplay());
+        var moveSeparator = new Forms.ToolStripSeparator();
+        display.DropDownItems.Add(moveSeparator);
+        display.DropDownItems.Add(moveDisplay);
         menu.Items.AddRange(new Forms.ToolStripItem[]
         {
             openChat, openSettings, new Forms.ToolStripSeparator(), startRenderer, stopRenderer, display,
@@ -66,6 +72,8 @@ internal sealed class TrayIconService : IDisposable
             stopRenderer.Enabled = state.CanStopRenderer;
             foreach ((string mode, Forms.ToolStripMenuItem item) in displayItems)
                 item.Checked = mode == state.DisplayMode;
+            moveDisplay.Visible = moveSeparator.Visible = Forms.Screen.AllScreens.Length > 1;
+            moveDisplay.Enabled = state.CanMoveDisplay;
         };
 
         (icon, ownsIcon) = LoadIcon();

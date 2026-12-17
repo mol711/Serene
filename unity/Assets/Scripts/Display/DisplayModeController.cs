@@ -8,7 +8,9 @@ using UnityEngine;
 // Switches the display of the running renderer between the room window, the wallpaper and the mascot, without
 // restarting it: the character, its state and the chat go on.
 //   room      : an ordinary window.
-//   wallpaper : the room fills the primary monitor on the desktop, above the icons (WallpaperWindowNative).
+//   wallpaper : the room fills one monitor on the desktop, above the icons (WallpaperWindowNative). The primary
+//               monitor at first; Ctrl + Alt + M, a chat instruction or Serene's menus move it to the next monitor
+//               (mascot.move_display, contract 1.10), and the renderer remembers it.
 //   mascot    : only the character on a transparent topmost window (MascotStage, MascotWindow). The room keeps running
 //               underneath; Serene sets a still image of it (without the character) as the Windows wallpaper.
 // Hybrid (2026-12-14): in wallpaper mode, a window of another app over the wallpaper turns the character into the
@@ -19,6 +21,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
     private const float KeepOnTopInterval = 2f;
     private const float WindowWaitSeconds = 10f;
     private const string StillFilePrefix = "display-still-";
+    private const string WallpaperMonitorFile = "display-wallpaper-monitor.txt";
 
     // The mode shown now. Static so the pipe and the room can read it without a reference.
     public static DisplayMode ShownMode { get; private set; }
@@ -26,6 +29,8 @@ public sealed partial class DisplayModeController : MonoBehaviour
     public static string StillImagePath { get; private set; }
     public static DisplayModeController Current { get; private set; }
     public static event Action Changed;
+    // The monitor the wallpaper is shown on, while it is shown (room.wallpaperMonitor, contract 1.10); else null.
+    public static MascotRect? ShownWallpaperMonitor { get; private set; }
 
     private DisplayMode requested;
     private bool autoMascot;
@@ -39,6 +44,9 @@ public sealed partial class DisplayModeController : MonoBehaviour
     private IntPtr hWnd;
     private MascotRect roomRect;
     private bool roomRectKnown;
+    // A point on the wallpaper's monitor (see DisplayModePolicy.FormatMonitorPoint); read from the file once.
+    private int wallpaperX, wallpaperY;
+    private bool wallpaperPointKnown;
 #endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -46,6 +54,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
     {
         ShownMode = DisplayMode.Room;
         StillImagePath = null;
+        ShownWallpaperMonitor = null;
         Current = null;
         Changed = null;
     }
@@ -126,6 +135,11 @@ public sealed partial class DisplayModeController : MonoBehaviour
                 SwitchTo(destination);
         }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        if (ShownMode == DisplayMode.Wallpaper)
+        {
+            MascotWindowNative.PollMoveHotKey();
+            if (MascotWindowNative.TakeHotKeyPresses() > 0) MoveWallpaperToNextMonitor();
+        }
         if (ShownMode == DisplayMode.Wallpaper && Time.unscaledTime >= nextKeepOnTop)
         {
             nextKeepOnTop = Time.unscaledTime + KeepOnTopInterval;
@@ -134,6 +148,13 @@ public sealed partial class DisplayModeController : MonoBehaviour
                 Debug.Log("[Display] the desktop window changed (Explorer restarted?); putting the wallpaper back");
                 EmbedWallpaper();
             }
+            else if (ShownWallpaperMonitor is MascotRect placed && !SameRect(placed, WallpaperMonitor()))
+            {
+                // The monitor was unplugged, rearranged or changed its resolution.
+                Debug.Log("[Display] the wallpaper monitor changed; fitting the wallpaper again");
+                EmbedWallpaper();
+                Changed?.Invoke();
+            }
         }
 #endif
     }
@@ -141,8 +162,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
     private bool OtherWindowOver()
     {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        WallpaperWindowNative.PrimaryMonitor(out MascotRect monitor, out _);
-        return WallpaperWindowNative.OtherWindowOver(monitor);
+        return WallpaperWindowNative.OtherWindowOver(WallpaperMonitor());
 #else
         return false;
 #endif
@@ -193,10 +213,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
                 break;
             case DisplayMode.Mascot:
                 if (WallpaperWindowNative.IsEmbedded(hWnd))
-                {
-                    WallpaperWindowNative.PrimaryMonitor(out MascotRect monitor, out _);
-                    WallpaperWindowNative.Release(hWnd, monitor, showFrame: false);
-                }
+                    WallpaperWindowNative.Release(hWnd, WallpaperMonitor(), showFrame: false);
                 break;
         }
 #endif
@@ -218,6 +235,9 @@ public sealed partial class DisplayModeController : MonoBehaviour
         destination = target;
         if (target == DisplayMode.Room) mosaic.Reset();
         ShownMode = target;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        ShownWallpaperMonitor = target == DisplayMode.Wallpaper ? WallpaperMonitor() : (MascotRect?)null;
+#endif
         Debug.Log($"[Display] {DisplayLaunchOptions.Name(from)} -> {DisplayLaunchOptions.Name(target)}" +
             (target == DisplayMode.Mascot ? $" (still {StillImagePath ?? "none"})" : ""));
         Changed?.Invoke();
@@ -226,9 +246,40 @@ public sealed partial class DisplayModeController : MonoBehaviour
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
     private bool EmbedWallpaper()
     {
-        WallpaperWindowNative.PrimaryMonitor(out MascotRect monitor, out _);
+        MascotRect monitor = WallpaperMonitor();
+        ShownWallpaperMonitor = monitor;
         return WallpaperWindowNative.Embed(hWnd, monitor);
     }
+
+    // The monitor nearest to the remembered point; the primary monitor when none is remembered.
+    private MascotRect WallpaperMonitor()
+    {
+        if (!wallpaperPointKnown)
+        {
+            wallpaperPointKnown = true;
+            string saved = null;
+            try
+            {
+                string path = Path.Combine(Application.persistentDataPath, WallpaperMonitorFile);
+                if (File.Exists(path)) saved = File.ReadAllText(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[Display] could not read {WallpaperMonitorFile}: {ex.Message}");
+            }
+            if (!DisplayModePolicy.TryParseMonitorPoint(saved, out wallpaperX, out wallpaperY))
+            {
+                WallpaperWindowNative.PrimaryMonitor(out MascotRect primary, out _);
+                wallpaperX = primary.CenterX;
+                wallpaperY = primary.Y + primary.Height / 2;
+            }
+        }
+        MascotWindowNative.MonitorAt(wallpaperX, wallpaperY, out MascotRect monitor, out _);
+        return monitor;
+    }
+
+    private static bool SameRect(MascotRect a, MascotRect b) =>
+        a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height;
 
     // The room window as it was last; a renderer that started as wallpaper or mascot gets 1024 x 768 in the middle of
     // the primary monitor (Unity would reopen it in the size of the last run, which may be the whole monitor).
@@ -241,6 +292,44 @@ public sealed partial class DisplayModeController : MonoBehaviour
     }
 #endif
 
+    // mascot.move_display (or Ctrl + Alt + M) while the wallpaper is shown: the wallpaper goes to the next monitor, in
+    // the same order as the mascot's move. False when the wallpaper is not shown or there is only one monitor.
+    public bool MoveWallpaperToNextMonitor()
+    {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        if (ShownMode != DisplayMode.Wallpaper || destination != DisplayMode.Wallpaper || hWnd == IntPtr.Zero) return false;
+        MascotRect from = WallpaperMonitor();
+        var monitors = MascotWindowNative.Monitors();
+        int next = MascotWindowLayout.NextMonitor(monitors, from.CenterX, from.Y + from.Height / 2);
+        if (next < 0)
+        {
+            Debug.Log("[Display] move the wallpaper to the next monitor: only one monitor");
+            return false;
+        }
+        MascotRect to = monitors[next];
+        wallpaperX = to.CenterX;
+        wallpaperY = to.Y + to.Height / 2;
+        try
+        {
+            Serene.Shared.AtomicFile.WriteText(Path.Combine(Application.persistentDataPath, WallpaperMonitorFile),
+                DisplayModePolicy.FormatMonitorPoint(wallpaperX, wallpaperY));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.LogWarning($"[Display] could not save {WallpaperMonitorFile}: {ex.Message}");
+        }
+        if (!EmbedWallpaper()) return false;
+        // The windows over the new monitor decide whether the mascot comes out.
+        if (DisplayModePolicy.WatchesWindows(requested, autoMascot)) cover.Reset(OtherWindowOver());
+        Debug.Log($"[Display] wallpaper moved to monitor {to}");
+        Changed?.Invoke();
+        ApplyEffective();
+        return true;
+#else
+        return false;
+#endif
+    }
+
     // Smaller than this, the room window kept a mascot size from an earlier run.
     private const int MinRoomWidth = 640;
 
@@ -250,7 +339,7 @@ public sealed partial class DisplayModeController : MonoBehaviour
         if (room == null) return;
         int width = 1920, height = 1080;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        WallpaperWindowNative.PrimaryMonitor(out MascotRect monitor, out _);
+        MascotRect monitor = WallpaperMonitor();
         width = monitor.Width;
         height = monitor.Height;
 #endif

@@ -7,7 +7,7 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop;
 
-// Ticket F2-4: the power, settings and chat icons on the wallpaper (top left, bottom right of the primary monitor)
+// Ticket F2-4: the power, settings and chat icons on the wallpaper (top left, bottom right of the wallpaper's monitor)
 // and, in a column at the top left of the character box, on the mascot while the cursor is on the character
 // (room.mascotHover, contract version 1.8). Dragging the character hides them at once (room.mascotDragging).
 // The icons are drawn by Serene in small transparent windows, with the same shapes and colors as the chat window,
@@ -34,7 +34,11 @@ public partial class MainWindow
             case DesktopIconPlacement.Wallpaper:
                 StopIconHideTimer();
                 mascotIcons?.Hide();
-                DesktopIconWindow.PrimaryWorkArea(out int left, out int top, out int right, out int bottom);
+                int left, top, right, bottom;
+                if (room?.WallpaperMonitor is ScreenRect monitor)
+                    DesktopIconWindow.WorkAreaOf(monitor.X, monitor.Y, monitor.Width, monitor.Height, out left, out top, out right, out bottom);
+                else
+                    DesktopIconWindow.PrimaryWorkArea(out left, out top, out right, out bottom);
                 EnsureDesktopIcons();
                 cornerIcons!.ShowAt(left + WallpaperIconMargin, top + WallpaperIconMargin, DesktopIconWindow.Anchor.TopLeft, topmost: false);
                 chatIcons!.ShowAt(right - WallpaperIconMargin, bottom - WallpaperIconMargin, DesktopIconWindow.Anchor.BottomRight, topmost: false);
@@ -152,6 +156,7 @@ public partial class MainWindow
         powerMenu.Items.Clear();
         powerMenu.Items.Add(PowerMenuItem(s.PowerMenuCloseRenderer, () => ((ISettingsHost)this).StopRenderer()));
         powerMenu.Items.Add(PowerMenuItem(s.PowerMenuToggleDisplay, ToggleDisplayFromIcon));
+        if (CanMoveDisplay) powerMenu.Items.Add(PowerMenuItem(s.PowerMenuMoveDisplay, MoveDisplayToNextMonitor));
         powerMenu.Items.Add(new Separator());
         powerMenu.Items.Add(PowerMenuItem(s.PowerMenuQuit, RequestExit));
         powerMenu.PlacementTarget = powerIconPressed;

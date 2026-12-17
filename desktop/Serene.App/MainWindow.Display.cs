@@ -9,6 +9,7 @@ namespace Serene.Desktop;
 public partial class MainWindow
 {
     private string? shownDisplayMode;
+    private string? shownWallpaperMonitor;
 
     // The chosen mode and the automatic switch, to the running renderer (on connection and on every change).
     private void SendDisplayMode()
@@ -34,6 +35,29 @@ public partial class MainWindow
         }
     }
 
+    // The wallpaper or the mascot can move to the next monitor (mascot.move_display; the wallpaper since contract 1.10).
+    private bool CanMoveDisplay =>
+        runtimeLink.IsConnected && renderer.IsRunning && System.Windows.Forms.Screen.AllScreens.Length > 1 &&
+        runtimeLink.State?.Room?.DisplayMode is DisplayModes.Wallpaper or DisplayModes.Mascot;
+
+    // From the tray menu and the power icon's menu: the same as Ctrl + Alt + M.
+    private void MoveDisplayToNextMonitor() => _ = MoveDisplayToNextMonitorAsync();
+
+    private async Task MoveDisplayToNextMonitorAsync()
+    {
+        if (!runtimeLink.IsConnected) return;
+        try
+        {
+            CommandResultPayload result = await runtimeLink.SendCommandAsync(CommandVerbs.MascotMoveDisplay,
+                new CharacterCommandArgs(), cancellationToken: lifetime.Token);
+            sessionLog.Append($"Display: next monitor -> {result.Status}" + (result.Reason is null ? "" : $" ({result.Reason})"));
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or ObjectDisposedException)
+        {
+            sessionLog.Append($"Display: next monitor not confirmed ({ex.GetType().Name}).");
+        }
+    }
+
     private void SetDisplayModeFromTray(string mode)
     {
         if (!DisplayModes.IsKnown(mode) || mode == residentSettings.DisplayMode) return;
@@ -45,8 +69,18 @@ public partial class MainWindow
     {
         RoomState? room = runtimeLink.IsConnected ? runtimeLink.State?.Room : null;
         string? mode = room?.DisplayMode;
-        if (mode is null || mode == shownDisplayMode && mode != DisplayModes.Mascot) return;
+        ScreenRect? monitor = room?.WallpaperMonitor;
+        string? wallpaperMonitor = monitor is null ? null : $"{monitor.X},{monitor.Y},{monitor.Width},{monitor.Height}";
+        if (mode is null || mode == shownDisplayMode && mode != DisplayModes.Mascot && wallpaperMonitor == shownWallpaperMonitor) return;
+        bool sameMode = mode == shownDisplayMode;
         shownDisplayMode = mode;
+        shownWallpaperMonitor = wallpaperMonitor;
+        if (sameMode && mode == DisplayModes.Wallpaper)
+        {
+            // The wallpaper moved to another monitor: only the icons follow it.
+            UpdateDesktopIcons();
+            return;
+        }
         mascotBubble?.SetMascotRunning(mode == DisplayModes.Mascot && renderer.IsRunning);
         switch (mode)
         {
@@ -66,6 +100,7 @@ public partial class MainWindow
     private void EndDisplay()
     {
         shownDisplayMode = null;
+        shownWallpaperMonitor = null;
         mascotBubble?.SetMascotRunning(false);
         HideDesktopIcons();
         wallpaper.Restore();

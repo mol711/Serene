@@ -39,7 +39,7 @@ static class AmbientBehaviorTests
 
     static void Contract19AndValidation()
     {
-        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 9 && ContractVersion.Current == "1.9");
+        Check(ContractVersion.Major == 1 && ContractVersion.Minor == 10 && ContractVersion.Current == "1.10");
         Check(ContractVersion.Check("1.8") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.8"));
         Check(CommandVerbs.IsKnown(CommandVerbs.AmbientPause) && CommandVerbs.AmbientPause == "ambient.pause");
         Check(AmbientActivities.IsKnown(AmbientActivities.Read) &&
