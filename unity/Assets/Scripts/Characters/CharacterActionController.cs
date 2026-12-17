@@ -69,6 +69,10 @@ public sealed class CharacterActionController : MonoBehaviour
     // Seated idle and done arriving: the turn to the front and the feet stepping in have finished.
     internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat;
     internal bool IsStandingIdle => !seated && !standingUp && movement == null && CurrentAction == CharacterAction.Idle;
+    internal bool IsAmbientGesturing =>
+        !seated && !standingUp && CurrentAction == CharacterAction.Gesturing &&
+        string.Equals(CurrentControlledBy, ControlledBy.None, System.StringComparison.Ordinal);
+    internal bool IsStandingFree => IsStandingIdle || IsAmbientGesturing;
     internal Vector3 PathStartPosition => seated || standingUp ? standPosition : transform.position;
     // Raised on the main thread when CurrentAction, SeatFurnitureId, or CurrentControlledBy changes.
     public event System.Action StateChanged;
@@ -287,10 +291,24 @@ public sealed class CharacterActionController : MonoBehaviour
         PlayGestureCore(stateName, ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: false);
 
     internal bool CanPlayGesture(string stateName) =>
-        IsStandingIdle && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
+        IsStandingFree && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
 
     internal bool TryStartGestureCommand(string stateName, string controller, System.Action<string, string> outcome) =>
         PlayGestureCore(stateName, controller, ResultReasons.Superseded, outcome, allowInterruptGesture: false);
+
+    internal bool CanPlayAmbientGesture(string stateName) =>
+        IsStandingIdle && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
+
+    internal bool TryStartAmbientGesture(string stateName) =>
+        PlayGestureCore(stateName, ControlledBy.None, ResultReasons.Superseded, null, allowInterruptGesture: false);
+
+    internal void CancelAmbientGesture()
+    {
+        if (!IsAmbientGesturing) return;
+        StopMovement();
+        PlayState(animations.StateHash(CharacterAction.Idle));
+        UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
+    }
 
     public bool TryPlayNextGesture()
     {
@@ -519,6 +537,7 @@ public sealed class CharacterActionController : MonoBehaviour
             footIK.CapturePins();
             footIK.Weight = 1f;
             footIK.FloorY = transform.position.y;
+            footIK.SeatForward = forward;
             pinningFeet = true;
             yield return null;
             pinningFeet = false;
@@ -560,8 +579,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 yield return null;
                 if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
                 if (hips == null) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
-                transform.position = Vector3.MoveTowards(transform.position,
-                    transform.position + hipsPosition - hips.position, movementSpeed * Time.deltaTime);
+                AlignHipsToSeat(hips, hipsPosition, 4f);
             }
             if (footIK != null && footIK.IsHolding)
             {
@@ -583,13 +601,10 @@ public sealed class CharacterActionController : MonoBehaviour
             if (footIK != null) footIK.RotatePins(pivot, turned * Quaternion.Inverse(transform.rotation));
             transform.position = pivot + turned * Quaternion.Inverse(transform.rotation) * (transform.position - pivot);
             transform.rotation = turned;
-            transform.position = Vector3.MoveTowards(transform.position,
-                transform.position + hipsPosition - hips.position, movementSpeed * Time.deltaTime);
+            AlignHipsToSeat(hips, hipsPosition, 4f);
         }
 
-        // Seated: the feet step in from the stand spots to where the seated clip puts them (already done when
-        // a seat-turn motion was played).
-        if (seatTurn == 0 && footIK != null && footIK.IsHolding) footIK.BeginStepToClip();
+        // Front-approach sitting keeps feet planted in place (Mode.Pinned) so the legs stay neatly closed.
 
         settlingOnSeat = false;
         if (seatedAction == CharacterAction.Working)
@@ -599,13 +614,18 @@ public sealed class CharacterActionController : MonoBehaviour
             if (keepWorkingUntilInterrupted)
             {
                 // Task-backed work (message-contract 5.10, version 1.5): keep working until superseded by action.idle, user override or layout change.
-                while (ChairIsUnchanged()) yield return null;
+                while (ChairIsUnchanged())
+                {
+                    AlignHipsToSeat(hips, hipsPosition, 4f);
+                    yield return null;
+                }
                 Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
                 yield break;
             }
             float remaining = 5f;
             while (remaining > 0f && ChairIsUnchanged())
             {
+                AlignHipsToSeat(hips, hipsPosition, 4f);
                 yield return null;
                 remaining -= Time.deltaTime;
             }
@@ -623,7 +643,11 @@ public sealed class CharacterActionController : MonoBehaviour
         else
         {
             FinishActive(ResultStatus.Completed);
-            while (ChairIsUnchanged()) yield return null;
+            while (ChairIsUnchanged())
+            {
+                AlignHipsToSeat(hips, hipsPosition, 4f);
+                yield return null;
+            }
         }
         Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
 
@@ -962,10 +986,14 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool PlayGestureCore(string stateName, string controller, string interruptReason,
         System.Action<string, string> outcome, bool allowInterruptGesture)
     {
+        bool canInterruptAmbient = !string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal) &&
+                                   IsAmbientGesturing;
+        bool canInterruptCurrent = allowInterruptGesture || canInterruptAmbient;
+
         if (seated || standingUp) return false;
         if (CurrentAction != CharacterAction.Idle)
         {
-            if (!(allowInterruptGesture && CurrentAction == CharacterAction.Gesturing))
+            if (!(canInterruptCurrent && CurrentAction == CharacterAction.Gesturing))
                 return false;
         }
         else if (movement != null)
@@ -976,7 +1004,7 @@ public sealed class CharacterActionController : MonoBehaviour
         if (!TryResolveGestureHash(stateName, out int stateHash) || !CanPlayState(stateHash))
             return false;
 
-        if (allowInterruptGesture && CurrentAction == CharacterAction.Gesturing)
+        if (canInterruptCurrent && CurrentAction == CharacterAction.Gesturing)
         {
             FinishActive(ResultStatus.Cancelled, interruptReason);
             StopMovement();
@@ -1098,6 +1126,13 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool CanPlayState(int state) =>
         animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null &&
         state != 0 && animator.HasState(0, state);
+
+    private void AlignHipsToSeat(Transform hips, Vector3 hipsPosition, float maxSpeed = 4f)
+    {
+        if (hips == null) return;
+        transform.position = Vector3.MoveTowards(transform.position,
+            transform.position + hipsPosition - hips.position, maxSpeed * Time.deltaTime);
+    }
 
     private bool PlayState(int state)
     {

@@ -22,17 +22,22 @@ public sealed class AmbientBehavior : MonoBehaviour
     private ReadingProp readingProp;
     private FurnitureEditController furniture;
     private AmbientActivityPicker picker;
+    private IdleGesturePicker idleGesturePicker;
     private bool ambientEnabled = true;
     private double startSeconds = AmbientActivityPicker.DefaultStartSeconds;
+    private double? fixedIdleGestureSeconds;
 
     private string currentActivity;
     private string pendingActivity;
     private string targetFurnitureId;
     private double activityEndsAt;
     private double freeSince = -1.0;
+    private double nextIdleGestureAt = -1.0;
     private double nextIdleCheckAt;
     private int requestGeneration;
     private bool wasEditMode;
+    private MascotStage mascotStage;
+    private readonly List<string> playableIdleGestures = new List<string>(4);
 
     // Synced from UpperBodyOverlay.HasReadingMotion when an overlay is attached; false when Reading_Upper has no motion.
     public bool HasReadMotion { get; set; }
@@ -58,6 +63,8 @@ public sealed class AmbientBehavior : MonoBehaviour
             Environment.GetEnvironmentVariable(AmbientActivityPicker.EnabledEnvironmentVariable));
         startSeconds = AmbientActivityPicker.StartSecondsFromEnv(
             Environment.GetEnvironmentVariable(AmbientActivityPicker.StartSecondsEnvironmentVariable));
+        fixedIdleGestureSeconds = IdleGesturePicker.IntervalSecondsFromEnv(
+            Environment.GetEnvironmentVariable(IdleGesturePicker.IntervalSecondsEnvironmentVariable));
         EnsurePicker();
         actions = GetComponent<CharacterActionController>();
         dozeEffect = DozeEffect.EnsureOn(gameObject);
@@ -90,8 +97,11 @@ public sealed class AmbientBehavior : MonoBehaviour
         EnsurePicker();
         ambientEnabled = source.ambientEnabled;
         startSeconds = source.startSeconds;
+        fixedIdleGestureSeconds = source.fixedIdleGestureSeconds;
         HasReadMotion = source.HasReadMotion;
         if (source.picker != null) picker.CopyStateFrom(source.picker);
+        if (source.idleGesturePicker != null) idleGesturePicker.CopyStateFrom(source.idleGesturePicker);
+        nextIdleGestureAt = -1.0;
     }
 
     // Stops ambient behavior and pauses new starts for `seconds` (0 clears the pause).
@@ -149,6 +159,7 @@ public sealed class AmbientBehavior : MonoBehaviour
             if (currentActivity != null || pendingActivity != null)
                 StopAmbientState(cancelAmbientWalk: false, notify: true);
             freeSince = -1.0;
+            UpdateMascotIdleGesture(Time.unscaledTimeAsDouble);
             return;
         }
 
@@ -178,6 +189,7 @@ public sealed class AmbientBehavior : MonoBehaviour
         if (!picker.IsFree(availability))
         {
             freeSince = -1.0;
+            nextIdleGestureAt = -1.0;
             return;
         }
 
@@ -187,8 +199,15 @@ public sealed class AmbientBehavior : MonoBehaviour
         if (now - freeSince >= startSeconds)
         {
             freeSince = -1.0;
+            nextIdleGestureAt = -1.0;
             TryStartNextActivity();
+            return;
         }
+
+        if (actions.IsStandingIdle)
+            TryStepIdleGesture(now);
+        else
+            nextIdleGestureAt = -1.0;
     }
 
     private void UpdateActiveActivity(double now)
@@ -397,6 +416,9 @@ public sealed class AmbientBehavior : MonoBehaviour
         pendingActivity = null;
         targetFurnitureId = null;
         freeSince = -1.0;
+        nextIdleGestureAt = -1.0;
+        if (cancelAmbientWalk)
+            actions?.CancelAmbientGesture();
         if (dozeEffect != null && !dozeEffect.ExternalDrive)
             dozeEffect.SetDozing(false);
         HideReadingBookImmediate();
@@ -417,14 +439,62 @@ public sealed class AmbientBehavior : MonoBehaviour
         ActivityChanged?.Invoke();
     }
 
+    private void UpdateMascotIdleGesture(double now)
+    {
+        if (!ambientEnabled || picker.IsPaused || !actions.IsStandingIdle)
+        {
+            nextIdleGestureAt = -1.0;
+            return;
+        }
+
+        if (mascotStage == null)
+            mascotStage = FindFirstObjectByType<MascotStage>();
+        if (mascotStage != null && (mascotStage.IsSleeping || mascotStage.IsGaming))
+        {
+            nextIdleGestureAt = -1.0;
+            return;
+        }
+
+        TryStepIdleGesture(now);
+    }
+
+    private void TryStepIdleGesture(double now)
+    {
+        if (nextIdleGestureAt < 0.0)
+        {
+            nextIdleGestureAt = now + idleGesturePicker.NextDelaySeconds();
+            return;
+        }
+
+        if (now < nextIdleGestureAt)
+            return;
+
+        nextIdleGestureAt = -1.0;
+        playableIdleGestures.Clear();
+        string[] defaults = IdleGesturePicker.DefaultGestureStates;
+        for (int i = 0; i < defaults.Length; i++)
+        {
+            if (actions.CanPlayAmbientGesture(defaults[i]))
+                playableIdleGestures.Add(defaults[i]);
+        }
+
+        if (idleGesturePicker.TryPick(playableIdleGestures, out string chosen) &&
+            actions.TryStartAmbientGesture(chosen))
+        {
+            Debug.Log($"[Ambient] started idle gesture '{chosen}'", this);
+        }
+    }
+
     private AmbientAvailability CaptureAvailability()
     {
-        bool settled = actions.IsStandingIdle || actions.IsSettledOnSeat;
+        bool ambientGesturing = actions.IsAmbientGesturing;
+        bool settled = actions.IsStandingFree || actions.IsSettledOnSeat;
+        string actionName = ambientGesturing ? CharacterActions.Idle : ToContractAction(actions.CurrentAction);
         return new AmbientAvailability(
             ambientEnabled: ambientEnabled,
             displayMode: DisplayLaunchOptions.Name(DisplayModeController.ShownMode),
             controlledBy: actions.CurrentControlledBy,
-            action: ToContractAction(actions.CurrentAction),
+            action: actionName,
             isTransitioning: !settled,
             isDraggingFurniture: furniture != null && furniture.IsDraggingFurniture,
             isEditMode: furniture != null && furniture.IsEditMode,
@@ -497,11 +567,19 @@ public sealed class AmbientBehavior : MonoBehaviour
 
     private void EnsurePicker()
     {
-        if (picker != null) return;
-        picker = new AmbientActivityPicker(
-            monotonicClock: () => Time.unscaledTimeAsDouble,
-            localClock: () => DateTime.Now,
-            nextRandom: () => UnityEngine.Random.value);
+        if (picker == null)
+        {
+            picker = new AmbientActivityPicker(
+                monotonicClock: () => Time.unscaledTimeAsDouble,
+                localClock: () => DateTime.Now,
+                nextRandom: () => UnityEngine.Random.value);
+        }
+        if (idleGesturePicker == null)
+        {
+            idleGesturePicker = new IdleGesturePicker(
+                nextRandom: () => UnityEngine.Random.value,
+                fixedIntervalSeconds: fixedIdleGestureSeconds);
+        }
     }
 
     private static string ToContractAction(CharacterAction action) => action switch
