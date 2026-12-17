@@ -626,6 +626,8 @@ public partial class MainWindow : Window, ISettingsHost
             FollowShownDisplayMode();
         });
         runtimeLink.VersionMismatchDetected += _ => Dispatcher.InvokeAsync(() => RecordStatusError(settingsStrings.ErrorUnityVersionMismatch));
+        // Before the pipe starts listening: a 3D left running by a crashed Serene may connect at once.
+        StartCompanions();
         characterRosterManager.RosterChanged += () => Dispatcher.InvokeAsync(() =>
         {
             NotifyModelsPersonasChanged();
@@ -708,6 +710,7 @@ public partial class MainWindow : Window, ISettingsHost
         trayIcon = null;
         EndDisplay();
         CloseDesktopIcons();
+        CloseCompanions();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         CancelPendingRendererRestart();

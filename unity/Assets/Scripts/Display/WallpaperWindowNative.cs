@@ -238,6 +238,57 @@ namespace Serene.Display
             sereneApp[pid] = result;
             return result;
         }
+
+        // Pointer on the shown room (room.touched, WallpaperTouch; the character box for Serene's speech bubble).
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
+        [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        private const int VK_LBUTTON = 0x01;
+
+        public static bool IsLeftButtonDown() => (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+        // The cursor in screen pixels, and whether the window under it is hWnd itself (nothing else is in front).
+        public static bool CursorOver(IntPtr hWnd, out int screenX, out int screenY)
+        {
+            screenX = screenY = 0;
+            if (hWnd == IntPtr.Zero || !GetCursorPos(out POINT p)) return false;
+            screenX = p.X;
+            screenY = p.Y;
+            return WindowFromPoint(p) == hWnd;
+        }
+
+        // A screen point in the window's client area, top-left origin (physical pixels), and the client size.
+        public static bool ScreenToClientPoint(IntPtr hWnd, int screenX, int screenY, out int x, out int y, out int width, out int height)
+        {
+            x = y = width = height = 0;
+            var p = new POINT { X = screenX, Y = screenY };
+            if (!ScreenToClient(hWnd, ref p) || !GetClientRect(hWnd, out RECT r)) return false;
+            x = p.X;
+            y = p.Y;
+            width = r.Right - r.Left;
+            height = r.Bottom - r.Top;
+            return width > 0 && height > 0;
+        }
+
+        public static bool ClientToScreenPoint(IntPtr hWnd, int x, int y, out int screenX, out int screenY)
+        {
+            var p = new POINT { X = x, Y = y };
+            bool ok = ClientToScreen(hWnd, ref p);
+            screenX = p.X;
+            screenY = p.Y;
+            return ok;
+        }
+
+        public static bool ClientSize(IntPtr hWnd, out int width, out int height)
+        {
+            width = height = 0;
+            if (!GetClientRect(hWnd, out RECT r)) return false;
+            width = r.Right - r.Left;
+            height = r.Bottom - r.Top;
+            return width > 0 && height > 0;
+        }
     }
 }
 #endif

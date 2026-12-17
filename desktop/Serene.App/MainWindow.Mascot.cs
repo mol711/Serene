@@ -11,7 +11,7 @@ public partial class MainWindow
     private void StartMascotBubble(ChatTurnController controller)
     {
         mascotBubble = new MascotBubbleController(
-            () => renderer.MainWindowHandle,
+            () => renderer.ShownWindowHandle,
             () => chatStrings.ThinkingMessage);
         controller.TurnStarted += mascotBubble.ShowThinking;
         controller.Messages.CollectionChanged += (_, e) =>
@@ -37,6 +37,8 @@ internal sealed class MascotBubbleController
     private MascotBubbleWindow? window;
     private bool mascotRunning;
     private bool thinking;
+    // Until when a line of Say is shown (UTC); a later reply or EndSay ends it.
+    private DateTime sayingUntil;
 
     public MascotBubbleController(Func<IntPtr> mascotWindow, Func<string> thinkingText)
     {
@@ -47,8 +49,29 @@ internal sealed class MascotBubbleController
     public void SetMascotRunning(bool running)
     {
         mascotRunning = running;
-        if (!running) window?.HideBubble();
+        // A line of the character (Say) stays across a switch between the room, the wallpaper and the mascot.
+        if (!running && !IsSaying) window?.HideBubble();
     }
+
+    // A line the character says by itself (greeting, "じゃあね", the timers), in every display mode while the 3D runs.
+    // The bubble is topmost only in mascot mode. AI replies keep to the mascot (ShowReply).
+    public void Say(string text, TimeSpan? duration = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        thinking = false;
+        TimeSpan shown = duration ?? MascotBubblePlacement.DisplayDuration(text);
+        Window().ShowText(text.Trim(), shown, topmost: mascotRunning);
+        sayingUntil = DateTime.UtcNow + shown;
+    }
+
+    public void EndSay()
+    {
+        if (!IsSaying) return;
+        sayingUntil = default;
+        window?.HideBubble();
+    }
+
+    public bool IsSaying => DateTime.UtcNow < sayingUntil;
 
     public void ShowThinking()
     {
@@ -67,6 +90,7 @@ internal sealed class MascotBubbleController
     public void ShowReply(string text)
     {
         thinking = false;
+        sayingUntil = default;
         if (!mascotRunning || string.IsNullOrWhiteSpace(text)) return;
         Window().ShowText(text.Trim(), MascotBubblePlacement.DisplayDuration(text));
     }

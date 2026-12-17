@@ -54,6 +54,19 @@ namespace Serene.Shared.Contract
         public const string RosterSetResult = "roster.set.result";
         public const string TaskStarted = "task.started";
         public const string TaskFinished = "task.finished";
+        // Contract version 1.11: the user clicked a thing in the room shown as the wallpaper (payload target: TouchTargets).
+        public const string RoomTouched = "room.touched";
+    }
+
+    // What room.touched names (contract version 1.11). Serene decides what each one does.
+    public static class TouchTargets
+    {
+        // The wall clock: Serene shows its timers (pomodoro, timer, stopwatch).
+        public const string Clock = "clock";
+        // The papers on the desk: Serene opens the text editor chosen in its settings.
+        public const string DeskPapers = "desk_papers";
+        static readonly string[] All = { Clock, DeskPapers };
+        public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 
     // Codes of the "error" message (message-contract 3.3, 4.1).

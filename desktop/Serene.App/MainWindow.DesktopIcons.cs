@@ -133,11 +133,12 @@ public partial class MainWindow
         sessionLog.Append($"Power icon: {residentSettings.PowerAction}");
         switch (residentSettings.PowerAction)
         {
+            // "じゃあね" and a wave first (MainWindow.Companion.cs).
             case PowerActions.CloseRenderer:
-                ((ISettingsHost)this).StopRenderer();
+                FarewellThen(() => ((ISettingsHost)this).StopRenderer());
                 break;
             case PowerActions.QuitSerene:
-                RequestExit();
+                FarewellThen(RequestExit);
                 break;
             case PowerActions.ToggleDisplay:
                 ToggleDisplayFromIcon();
@@ -154,11 +155,11 @@ public partial class MainWindow
         SettingsStrings s = settingsStrings;
         powerMenu ??= new ContextMenu();
         powerMenu.Items.Clear();
-        powerMenu.Items.Add(PowerMenuItem(s.PowerMenuCloseRenderer, () => ((ISettingsHost)this).StopRenderer()));
+        powerMenu.Items.Add(PowerMenuItem(s.PowerMenuCloseRenderer, () => FarewellThen(() => ((ISettingsHost)this).StopRenderer())));
         powerMenu.Items.Add(PowerMenuItem(s.PowerMenuToggleDisplay, ToggleDisplayFromIcon));
         if (CanMoveDisplay) powerMenu.Items.Add(PowerMenuItem(s.PowerMenuMoveDisplay, MoveDisplayToNextMonitor));
         powerMenu.Items.Add(new Separator());
-        powerMenu.Items.Add(PowerMenuItem(s.PowerMenuQuit, RequestExit));
+        powerMenu.Items.Add(PowerMenuItem(s.PowerMenuQuit, () => FarewellThen(RequestExit)));
         powerMenu.PlacementTarget = powerIconPressed;
         powerMenu.Placement = powerIconPressed == mascotPowerButton
             ? System.Windows.Controls.Primitives.PlacementMode.Right

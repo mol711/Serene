@@ -1,6 +1,9 @@
 #nullable enable
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
 using Serene.Shared.Contract;
 
 namespace Serene.Desktop.Settings;
@@ -39,6 +42,7 @@ public partial class ResidentSectionView : UserControl
             PowerCloseRendererRadio.IsChecked = state.PowerAction == PowerActions.CloseRenderer;
             PowerQuitRadio.IsChecked = state.PowerAction == PowerActions.QuitSerene;
             PowerToggleRadio.IsChecked = state.PowerAction == PowerActions.ToggleDisplay;
+            TextEditorTextBox.Text = state.TextEditor;
         }
         finally
         {
@@ -67,6 +71,12 @@ public partial class ResidentSectionView : UserControl
         PowerQuitRadio.Content = s.ResidentPowerQuit;
         PowerToggleRadio.Content = s.ResidentPowerToggle;
         PowerHintText.Text = s.ResidentPowerHint;
+        TextEditorTitleText.Text = s.ResidentTextEditorTitle;
+        TextEditorBrowseButton.Content = s.ResidentTextEditorBrowse;
+        TextEditorResetButton.Content = s.ResidentTextEditorReset;
+        TextEditorHintText.Text = s.ResidentTextEditorHint;
+        ClockHintText.Text = s.ResidentClockHint;
+        AutomationProperties.SetName(TextEditorTextBox, s.ResidentTextEditorTitle);
     }
 
     // Checked/Unchecked (not Click) so that mouse, keyboard and UI Automation toggles all save.
@@ -76,7 +86,42 @@ public partial class ResidentSectionView : UserControl
         ShowResult(host.SetStartWithWindows(StartWithWindowsCheckBox.IsChecked == true));
     }
 
-    private void ResidentOption_Changed(object sender, RoutedEventArgs e)
+    private void ResidentOption_Changed(object sender, RoutedEventArgs e) => SaveFromControls();
+
+    // The text editor is saved when the box loses focus or on Enter (not on every key).
+    private void TextEditor_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveTextEditorIfChanged();
+
+    private void TextEditor_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        SaveTextEditorIfChanged();
+    }
+
+    private void TextEditorBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsStrings s = host.SettingsStrings;
+        var dialog = new OpenFileDialog { Title = s.ResidentTextEditorFileDialogTitle, Filter = s.ResidentTextEditorFileFilter };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        // Quoted, so a path with spaces stays one program when arguments are added by hand later.
+        TextEditorTextBox.Text = "\"" + dialog.FileName + "\"";
+        SaveFromControls();
+    }
+
+    private void TextEditorReset_Click(object sender, RoutedEventArgs e)
+    {
+        TextEditorTextBox.Text = TextEditorLauncher.Default;
+        SaveFromControls();
+    }
+
+    private void SaveTextEditorIfChanged()
+    {
+        if (refreshing) return;
+        if (TextEditorLauncher.Normalize(TextEditorTextBox.Text) == host.GetResidentState().TextEditor) return;
+        SaveFromControls();
+    }
+
+    private void SaveFromControls()
     {
         if (refreshing) return;
         ShowResult(host.SaveResidentSettings(new ResidentSettings
@@ -90,7 +135,8 @@ public partial class ResidentSectionView : UserControl
             PowerAction = PowerCloseRendererRadio.IsChecked == true ? PowerActions.CloseRenderer
                 : PowerQuitRadio.IsChecked == true ? PowerActions.QuitSerene
                 : PowerToggleRadio.IsChecked == true ? PowerActions.ToggleDisplay
-                : PowerActions.Menu
+                : PowerActions.Menu,
+            TextEditor = TextEditorLauncher.Normalize(TextEditorTextBox.Text)
         }));
     }
 

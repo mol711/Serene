@@ -47,7 +47,8 @@ namespace Serene.Shared.Contract
             new Entry(MessageTypes.RosterSet, MessageKind.Request, typeof(RosterSetPayload)),
             new Entry(MessageTypes.RosterSetResult, MessageKind.Response, typeof(RosterSetResultPayload)),
             new Entry(MessageTypes.TaskStarted, MessageKind.Event, typeof(TaskStartedPayload)),
-            new Entry(MessageTypes.TaskFinished, MessageKind.Event, typeof(TaskFinishedPayload)));
+            new Entry(MessageTypes.TaskFinished, MessageKind.Event, typeof(TaskFinishedPayload)),
+            new Entry(MessageTypes.RoomTouched, MessageKind.Event, typeof(RoomTouchedPayload)));
 
         public static bool TryGet(string type, out Entry entry)
         {

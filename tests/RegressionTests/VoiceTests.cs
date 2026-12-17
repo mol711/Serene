@@ -154,7 +154,7 @@ static class VoiceTests
 
     static void SpeechMouthContract()
     {
-        Check(ContractVersion.Current == "1.10" && CommandVerbs.IsKnown(CommandVerbs.SpeechMouth) && CommandVerbs.SpeechMouth == "speech.mouth");
+        Check(ContractVersion.Current == "1.11" && CommandVerbs.IsKnown(CommandVerbs.SpeechMouth) && CommandVerbs.SpeechMouth == "speech.mouth");
         var payload = new CharacterCommandPayload
         {
             CommandId = "cmd-mouth-1",

@@ -45,6 +45,21 @@ internal sealed class RendererProcessService
         }
     }
 
+    // The renderer's window as shown now: the top-level window, or in wallpaper mode its child window on the desktop.
+    // Serene's speech bubble reads where the character is from this window's properties.
+    public IntPtr ShownWindowHandle
+    {
+        get
+        {
+            IntPtr main = MainWindowHandle;
+            if (main != IntPtr.Zero) return main;
+            Process? current = process;
+            if (current is null) return IntPtr.Zero;
+            try { return current.HasExited ? IntPtr.Zero : FindDesktopChildWindow((uint)current.Id); }
+            catch (InvalidOperationException) { return IntPtr.Zero; }
+        }
+    }
+
     public Task<RendererExit> RunAsync(string executablePath, Action onStarted, string? arguments = null)
     {
         if (IsRunning) throw new InvalidOperationException("描画プロセスは実行中です。");

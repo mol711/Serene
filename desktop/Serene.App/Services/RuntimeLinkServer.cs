@@ -44,6 +44,8 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
     public event Action<StatePayload>? StateChangedReceived;
     // Every command.result, including completed / cancelled / failed after accepted.
     public event Action<CommandResultPayload>? CommandResultReceived;
+    // room.touched (contract version 1.11): the user clicked the clock or the desk papers in the wallpaper.
+    public event Action<RoomTouchedPayload>? RoomTouchedReceived;
     public event Action<string>? VersionMismatchDetected;
 
     public bool IsConnected => Volatile.Read(ref connection) is not null;
@@ -197,6 +199,9 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
                     CommandResultPayload result = message.ReadPayload<CommandResultPayload>();
                     if (result.CommandId is not null && firstResults.TryRemove(result.CommandId, out var waiter)) waiter.TrySetResult(result);
                     CommandResultReceived?.Invoke(result);
+                    break;
+                case MessageTypes.RoomTouched:
+                    RoomTouchedReceived?.Invoke(message.ReadPayload<RoomTouchedPayload>());
                     break;
                 case MessageTypes.Error:
                     ErrorPayload error = message.ReadPayload<ErrorPayload>();

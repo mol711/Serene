@@ -81,6 +81,8 @@
     <Compile Include="../../unity/Assets/Scripts/Mascot/MascotWindowLayout.cs" Link="MascotWindowLayout.cs" />
     <Compile Include="../../unity/Assets/Scripts/Display/DisplayLaunchOptions.cs" Link="DisplayLaunchOptions.cs" />
     <Compile Include="../../unity/Assets/Scripts/Display/DisplayModePolicy.cs" Link="DisplayModePolicy.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/WallpaperTouchRules.cs" Link="WallpaperTouchRules.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DesktopCompanion.cs" Link="DesktopCompanion.cs" />
     <Compile Include="../../unity/Assets/Scripts/Mascot/MascotHoverReport.cs" Link="MascotHoverReport.cs" />
     <Compile Include="../../desktop/Serene.App/Services/StartupOptions.cs" Link="StartupOptions.cs" />
     <Compile Include="../../desktop/Serene.App/Services/AutostartRegistration.cs" Link="AutostartRegistration.cs" />

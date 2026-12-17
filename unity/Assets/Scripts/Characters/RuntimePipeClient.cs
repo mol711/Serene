@@ -148,6 +148,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (ambient != null) ambient.ActivityChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
         MascotWindow.HoverChanged -= OnDisplayChanged;
+        WallpaperTouch.Touched -= OnRoomTouched;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -184,6 +185,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (ambient != null) ambient.ActivityChanged += SendCharacterChanged;
         DisplayModeController.Changed += OnDisplayChanged;
         MascotWindow.HoverChanged += OnDisplayChanged;
+        WallpaperTouch.Touched += OnRoomTouched;
 
         if (handoff != null)
         {
@@ -204,6 +206,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         if (ambient != null) ambient.ActivityChanged -= SendCharacterChanged;
         DisplayModeController.Changed -= OnDisplayChanged;
         MascotWindow.HoverChanged -= OnDisplayChanged;
+        WallpaperTouch.Touched -= OnRoomTouched;
         UnbindFurniture();
         bodyCommands?.Reset();
         bodyCommands = null;
@@ -276,6 +279,13 @@ public sealed class RuntimePipeClient : MonoBehaviour
         {
             Room = BuildRoomState(furniture != null && furniture.IsDraggingFurniture, UnixTime.NowMilliseconds())
         });
+    }
+
+    // room.touched (contract version 1.11): a click on the clock or the desk papers in the wallpaper.
+    private void OnRoomTouched(string target)
+    {
+        if (connectionState == null || !connectionState.IsConnected) return;
+        Send(MessageTypes.RoomTouched, new RoomTouchedPayload { Target = target, ObservedAt = UnixTime.NowMilliseconds() });
     }
 
     private void OnFurnitureLayoutChanged()

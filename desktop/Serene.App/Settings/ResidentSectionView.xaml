@@ -118,6 +118,45 @@
             </StackPanel>
         </Border>
 
+        <Border Style="{StaticResource SettingsDevCardStyle}">
+            <StackPanel>
+                <TextBlock x:Name="TextEditorTitleText"
+                           Style="{StaticResource SettingsSubheadingTextStyle}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TextEditorTextBox"
+                             AutomationProperties.AutomationId="TextEditorTextBox"
+                             Style="{StaticResource SettingsFormTextBoxStyle}"
+                             LostKeyboardFocus="TextEditor_LostFocus"
+                             KeyDown="TextEditor_KeyDown" />
+                    <Button x:Name="TextEditorBrowseButton"
+                            Grid.Column="1"
+                            AutomationProperties.AutomationId="TextEditorBrowseButton"
+                            Style="{StaticResource ChatSecondaryButtonStyle}"
+                            Margin="{StaticResource SettingsFormInlineGapMargin}"
+                            Click="TextEditorBrowse_Click" />
+                    <Button x:Name="TextEditorResetButton"
+                            Grid.Column="2"
+                            AutomationProperties.AutomationId="TextEditorResetButton"
+                            Style="{StaticResource ChatSecondaryButtonStyle}"
+                            Margin="{StaticResource SettingsFormInlineGapMargin}"
+                            Click="TextEditorReset_Click" />
+                </Grid>
+                <TextBlock x:Name="TextEditorHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
+                <TextBlock x:Name="ClockHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
+            </StackPanel>
+        </Border>
+
         <TextBlock x:Name="ResultText"
                    AutomationProperties.AutomationId="ResidentResultText"
                    Style="{StaticResource SettingsMutedTextStyle}"
