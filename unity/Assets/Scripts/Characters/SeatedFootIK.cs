@@ -22,6 +22,8 @@ public sealed class SeatedFootIK : MonoBehaviour
     private const float StepSeconds = 0.3f;
     private const float StepHeight = 0.04f;
 
+    [SerializeField, Min(0f)] private float seatedFootForwardOffset = 0.08f;
+
     private Animator animator;
     private Mode mode;
     private bool capturePending;
@@ -29,6 +31,7 @@ public sealed class SeatedFootIK : MonoBehaviour
     private bool stepToStand;
     private int stepFoot;          // 0 = left, 1 = right
     private bool floorStartPending;
+    private float standHalfWidth = 0.085f;
     private float stepTime;
     private readonly Vector3[] pin = new Vector3[2];
     private readonly Quaternion[] pinRotation = { Quaternion.identity, Quaternion.identity };
@@ -41,6 +44,8 @@ public sealed class SeatedFootIK : MonoBehaviour
     public float Weight { get; set; }
     // World height of the floor the character sits above.
     public float FloorY { get; set; }
+    // Forward direction of the chair/seat used to place seated feet slightly forward.
+    public Vector3 SeatForward { get; set; }
     public bool IsHolding => mode != Mode.None || capturePending;
     public bool IsStepping => mode == Mode.Stepping;
 
@@ -58,13 +63,19 @@ public sealed class SeatedFootIK : MonoBehaviour
         capturePending = false;
         hasStandSpots = false;
         mode = Mode.None;
+        SeatForward = Vector3.zero;
     }
 
     public void BeginStepToClip() => BeginStep(toStand: false);
 
     public void BeginStepToStand()
     {
-        if (hasStandSpots) BeginStep(toStand: true);
+        if (!hasStandSpots) return;
+        if (mode == Mode.Pinned &&
+            Vector3.ProjectOnPlane(pin[0] - standSpot[0], Vector3.up).sqrMagnitude < 0.0004f &&
+            Vector3.ProjectOnPlane(pin[1] - standSpot[1], Vector3.up).sqrMagnitude < 0.0004f)
+            return;
+        BeginStep(toStand: true);
     }
 
     // Turns the spots around `pivot` with the body (turning on the seat).
@@ -116,6 +127,8 @@ public sealed class SeatedFootIK : MonoBehaviour
                 pin[i] = standSpot[i] = clip[i];
                 pinRotation[i] = standRotation[i] = clipRotation[i];
             }
+            Vector3 sep = Vector3.ProjectOnPlane(standSpot[1] - standSpot[0], Vector3.up);
+            standHalfWidth = Mathf.Clamp(sep.magnitude * 0.5f, 0.06f, 0.13f);
             capturePending = false;
             hasStandSpots = true;
             mode = Mode.Pinned;
@@ -125,28 +138,72 @@ public sealed class SeatedFootIK : MonoBehaviour
             // Floor mode held the clip's feet: start the step from exactly those goals.
             for (int i = 0; i < 2; i++)
             {
-                pin[i] = stepFrom[i] = clip[i];
-                pinRotation[i] = stepFromRotation[i] = clipRotation[i];
+                ResolveSeatedFootGoal(i, clip, clipRotation, out Vector3 seatedPos, out Quaternion seatedRot);
+                pin[i] = stepFrom[i] = seatedPos;
+                pinRotation[i] = stepFromRotation[i] = seatedRot;
             }
             floorStartPending = false;
         }
 
         if (mode == Mode.Stepping) AdvanceStep(clip, clipRotation);
 
+        AvatarIKHint[] hints = { AvatarIKHint.LeftKnee, AvatarIKHint.RightKnee };
+        HumanBodyBones[] upperLegs = { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg };
+        Vector3 flatForward = Vector3.ProjectOnPlane(SeatForward, Vector3.up);
+        bool hasForward = flatForward.sqrMagnitude > 0.0001f;
+        Vector3 forwardDir = hasForward ? flatForward.normalized : Vector3.zero;
+
         float weight = mode == Mode.None ? 0f : Mathf.Clamp01(Weight);
         for (int i = 0; i < 2; i++)
         {
             animator.SetIKPositionWeight(goals[i], weight);
             animator.SetIKRotationWeight(goals[i], weight);
+            Transform upperLeg = weight > 0f && hasForward ? animator.GetBoneTransform(upperLegs[i]) : null;
+            if (upperLeg != null)
+            {
+                animator.SetIKHintPositionWeight(hints[i], weight);
+                animator.SetIKHintPosition(hints[i], upperLeg.position + forwardDir * 0.55f + Vector3.down * 0.05f);
+            }
+            else
+            {
+                animator.SetIKHintPositionWeight(hints[i], 0f);
+            }
             if (weight <= 0f) continue;
 
             // The foot goal is the ankle; the sole is `ankle` below it.
-            Vector3 position = mode == Mode.Floor ? clip[i] : pin[i];
+            Vector3 position;
+            Quaternion goalRotation;
+            if (mode == Mode.Floor)
+            {
+                ResolveSeatedFootGoal(i, clip, clipRotation, out position, out goalRotation);
+            }
+            else
+            {
+                position = pin[i];
+                goalRotation = pinRotation[i];
+            }
             float lift = mode == Mode.Stepping && i == stepFoot ? Mathf.Sin(Mathf.Clamp01(stepTime / StepSeconds) * Mathf.PI) * StepHeight : 0f;
             position.y = FloorY + ankle[i] + lift;
             animator.SetIKPosition(goals[i], position);
-            animator.SetIKRotation(goals[i], mode == Mode.Floor ? clipRotation[i] : pinRotation[i]);
+            animator.SetIKRotation(goals[i], goalRotation);
         }
+    }
+
+    private void ResolveSeatedFootGoal(int footIndex, Vector3[] clip, Quaternion[] clipRotation,
+        out Vector3 position, out Quaternion rotation)
+    {
+        position = clip[footIndex];
+        rotation = clipRotation[footIndex];
+        Vector3 flatForward = Vector3.ProjectOnPlane(SeatForward, Vector3.up);
+        if (flatForward.sqrMagnitude <= 0.0001f) return;
+
+        flatForward.Normalize();
+        Vector3 seatRight = Vector3.Cross(Vector3.up, flatForward);
+        Vector3 mid = (clip[0] + clip[1]) * 0.5f;
+        float forwardOffset = Vector3.Dot(clip[footIndex] - mid, flatForward) + seatedFootForwardOffset;
+        float sideOffset = footIndex == 0 ? -standHalfWidth : standHalfWidth;
+        position = mid + flatForward * forwardOffset + seatRight * sideOffset;
+        rotation = Quaternion.LookRotation(flatForward, Vector3.up);
     }
 
     private void AdvanceStep(Vector3[] clip, Quaternion[] clipRotation)
@@ -154,8 +211,17 @@ public sealed class SeatedFootIK : MonoBehaviour
         stepTime += Time.deltaTime;
         float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(stepTime / StepSeconds));
         int i = stepFoot;
-        Vector3 to = stepToStand ? standSpot[i] : clip[i];
-        Quaternion toRotation = stepToStand ? standRotation[i] : clipRotation[i];
+        Vector3 to;
+        Quaternion toRotation;
+        if (stepToStand)
+        {
+            to = standSpot[i];
+            toRotation = standRotation[i];
+        }
+        else
+        {
+            ResolveSeatedFootGoal(i, clip, clipRotation, out to, out toRotation);
+        }
         pin[i] = Vector3.Lerp(stepFrom[i], to, t);
         pinRotation[i] = Quaternion.Slerp(stepFromRotation[i], toRotation, t);
         if (stepTime < StepSeconds) return;

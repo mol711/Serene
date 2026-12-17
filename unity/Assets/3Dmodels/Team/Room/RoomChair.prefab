@@ -83,7 +83,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FurnitureSeat
   localHipsPosition: {x: 0, y: 0.4, z: 0.03}
-  localApproachPosition: {x: 0, y: 0, z: -0.42}
+  localApproachPosition: {x: 0, y: 0, z: -0.5}
   localFacing: {x: 0, y: 0, z: -1}
   hipsHeightOffset: 0.17
   approachDistance: 0

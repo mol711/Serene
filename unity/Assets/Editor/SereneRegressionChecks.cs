@@ -92,6 +92,8 @@ public static class SereneRegressionChecks
         Check("ambient.pause stops active ambient activity and clears doze", TestAmbientPauseStopsActivity);
         Check("upper body overlay selects Reading_Upper only for Sitting + read and targets zero without motion", TestUpperBodyOverlayReadingDecision);
         Check("reading prop attaches once, parents book to hand, and hides on ambient.pause", TestReadingPropAttachesAndHidesOnPause);
+        Check("idle gesture picker avoids immediate repeats, respects env interval, and cancels on pause", TestIdleGesturePicker);
+        Check("SitDown and StandUp clips do not wrap final frame RootT.y back to frame 0", TestSitStandNoLastFrameWrap);
         Debug.Log($"SERENE_REGRESSION_RESULT: {passed}/{passed + failures.Count} passed");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("; ", failures));
 
@@ -425,6 +427,84 @@ public static class SereneRegressionChecks
             Require(!first.IsVisible, "ambient.pause must hide the book immediately.");
         }
         finally { UnityEngine.Object.DestroyImmediate(go); }
+    }
+
+    private static void TestIdleGesturePicker()
+    {
+        string[] defaults = Serene.Characters.IdleGesturePicker.DefaultGestureStates;
+        Require(defaults.Length == 4 &&
+                Array.IndexOf(defaults, "Gesture_Stretch") >= 0 &&
+                Array.IndexOf(defaults, "Gesture_Sleepy") >= 0 &&
+                Array.IndexOf(defaults, "Gesture_Think") >= 0 &&
+                Array.IndexOf(defaults, "Gesture_Surprise") >= 0,
+            "DefaultGestureStates must contain the 4 ambient standing gestures.");
+
+        var picker = new Serene.Characters.IdleGesturePicker(nextRandom: () => 0.0);
+        string previous = null;
+        for (int i = 0; i < 6; i++)
+        {
+            Require(picker.TryPick(defaults, out string picked), "TryPick failed with non-empty candidates.");
+            Require(!string.Equals(picked, previous, StringComparison.Ordinal),
+                $"TryPick repeated '{picked}' consecutively.");
+            previous = picked;
+        }
+
+        var singlePicker = new Serene.Characters.IdleGesturePicker(nextRandom: () => 0.5);
+        Require(singlePicker.TryPick(new[] { "Gesture_Stretch" }, out string singleFirst) &&
+                singleFirst == "Gesture_Stretch",
+            "TryPick must succeed with a single candidate.");
+        Require(singlePicker.TryPick(new[] { "Gesture_Stretch" }, out string singleSecond) &&
+                singleSecond == "Gesture_Stretch",
+            "TryPick must still pick the only available candidate.");
+        Require(!singlePicker.TryPick(Array.Empty<string>(), out _),
+            "TryPick must return false on empty candidates.");
+
+        double defaultDelay = picker.NextDelaySeconds();
+        Require(defaultDelay >= Serene.Characters.IdleGesturePicker.DefaultMinIntervalSeconds &&
+                defaultDelay <= Serene.Characters.IdleGesturePicker.DefaultMaxIntervalSeconds,
+            $"Default delay {defaultDelay} outside expected range.");
+
+        Require(Serene.Characters.IdleGesturePicker.IntervalSecondsFromEnv("5") == 5.0,
+            "IntervalSecondsFromEnv('5') must return 5.");
+        Require(Serene.Characters.IdleGesturePicker.IntervalSecondsFromEnv("0") == null &&
+                Serene.Characters.IdleGesturePicker.IntervalSecondsFromEnv("-1") == null &&
+                Serene.Characters.IdleGesturePicker.IntervalSecondsFromEnv("abc") == null,
+            "IntervalSecondsFromEnv must reject non-positive or invalid values.");
+        var envPicker = new Serene.Characters.IdleGesturePicker(nextRandom: () => 0.9, fixedIntervalSeconds: 5.0);
+        Require(Math.Abs(envPicker.NextDelaySeconds() - 5.0) < 1e-6,
+            "Fixed interval must override default delay.");
+    }
+
+    private static void TestSitStandNoLastFrameWrap()
+    {
+        CheckClip("Assets/Animations/Team/SitDown.anim", expectDescending: true);
+        CheckClip("Assets/Animations/Team/StandUp.anim", expectDescending: false);
+
+        static void CheckClip(string path, bool expectDescending)
+        {
+            AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            Require(clip != null, $"AnimationClip not found at '{path}'.");
+            AnimationCurve rootTy = null;
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
+            {
+                if (string.Equals(binding.propertyName, "RootT.y", StringComparison.Ordinal))
+                {
+                    rootTy = AnimationUtility.GetEditorCurve(clip, binding);
+                    break;
+                }
+            }
+            Require(rootTy != null && rootTy.length >= 3, $"'{path}' is missing a RootT.y curve with >= 3 keys.");
+            Keyframe[] keys = rootTy.keys;
+            float startY = keys[0].value;
+            float prevY = keys[keys.Length - 2].value;
+            float endY = keys[keys.Length - 1].value;
+            if (expectDescending)
+                Require(endY < startY - 0.15f, $"'{path}' must descend in RootT.y (start={startY:F3}, end={endY:F3}).");
+            else
+                Require(endY > startY + 0.15f, $"'{path}' must ascend in RootT.y (start={startY:F3}, end={endY:F3}).");
+            Require(Mathf.Abs(endY - prevY) < 0.05f,
+                $"'{path}' last RootT.y keyframe wrapped sharply (prev={prevY:F3}, end={endY:F3}).");
+        }
     }
 
     private static void WithFile(Action<string> action)

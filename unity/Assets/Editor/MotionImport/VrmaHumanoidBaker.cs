@@ -48,6 +48,8 @@ namespace Serene.Editor.MotionImport
             Scene previewScene = EditorSceneManager.NewPreviewScene();
             GameObject instance = null;
             HumanPoseHandler poseHandler = null;
+            AnimationClip sourceClip = null;
+            WrapMode originalWrapMode = WrapMode.Default;
 
             try
             {
@@ -65,7 +67,9 @@ namespace Serene.Editor.MotionImport
                 if (animator == null || animator.avatar == null || !animator.avatar.isValid || !animator.avatar.isHuman)
                     throw new InvalidOperationException($"VRMA object '{vrmaAssetPath}' does not have a valid Humanoid Animator/Avatar.");
 
-                AnimationClip sourceClip = legacyAnim.clip;
+                sourceClip = legacyAnim.clip;
+                originalWrapMode = sourceClip.wrapMode;
+                sourceClip.wrapMode = WrapMode.ClampForever;
                 float duration = Mathf.Max(0f, sourceClip.length);
                 int frameCount = duration <= 1e-6f ? 1 : Mathf.Max(1, Mathf.FloorToInt(duration * sampleRate + 1e-4f) + 1);
 
@@ -76,7 +80,10 @@ namespace Serene.Editor.MotionImport
                 for (int i = 0; i < frameCount; i++)
                 {
                     float t = frameCount == 1 ? 0f : Mathf.Min(duration, i / sampleRate);
-                    sourceClip.SampleAnimation(instance, t);
+                    float sampleTime = (frameCount > 1 && i == frameCount - 1 && duration > 1e-4f)
+                        ? Mathf.Max(0f, duration - 1e-4f)
+                        : t;
+                    sourceClip.SampleAnimation(instance, sampleTime);
 
                     var pose = new HumanPose();
                     poseHandler.GetHumanPose(ref pose);
@@ -108,6 +115,8 @@ namespace Serene.Editor.MotionImport
             }
             finally
             {
+                if (sourceClip != null)
+                    sourceClip.wrapMode = originalWrapMode;
                 poseHandler?.Dispose();
                 if (instance != null)
                     UnityEngine.Object.DestroyImmediate(instance);

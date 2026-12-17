@@ -104,7 +104,7 @@ public static class RoomModelPrefabs
     // Hips bone height above the seat: Mogana's hips bone is 17.5 cm above the underside of her body when
     // seated (Unity check 2026-12-10); 17 cm lets the body press into the seat by 0.5 cm instead of sinking.
     internal const float ChairHipsAboveSeat = 0.17f;
-    internal static readonly Vector3 ChairFrontApproach = new Vector3(0f, 0f, -0.42f);
+    internal static readonly Vector3 ChairFrontApproach = new Vector3(0f, 0f, -0.50f);
     internal static readonly Vector3[] ChairSideApproaches = { new Vector3(0.45f, 0f, 0f), new Vector3(-0.45f, 0f, 0f) };
 
     // Bed seat: on the -X long side, facing -X. In the sketch layout the bed stands along the left wall with its
