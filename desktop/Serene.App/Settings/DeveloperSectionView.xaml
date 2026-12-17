@@ -27,7 +27,7 @@
             </StackPanel>
         </Border>
 
-        <!-- D-4: 画像を選ぶ -->
+        <!-- D-4: マスコットのときの壁紙（3D が書き出した部屋の画像） -->
         <Border Style="{StaticResource SettingsDevCardStyle}">
             <StackPanel>
                 <TextBlock x:Name="ImageGroupTitleText"
@@ -37,10 +37,17 @@
                        Stretch="Uniform"
                        HorizontalAlignment="Left"
                        Margin="{StaticResource SettingsDevPreviewMargin}" />
-                <Button x:Name="ChooseImageButton"
-                        Style="{StaticResource ChatSecondaryButtonStyle}"
-                        HorizontalAlignment="Left"
-                        Click="ChooseImage_Click" />
+                <TextBlock x:Name="WallpaperNoneText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+                <TextBlock x:Name="WallpaperHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="WallpaperPathText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
             </StackPanel>
         </Border>
 

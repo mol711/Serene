@@ -37,6 +37,7 @@ public partial class MainWindow : Window, ISettingsHost
     private SettingsStrings settingsStrings = SettingsStrings.Default;
     private SettingsWindow? settingsWindow;
     private ImageSource? wallpaperPreviewSource;
+    private string? wallpaperPreviewPath;
     private string rendererStatusText = string.Empty;
     private string agentActionStatusText = string.Empty;
     private bool isAgentRestarting;
@@ -138,16 +139,7 @@ public partial class MainWindow : Window, ISettingsHost
         Loaded += OnLoaded;
         SystemEvents.SessionSwitch += OnSessionSwitch;
 
-        wallpaperPreviewSource = LoadDefaultWallpaperPreview();
-        string? imagePath = settings.LoadImagePath();
-        if (!string.IsNullOrWhiteSpace(imagePath))
-        {
-            try { wallpaperPreviewSource = LoadImage(imagePath); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
-            {
-                // Keep the bundled default image if the previously selected file is unavailable.
-            }
-        }
+        ShowMascotWallpaper(settings.LoadMascotWallpaperPath(), save: false);
     }
 
     SettingsStrings ISettingsHost.SettingsStrings => settingsStrings;
@@ -406,6 +398,7 @@ public partial class MainWindow : Window, ISettingsHost
         CanStartRenderer: CanStartRenderer,
         CanStopRenderer: renderer.IsRunning || pendingRendererRestart is not null,
         WallpaperPreview: wallpaperPreviewSource,
+        WallpaperPreviewPath: wallpaperPreviewPath,
         AgentActionStatus: agentActionStatusText);
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsWindow();
@@ -516,48 +509,25 @@ public partial class MainWindow : Window, ISettingsHost
         }
     }
 
-    void ISettingsHost.ChooseImage(Window owner) => ChooseImageCore(owner);
-
-    private void ChooseImageCore(Window owner)
+    // The still image the 3D wrote for mascot mode (room.stillImagePath). The 3D sends it only while it is the mascot,
+    // so the last one is kept in settings.json for the developer section. The 3D writes two files in turn: a new path
+    // is a new picture.
+    private void ShowMascotWallpaper(string? path, bool save)
     {
-        var dialog = new OpenFileDialog
-        {
-            Title = settingsStrings.DevImageDialogTitle,
-            Filter = settingsStrings.DevImageDialogFilter
-        };
-        if (dialog.ShowDialog(owner) != true) return;
-        try
-        {
-            wallpaperPreviewSource = LoadImage(dialog.FileName);
-            NotifyDeveloperStateChanged();
-        }
+        if (string.IsNullOrWhiteSpace(path) || string.Equals(path, wallpaperPreviewPath, StringComparison.OrdinalIgnoreCase)) return;
+        try { wallpaperPreviewSource = LoadImage(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
         {
-            MessageBox.Show(owner, settingsStrings.DevImageLoadFailed, options.DisplayName);
+            sessionLog.Append($"Mascot wallpaper preview: could not read the still image ({ex.GetType().Name}).");
             return;
         }
-        try { settings.SaveImagePath(dialog.FileName); }
+        wallpaperPreviewPath = path;
+        NotifyDeveloperStateChanged();
+        if (!save) return;
+        try { settings.SaveMascotWallpaperPath(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(owner, settingsStrings.DevImageSaveFailed, options.DisplayName);
-        }
-    }
-
-    private static BitmapImage? LoadDefaultWallpaperPreview()
-    {
-        try
-        {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.UriSource = new Uri("pack://application:,,,/Assets/DefaultWallpaper.png", UriKind.Absolute);
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.EndInit();
-            image.Freeze();
-            return image;
-        }
-        catch (Exception ex) when (ex is IOException or UriFormatException or NotSupportedException)
-        {
-            return null;
+            sessionLog.Append($"Mascot wallpaper preview: could not save the path ({ex.GetType().Name}).");
         }
     }
 

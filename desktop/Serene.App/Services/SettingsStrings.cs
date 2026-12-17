@@ -162,7 +162,9 @@ internal sealed record SettingsStrings
 
     public string DevSectionTitle { get; init; } = "開発者向け";
     public string DevRendererGroupTitle { get; init; } = "3D 表示";
-    public string DevImageGroupTitle { get; init; } = "表示画像";
+    public string DevImageGroupTitle { get; init; } = "マスコットのときの壁紙";
+    public string DevImageHint { get; init; } = "マスコットに切り替えたとき、Serene が Windows の壁紙にする部屋の画像です（キャラクターは写りません）。3D がマスコットに切り替わるたびに撮り直します。";
+    public string DevImageNone { get; init; } = "まだありません。3D をマスコットに切り替えると、ここに表示します。";
     public string DevFolderGroupTitle { get; init; } = "設定フォルダー";
     public string DevStartRendererButton { get; init; } = "3Dを起動";
     public string DevStopRendererButton { get; init; } = "3Dを終了";
@@ -198,6 +200,12 @@ internal sealed record SettingsStrings
     public string ResidentSaveFailed { get; init; } = "設定を保存できませんでした。";
     public string ResidentSaved { get; init; } = "保存しました。";
     public string NavVoice { get; init; } = "音声";
+    public string NavShortcuts { get; init; } = "ショートカットキー";
+    public string ShortcutsSectionTitle { get; init; } = "ショートカットキー";
+    public string ShortcutsIntro { get; init; } = "Serene と 3D で使えるキーとマウスの操作です。「使える条件」に合うときだけ効きます。";
+    public string ShortcutsKeyHeader { get; init; } = "キー・操作";
+    public string ShortcutsActionHeader { get; init; } = "できること";
+    public string ShortcutsConditionHeader { get; init; } = "使える条件";
     public string VoiceSectionTitle { get; init; } = "音声";
     public string VoiceInputEnabled { get; init; } = "「話す」ボタンで音声入力を使う";
     public string VoiceInputHint { get; init; } = "ボタンを押して話し、もう一度押すと文字にして送ります（最大 30 秒）。声はこの PC の中だけで文字にし、外には送りません。";
@@ -651,6 +659,8 @@ internal sealed record SettingsStrings
                 DevSectionTitle = ReadString(obj, "devSectionTitle", Default.DevSectionTitle),
                 DevRendererGroupTitle = ReadString(obj, "devRendererGroupTitle", Default.DevRendererGroupTitle),
                 DevImageGroupTitle = ReadString(obj, "devImageGroupTitle", Default.DevImageGroupTitle),
+                DevImageHint = ReadString(obj, "devImageHint", Default.DevImageHint),
+                DevImageNone = ReadString(obj, "devImageNone", Default.DevImageNone),
                 DevFolderGroupTitle = ReadString(obj, "devFolderGroupTitle", Default.DevFolderGroupTitle),
                 DevStartRendererButton = ReadString(obj, "devStartRendererButton", Default.DevStartRendererButton),
                 DevStopRendererButton = ReadString(obj, "devStopRendererButton", Default.DevStopRendererButton),
@@ -686,6 +696,12 @@ internal sealed record SettingsStrings
                 ResidentSaveFailed = ReadString(obj, "residentSaveFailed", Default.ResidentSaveFailed),
                 ResidentSaved = ReadString(obj, "residentSaved", Default.ResidentSaved),
                 NavVoice = ReadString(obj, "navVoice", Default.NavVoice),
+                NavShortcuts = ReadString(obj, "navShortcuts", Default.NavShortcuts),
+                ShortcutsSectionTitle = ReadString(obj, "shortcutsSectionTitle", Default.ShortcutsSectionTitle),
+                ShortcutsIntro = ReadString(obj, "shortcutsIntro", Default.ShortcutsIntro),
+                ShortcutsKeyHeader = ReadString(obj, "shortcutsKeyHeader", Default.ShortcutsKeyHeader),
+                ShortcutsActionHeader = ReadString(obj, "shortcutsActionHeader", Default.ShortcutsActionHeader),
+                ShortcutsConditionHeader = ReadString(obj, "shortcutsConditionHeader", Default.ShortcutsConditionHeader),
                 VoiceSectionTitle = ReadString(obj, "voiceSectionTitle", Default.VoiceSectionTitle),
                 VoiceInputEnabled = ReadString(obj, "voiceInputEnabled", Default.VoiceInputEnabled),
                 VoiceInputHint = ReadString(obj, "voiceInputHint", Default.VoiceInputHint),
