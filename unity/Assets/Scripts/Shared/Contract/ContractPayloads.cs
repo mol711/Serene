@@ -309,6 +309,13 @@ namespace Serene.Shared.Contract
     }
 
     // task.finished (5.1, 5.10, 5.11, contract version 1.5, 1.6)
+    // room.touched (contract version 1.11): Unity -> System, a click on a thing in the wallpaper.
+    public sealed class RoomTouchedPayload
+    {
+        public string Target { get; set; }
+        public long ObservedAt { get; set; }
+    }
+
     public sealed class TaskFinishedPayload
     {
         public string TaskId { get; set; }

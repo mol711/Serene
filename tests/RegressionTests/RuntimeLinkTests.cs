@@ -351,7 +351,7 @@ static class RuntimeLinkTests
             Envelope early = await link.SendAsync(MessageKind.Event, MessageTypes.StateSnapshot, Snapshot());
             await WaitUntil(() => got.Any(e => e.Type == MessageTypes.Error), "error for message before hello");
             Check(got.Single().ReadPayload<ErrorPayload>().RelatedId == early.Id && !server.IsConnected);
-            Envelope ack = await link.RequestAsync(MessageTypes.Hello, new HelloPayload { Role = PeerRoles.Unity, ContractVersion = "1.10" }, TimeSpan.FromSeconds(5));
+            Envelope ack = await link.RequestAsync(MessageTypes.Hello, new HelloPayload { Role = PeerRoles.Unity, ContractVersion = "1.11" }, TimeSpan.FromSeconds(5));
             Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == ContractVersion.Current);
             await WaitUntil(() => server.IsConnected, "connected after hello");
             link.Dispose();

@@ -165,6 +165,7 @@ static class ContractTests
         },
         nameof(TaskStartedPayload) => new TaskStartedPayload { TaskId = "t-1", DecisionId = "d-1", Summary = "議事録を要約する" },
         nameof(TaskFinishedPayload) => new TaskFinishedPayload { TaskId = "t-1", Status = TaskFinishedStatus.Completed, Text = "要約しました。" },
+        nameof(RoomTouchedPayload) => new RoomTouchedPayload { Target = TouchTargets.Clock, ObservedAt = 1 },
         _ => throw new Exception("No sample for " + type.Name)
     };
 
@@ -191,7 +192,7 @@ static class ContractTests
     static void CatalogCoversAllTypes()
     {
         var types = AllTypeConstants().ToList();
-        Check(types.Count == 25 && types.Distinct().Count() == types.Count);
+        Check(types.Count == 26 && types.Distinct().Count() == types.Count);
         foreach (string type in types) Check(MessageCatalog.IsKnown(type), type);
         Check(!MessageCatalog.IsKnown(null) && !MessageCatalog.IsKnown("Hello"));
     }
@@ -260,7 +261,7 @@ static class ContractTests
 
     static void UnknownTypeDecodes()
     {
-        string json = """{"contractVersion":"1.11","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
+        string json = """{"contractVersion":"1.12","id":"u","kind":"event","type":"character.gesture_started","source":"unity","seq":4,"sentAt":1,"payload":{"name":"wave"}}""";
         Envelope envelope = ContractJson.Decode(Utf8(json));
         Check(!MessageCatalog.IsKnown(envelope.Type) && envelope.Id == "u");
         Check(ContractVersion.Check(envelope.ContractVersion) == VersionCompatibility.MinorDiffers);
@@ -284,8 +285,8 @@ static class ContractTests
 
     static void VersionCompatibilityRules()
     {
-        Check(ContractVersion.Current == "1.10");
-        Check(ContractVersion.Check("1.10") == VersionCompatibility.Same);
+        Check(ContractVersion.Current == "1.11");
+        Check(ContractVersion.Check("1.11") == VersionCompatibility.Same);
         Check(ContractVersion.Check("1.9") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.9"));
         Check(ContractVersion.Check("1.8") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.8"));
         Check(ContractVersion.Check("1.5") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.5"));
@@ -295,7 +296,8 @@ static class ContractTests
         Check(ContractVersion.Check("1.2") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.2"));
         Check(ContractVersion.Check("1.1") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.1"));
         Check(ContractVersion.Check("1.0") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.0"));
-        Check(ContractVersion.Check("1.11") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.11"));
+        Check(ContractVersion.Check("1.10") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.10"));
+        Check(ContractVersion.Check("1.12") == VersionCompatibility.MinorDiffers && ContractVersion.CanConnect("1.12"));
         Check(ContractVersion.Check("2.0") == VersionCompatibility.MajorDiffers && !ContractVersion.CanConnect("2.0"));
         Check(ContractVersion.Check("0.9") == VersionCompatibility.MajorDiffers);
         foreach (string invalid in new[] { null, "", "1", "1.0.0", "a.b", "1.", ".1", "-1.0", "+1.0", " 1.0", "1.0 ", "１.０", "9999999999.0" })
