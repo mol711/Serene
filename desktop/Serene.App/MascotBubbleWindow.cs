@@ -8,8 +8,10 @@ using System.Windows.Threading;
 
 namespace Serene.Desktop;
 
-// Speech bubble next to the mascot (mascot mode only). Transparent, topmost, never takes focus,
-// and clicks go through it. It follows the character box while visible. The full reply stays in the chat window.
+// Speech bubble next to the character. Transparent, never takes focus, and clicks go through it. It follows the
+// character box while visible. The full reply stays in the chat window. In mascot mode it is topmost like the mascot;
+// in the room window and the wallpaper (greetings, "じゃあね", the timers) it is an ordinary window, so it does not stay
+// in front of the user's apps.
 internal sealed class MascotBubbleWindow : Window
 {
     public const int MaxCharacters = 140;
@@ -20,6 +22,7 @@ internal sealed class MascotBubbleWindow : Window
     private readonly DispatcherTimer followTimer;
     private readonly DispatcherTimer hideTimer;
     private IntPtr hwnd;
+    private bool topmost = true;
 
     public MascotBubbleWindow(Func<IntPtr> mascotWindow)
     {
@@ -70,8 +73,10 @@ internal sealed class MascotBubbleWindow : Window
     }
 
     // duration null: stays until replaced or hidden (the "thinking" bubble).
-    public void ShowText(string message, TimeSpan? duration)
+    public void ShowText(string message, TimeSpan? duration, bool topmost = true)
     {
+        this.topmost = topmost;
+        Topmost = topmost;
         string shown = message.Length > MaxCharacters ? message[..MaxCharacters] + "…" : message;
         text.Text = shown;
         hideTimer.Stop();
@@ -107,8 +112,9 @@ internal sealed class MascotBubbleWindow : Window
         int width = (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX);
         int height = (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY);
         PixelRect place = MascotBubblePlacement.Place(mascot, width, height, WorkAreaOf(target));
-        // Physical pixels; topmost again so the bubble stays above the (also topmost) mascot.
-        SetWindowPos(hwnd, HWND_TOPMOST, place.X, place.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        // Physical pixels; in mascot mode topmost again so the bubble stays above the (also topmost) mascot.
+        if (topmost) SetWindowPos(hwnd, HWND_TOPMOST, place.X, place.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        else SetWindowPos(hwnd, IntPtr.Zero, place.X, place.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
     }
 
     // The renderer's window covers the monitor; it publishes where the character is drawn as window properties
@@ -147,6 +153,7 @@ internal sealed class MascotBubbleWindow : Window
     private const long WS_EX_NOACTIVATE = 0x08000000;
     private const uint SWP_NOSIZE = 0x1;
     private const uint SWP_NOACTIVATE = 0x10;
+    private const uint SWP_NOZORDER = 0x4;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
     private static readonly IntPtr HWND_TOPMOST = new(-1);
 

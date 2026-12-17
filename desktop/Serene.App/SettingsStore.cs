@@ -112,6 +112,8 @@ internal sealed class SettingsStore
     private const string ResidentDisplayModeKey = "displayMode";
     private const string ResidentAutoMascotKey = "autoMascot";
     private const string ResidentPowerActionKey = "powerAction";
+    // 2026-12-17: what the papers on the desk open (TextEditorLauncher).
+    private const string ResidentTextEditorKey = "textEditor";
     // F2-2: the chat window's own layout (sidebar shown or hidden).
     private const string ChatWindowKey = "chatWindow";
     private const string ChatWindowSidebarVisibleKey = "sidebarVisible";
@@ -591,8 +593,18 @@ internal sealed class SettingsStore
             LaunchRendererOnStart = ReadBool(obj, ResidentLaunchRendererKey, defaults.LaunchRendererOnStart, log),
             DisplayMode = ReadDisplayMode(obj, defaults.DisplayMode, log),
             AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log),
-            PowerAction = ReadPowerAction(obj, defaults.PowerAction, log)
+            PowerAction = ReadPowerAction(obj, defaults.PowerAction, log),
+            TextEditor = ReadTextEditor(obj, defaults.TextEditor, log)
         };
+
+        static string ReadTextEditor(JObject obj, string fallback, Action<string>? log)
+        {
+            if (!obj.TryGetValue(ResidentTextEditorKey, StringComparison.Ordinal, out JToken? value) || value.Type == JTokenType.Null)
+                return fallback;
+            if (value.Type == JTokenType.String) return TextEditorLauncher.Normalize((string?)value);
+            log?.Invoke($"settings.json 'resident.{ResidentTextEditorKey}' is not a string; using '{fallback}'.");
+            return fallback;
+        }
 
         static string ReadPowerAction(JObject obj, string fallback, Action<string>? log)
         {
@@ -669,7 +681,8 @@ internal sealed class SettingsStore
                 [ResidentLaunchRendererKey] = residentSettings.LaunchRendererOnStart,
                 [ResidentDisplayModeKey] = residentSettings.DisplayMode,
                 [ResidentAutoMascotKey] = residentSettings.AutoMascot,
-                [ResidentPowerActionKey] = residentSettings.PowerAction
+                [ResidentPowerActionKey] = residentSettings.PowerAction,
+                [ResidentTextEditorKey] = TextEditorLauncher.Normalize(residentSettings.TextEditor)
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }

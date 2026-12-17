@@ -25,6 +25,10 @@ internal sealed record ResidentSettings
     // default (2026-12-17); the menu is still one of the choices.
     public string PowerAction { get; init; } = PowerActions.QuitSerene;
 
+    // What a click on the papers on the desk (wallpaper, room.touched) opens: a URI, a program or a path
+    // (TextEditorLauncher). Obsidian by default (2026-12-17).
+    public string TextEditor { get; init; } = TextEditorLauncher.Default;
+
     public bool MascotMode => DisplayMode == DisplayModes.Mascot;
 }
 

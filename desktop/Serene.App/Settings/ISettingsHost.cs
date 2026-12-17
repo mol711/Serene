@@ -58,7 +58,8 @@ internal sealed record ResidentViewState(
     bool LaunchRendererOnStart,
     string DisplayMode,
     bool AutoMascot,
-    string PowerAction);
+    string PowerAction,
+    string TextEditor = TextEditorLauncher.Default);
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 

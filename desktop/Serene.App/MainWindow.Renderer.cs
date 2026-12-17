@@ -17,6 +17,7 @@ public partial class MainWindow
         // A manual start clears the crash history and any pending automatic restart.
         CancelPendingRendererRestart();
         rendererRestartPolicy.Reset();
+        GreetWhenRendererReady();
         string? resolved = RendererExecutableResolver.TryResolve(options.RendererExecutable);
         if (resolved is not null)
         {
