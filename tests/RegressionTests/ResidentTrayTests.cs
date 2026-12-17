@@ -93,7 +93,7 @@ static class ResidentTrayTests
     {
         var store = new SettingsStore(directory);
         ResidentSettings defaults = store.LoadResidentSettings();
-        Check(defaults.CloseToTray && !defaults.LaunchRendererOnStart, "defaults without settings.json");
+        Check(defaults.CloseToTray && defaults.LaunchRendererOnStart, "defaults without settings.json");
 
         store.SaveImagePath(@"C:\image.png");
         store.SaveResidentSettings(new ResidentSettings { CloseToTray = false, LaunchRendererOnStart = true });
@@ -111,7 +111,7 @@ static class ResidentTrayTests
 
         File.WriteAllText(path, "{\"settingsVersion\":2,\"resident\":[1]}");
         ResidentSettings notObject = store.LoadResidentSettings();
-        Check(notObject.CloseToTray && !notObject.LaunchRendererOnStart, "non-object uses defaults");
+        Check(notObject.CloseToTray && notObject.LaunchRendererOnStart, "non-object uses defaults");
     });
 
     static async Task StopAndWaitKillsUnresponsiveProcess()
