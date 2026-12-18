@@ -30,6 +30,9 @@ public partial class MainWindow
     {
         if (isClosed) return;
         RoomState? room = runtimeLink.IsConnected ? runtimeLink.State?.Room : null;
+        // The pomodoro on the 3D follows the same room states (display mode, wallpaper monitor, mascot's monitor).
+        NoteMascotBox(room);
+        PresentPomodoro(TimerPresentReason.DisplayChanged);
         switch (DesktopIconPolicy.For(renderer.IsRunning, room))
         {
             case DesktopIconPlacement.Wallpaper:

@@ -8,6 +8,7 @@ using Serene.Shared.Contract;
 // - room.touched in contract 1.11 (clock, desk papers) and the click rules of the wallpaper.
 // - The greeting by the hour, the text editor setting (Obsidian by default) and how it is started.
 // - The pomodoro cycle and the pausable clock of the timer window.
+// - 2026-12-18: where the pomodoro is shown per display mode (window or on the 3D) and the sets of the round.
 static class CompanionTests
 {
     public static (string Name, Func<Task> Run)[] All => new (string, Func<Task>)[]
@@ -16,8 +17,10 @@ static class CompanionTests
         ("wallpaper click: short and still counts; the nearest target wins unless something is clearly in front", Sync(TouchRules)),
         ("greeting: 6-12 morning, 12-18 day, 18-6 evening; strings load from Settings.ja.json", Sync(Greeting)),
         ("text editor: Obsidian by default, round trips, quoted path with arguments splits", Sync(TextEditorSetting)),
-        ("pomodoro: work, short break, long break every 4th; minutes clamped", Sync(Pomodoro)),
+        ("pomodoro: work and break for the number of sets, finished after the last work; minutes and sets clamped", Sync(Pomodoro)),
         ("running clock: pause keeps time, countdown never below zero, formats", Sync(Clock)),
+        ("pomodoro display: on the 3D by default, per mode, window in the room and without 3D; round trips", Sync(PomodoroDisplay)),
+        ("pomodoro sets: dots fill per work, full when finished, a new round after", Sync(PomodoroSets)),
     };
 
     static Func<Task> Sync(Action action) => () => { action(); return Task.CompletedTask; };
@@ -111,17 +114,24 @@ static class CompanionTests
     {
         var cycle = new PomodoroCycle();
         Check(cycle.Phase == PomodoroPhase.Work && cycle.PhaseLength == TimeSpan.FromMinutes(25), "starts with 25 min work");
-        var phases = new List<PomodoroPhase>();
-        for (int i = 0; i < 8; i++) phases.Add(cycle.Advance());
-        Check(string.Join(",", phases) == "ShortBreak,Work,ShortBreak,Work,ShortBreak,Work,LongBreak,Work", string.Join(",", phases));
-        Check(cycle.CompletedWorks == 4, "4 works done");
+        Check(cycle.Sets == 4, "4 sets by default");
+        var steps = new List<PomodoroStep>();
+        for (int i = 0; i < 7; i++) steps.Add(cycle.Advance());
+        Check(string.Join(",", steps) == "Break,Work,Break,Work,Break,Work,Finished", string.Join(",", steps));
+        Check(cycle.IsFinished && cycle.CompletedWorks == 4, "finished after the 4th work, no break after it");
+        cycle.BeginNewRound();
+        Check(!cycle.IsFinished && cycle.CompletedWorks == 0 && cycle.Phase == PomodoroPhase.Work, "the next start begins a new round");
         cycle.Advance();
-        Check(cycle.PhaseLength == TimeSpan.FromMinutes(5), "short break 5 min");
+        Check(cycle.Phase == PomodoroPhase.Break && cycle.PhaseLength == TimeSpan.FromMinutes(5), "break 5 min");
         cycle.Reset();
         Check(cycle.Phase == PomodoroPhase.Work && cycle.CompletedWorks == 0, "reset");
         cycle.WorkMinutes = 0;
         Check(cycle.PhaseLength == TimeSpan.FromMinutes(1), "at least 1 min");
         Check(PomodoroCycle.Clamp(999) == 180, "at most 180 min");
+        cycle.Sets = 0;
+        Check(cycle.Sets == 1, "at least 1 set");
+        cycle.Sets = 99;
+        Check(cycle.Sets == PomodoroCycle.MaxSets, "at most 12 sets");
     }
 
     static void Clock()
@@ -139,5 +149,59 @@ static class CompanionTests
         Check(RunningClock.Format(TimeSpan.FromSeconds(59.2), roundUp: true) == "01:00", "countdown rounds up");
         Check(RunningClock.Format(TimeSpan.FromSeconds(59.8), roundUp: false) == "00:59", "stopwatch rounds down");
         Check(RunningClock.Format(TimeSpan.FromMinutes(75), roundUp: false) == "1:15:00", "hours");
+    }
+
+    static void PomodoroDisplay()
+    {
+        var defaults = new ResidentSettings();
+        Check(defaults.TimerWallpaper == TimerDisplays.Overlay && defaults.TimerMascot == TimerDisplays.Overlay, "on the 3D by default");
+        Check(TimerPlacementPolicy.For(true, DisplayModes.Wallpaper, defaults) == TimerPlacement.WallpaperOverlay, "wallpaper");
+        Check(TimerPlacementPolicy.For(true, DisplayModes.Mascot, defaults) == TimerPlacement.MascotOverlay, "mascot");
+        Check(TimerPlacementPolicy.For(true, DisplayModes.Room, defaults) == TimerPlacement.Window, "room window: the timer window");
+        Check(TimerPlacementPolicy.For(false, DisplayModes.Wallpaper, defaults) == TimerPlacement.Window, "no 3D: the timer window");
+        Check(TimerPlacementPolicy.For(true, null, defaults) == TimerPlacement.Window, "mode not known yet");
+        var mixed = defaults with { TimerWallpaper = TimerDisplays.Window };
+        Check(TimerPlacementPolicy.For(true, DisplayModes.Wallpaper, mixed) == TimerPlacement.Window, "wallpaper set to window");
+        Check(TimerPlacementPolicy.For(true, DisplayModes.Mascot, mixed) == TimerPlacement.MascotOverlay, "each mode on its own");
+
+        string directory = Path.Combine(Path.GetTempPath(), "serene-companion-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new SettingsStore(directory);
+            Check(store.LoadResidentSettings().TimerMascot == TimerDisplays.Overlay, "missing file: default");
+            store.SaveResidentSettings(new ResidentSettings { TimerWallpaper = TimerDisplays.Window, TimerMascot = TimerDisplays.Overlay });
+            ResidentSettings loaded = store.LoadResidentSettings();
+            Check(loaded.TimerWallpaper == TimerDisplays.Window && loaded.TimerMascot == TimerDisplays.Overlay, "round trip");
+
+            string path = Path.Combine(directory, "settings.json");
+            JObject saved = JObject.Parse(File.ReadAllText(path));
+            Check((string?)saved["resident"]!["timerWallpaper"] == "window", "stored as \"window\"");
+            saved["resident"]!["timerMascot"] = "floating";
+            File.WriteAllText(path, saved.ToString());
+            var log = new List<string>();
+            Check(store.LoadResidentSettings(log.Add).TimerMascot == TimerDisplays.Overlay && log.Count == 1, "unknown value: default, logged");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        SettingsStrings s = SettingsStrings.Default;
+        Check(s.ResidentTimerDisplayTitle == "ポモドーロタイマーの表示" && s.TimerSetsTemplate.Contains("{done}"), "strings");
+        JObject json = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Strings", "Settings.ja.json")));
+        Check(json["residentTimerOverlay"] is not null && json["timerOpenWindow"] is not null && json["timerHide"] is not null, "keys in the JSON");
+        Check(json["timerSetCount"] is not null && json["timerToWindow"] is not null && json["timerMinimize"] is not null &&
+            json["companionPomodoroFinished"] is not null && json["timerLongBreakMinutes"] is null, "work, break and sets; mascot buttons");
+    }
+
+    static void PomodoroSets()
+    {
+        var cycle = new PomodoroCycle { Sets = 2 };
+        Check(cycle.CompletedWorks == 0, "none at the start");
+        Check(cycle.Advance() == PomodoroStep.Break && cycle.CompletedWorks == 1, "1 after the first work");
+        Check(cycle.Advance() == PomodoroStep.Work, "back to work");
+        Check(cycle.Advance() == PomodoroStep.Finished && cycle.CompletedWorks == 2, "2 sets: finished, all dots full");
+        Check(cycle.Advance() == PomodoroStep.Break && cycle.CompletedWorks == 1, "skipping on a finished round starts a new one");
     }
 }

@@ -198,7 +198,8 @@ public partial class MainWindow
             }
         }
         return new ResidentViewState(startWithWindows, available, residentSettings.CloseToTray, residentSettings.LaunchRendererOnStart,
-            residentSettings.DisplayMode, residentSettings.AutoMascot, residentSettings.PowerAction, residentSettings.TextEditor);
+            residentSettings.DisplayMode, residentSettings.AutoMascot, residentSettings.PowerAction, residentSettings.TextEditor,
+            residentSettings.TimerWallpaper, residentSettings.TimerMascot);
     }
 
     ResidentSaveResult ISettingsHost.SetStartWithWindows(bool enabled)
@@ -228,8 +229,10 @@ public partial class MainWindow
         {
             settings.SaveResidentSettings(next);
             bool displayChanged = next.DisplayMode != residentSettings.DisplayMode || next.AutoMascot != residentSettings.AutoMascot;
+            bool timerChanged = next.TimerWallpaper != residentSettings.TimerWallpaper || next.TimerMascot != residentSettings.TimerMascot;
             residentSettings = next;
             if (displayChanged) SendDisplayMode();
+            if (timerChanged) PresentPomodoro(reason: TimerPresentReason.SettingChanged);
             return new ResidentSaveResult(true, settingsStrings.ResidentSaved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

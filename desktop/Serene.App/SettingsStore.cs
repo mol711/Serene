@@ -114,6 +114,9 @@ internal sealed class SettingsStore
     private const string ResidentPowerActionKey = "powerAction";
     // 2026-12-17: what the papers on the desk open (TextEditorLauncher).
     private const string ResidentTextEditorKey = "textEditor";
+    // 2026-12-18: how the pomodoro timer is shown in the wallpaper and the mascot (TimerDisplays).
+    private const string ResidentTimerWallpaperKey = "timerWallpaper";
+    private const string ResidentTimerMascotKey = "timerMascot";
     // F2-2: the chat window's own layout (sidebar shown or hidden).
     private const string ChatWindowKey = "chatWindow";
     private const string ChatWindowSidebarVisibleKey = "sidebarVisible";
@@ -611,8 +614,19 @@ internal sealed class SettingsStore
             DisplayMode = ReadDisplayMode(obj, defaults.DisplayMode, log),
             AutoMascot = ReadBool(obj, ResidentAutoMascotKey, defaults.AutoMascot, log),
             PowerAction = ReadPowerAction(obj, defaults.PowerAction, log),
-            TextEditor = ReadTextEditor(obj, defaults.TextEditor, log)
+            TextEditor = ReadTextEditor(obj, defaults.TextEditor, log),
+            TimerWallpaper = ReadTimerDisplay(obj, ResidentTimerWallpaperKey, defaults.TimerWallpaper, log),
+            TimerMascot = ReadTimerDisplay(obj, ResidentTimerMascotKey, defaults.TimerMascot, log)
         };
+
+        static string ReadTimerDisplay(JObject obj, string key, string fallback, Action<string>? log)
+        {
+            if (!obj.TryGetValue(key, StringComparison.Ordinal, out JToken? value) || value.Type == JTokenType.Null)
+                return fallback;
+            if (value.Type == JTokenType.String && TimerDisplays.IsKnown((string?)value)) return (string)value!;
+            log?.Invoke($"settings.json 'resident.{key}' is not window or overlay; using '{fallback}'.");
+            return fallback;
+        }
 
         static string ReadTextEditor(JObject obj, string fallback, Action<string>? log)
         {
@@ -699,7 +713,9 @@ internal sealed class SettingsStore
                 [ResidentDisplayModeKey] = residentSettings.DisplayMode,
                 [ResidentAutoMascotKey] = residentSettings.AutoMascot,
                 [ResidentPowerActionKey] = residentSettings.PowerAction,
-                [ResidentTextEditorKey] = TextEditorLauncher.Normalize(residentSettings.TextEditor)
+                [ResidentTextEditorKey] = TextEditorLauncher.Normalize(residentSettings.TextEditor),
+                [ResidentTimerWallpaperKey] = TimerDisplays.IsKnown(residentSettings.TimerWallpaper) ? residentSettings.TimerWallpaper : TimerDisplays.Overlay,
+                [ResidentTimerMascotKey] = TimerDisplays.IsKnown(residentSettings.TimerMascot) ? residentSettings.TimerMascot : TimerDisplays.Overlay
             };
             WriteRootText(root.ToString(Formatting.Indented));
         }
