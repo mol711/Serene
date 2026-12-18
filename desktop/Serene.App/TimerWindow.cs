@@ -14,8 +14,17 @@ namespace Serene.Desktop;
 // When a countdown or a pomodoro phase ends, Announced carries the character's line (MainWindow says it).
 // 2026-12-18: the chat theme (background, gold lines, buttons; Themes/Timer.xaml) with a ring and large numbers in the
 // phase's accent (PomodoroAccent); the pomodoro is also driven from the panel on the 3D (PomodoroOverlayWindow), which
-// reads Pomodoro and listens to PomodoroChanged.
+// reads Pomodoro and listens to TimersChanged.
+// 2026-12-18: the panel shows the timer and the stopwatch too, one page at a time (TimerPage, the same as this
+// window's tab), so they are driven from here as well.
 internal enum TimerKind { Pomodoro, Countdown }
+
+// The tab of this window and the page of the panel on the 3D (one value: both show the same timer).
+internal enum TimerPage { Pomodoro = 0, Countdown = 1, Stopwatch = 2 }
+
+internal sealed record CountdownSnapshot(TimeSpan Remaining, TimeSpan Length, bool IsRunning, bool HasStarted);
+
+internal sealed record StopwatchSnapshot(TimeSpan Elapsed, bool IsRunning, string? LastLap);
 
 // What the panel on the 3D shows of the pomodoro.
 internal sealed record PomodoroSnapshot(
@@ -70,9 +79,12 @@ internal sealed class TimerWindow : Window
 
     public event Action<string, TimerKind>? Announced;
     // After every redraw (each tick while a timer runs, and every button).
-    public event Action? PomodoroChanged;
-    // ShowsPomodoro may have changed: the window was shown, hidden, minimized or restored, or another tab came up.
-    public event Action? PomodoroViewChanged;
+    public event Action? TimersChanged;
+    // ShowsTimers may have changed: the window was shown, hidden, minimized or restored.
+    public event Action? TimersViewChanged;
+    // 3D の上に表示する pressed: this mode's setting becomes "3D" (MainWindow), and the timers move to the panel.
+    public event Action? OverlayRequested;
+    private readonly Button overlayButton;
 
     public TimerWindow(SettingsStrings strings)
     {
@@ -99,10 +111,21 @@ internal sealed class TimerWindow : Window
         tabs.Items.Add(Tab(s.TimerTabPomodoro, BuildPomodoro()));
         tabs.Items.Add(Tab(s.TimerTabCountdown, BuildCountdown()));
         tabs.Items.Add(Tab(s.TimerTabStopwatch, BuildStopwatch()));
-        Content = tabs;
-        tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) PomodoroViewChanged?.Invoke(); };
-        IsVisibleChanged += (_, _) => PomodoroViewChanged?.Invoke();
-        StateChanged += (_, _) => PomodoroViewChanged?.Invoke();
+        // 3D の上に表示する (2026-12-18): shown while the room is on the desktop (wallpaper or mascot); MainWindow
+        // sets CanShowOnOverlay.
+        overlayButton = SecondaryButton(s.TimerToOverlay, (_, _) => OverlayRequested?.Invoke());
+        overlayButton.HorizontalAlignment = HorizontalAlignment.Right;
+        overlayButton.Margin = new Thickness(0, 0, 20, 14);
+        overlayButton.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(overlayButton, s.TimerToOverlay);
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(overlayButton, Dock.Bottom);
+        root.Children.Add(overlayButton);
+        root.Children.Add(tabs);
+        Content = root;
+        tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) Refresh(); };
+        IsVisibleChanged += (_, _) => TimersViewChanged?.Invoke();
+        StateChanged += (_, _) => TimersViewChanged?.Invoke();
 
         ticker = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = Tick };
         ticker.Tick += (_, _) => Refresh();
@@ -122,11 +145,43 @@ internal sealed class TimerWindow : Window
 
     public SettingsStrings Strings => s;
 
-    // The pomodoro is on screen in this window: shown, not minimized, its tab in front.
-    public bool ShowsPomodoro => IsVisible && WindowState != WindowState.Minimized && tabs.SelectedIndex == 0;
+    public CountdownSnapshot Countdown
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            return new CountdownSnapshot(countdownClock.Remaining(countdownLength, now), countdownLength,
+                countdownClock.IsRunning, countdownClock.Elapsed(now) > TimeSpan.Zero);
+        }
+    }
 
-    // The pomodoro tab in front (the panel on the 3D opens the window for its minutes).
-    public void ShowPomodoroTab() => tabs.SelectedIndex = 0;
+    public StopwatchSnapshot Stopwatch =>
+        new(stopwatchClock.Elapsed(DateTime.UtcNow), stopwatchClock.IsRunning, laps.Count > 0 ? laps[0] : null);
+
+    // A timer is under way (started, paused or ended and not reset): the panel on the 3D stays up for it.
+    public bool AnyStarted
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            return Pomodoro.HasStarted || countdownClock.Elapsed(now) > TimeSpan.Zero || stopwatchClock.Elapsed(now) > TimeSpan.Zero;
+        }
+    }
+
+    public TimerPage Page
+    {
+        get => (TimerPage)Math.Clamp(tabs.SelectedIndex, 0, 2);
+        set => tabs.SelectedIndex = (int)value;
+    }
+
+    public bool CanShowOnOverlay
+    {
+        get => overlayButton.Visibility == Visibility.Visible;
+        set => overlayButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // The timers are on screen in this window: shown and not minimized.
+    public bool ShowsTimers => IsVisible && WindowState != WindowState.Minimized;
 
     // From the clock: show it, in front and focused.
     public void ShowInFront()
@@ -164,7 +219,7 @@ internal sealed class TimerWindow : Window
 
     private UIElement BuildPomodoro()
     {
-        var panel = Page();
+        var panel = NewPage();
         pomodoroPhaseText.FontSize = 22;
         pomodoroPhaseText.FontWeight = FontWeights.SemiBold;
         pomodoroPhaseText.HorizontalAlignment = HorizontalAlignment.Center;
@@ -225,7 +280,7 @@ internal sealed class TimerWindow : Window
 
     private UIElement BuildCountdown()
     {
-        var panel = Page();
+        var panel = NewPage();
         panel.Children.Add(countdownTimeText);
         var input = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8) };
         input.Children.Add(countdownMinutesBox);
@@ -250,7 +305,7 @@ internal sealed class TimerWindow : Window
 
     private UIElement BuildStopwatch()
     {
-        var panel = Page();
+        var panel = NewPage();
         panel.Children.Add(stopwatchTimeText);
         panel.Children.Add(ButtonRow(stopwatchStartButton,
             SecondaryButton(s.TimerLap, (_, _) => AddLap()),
@@ -321,7 +376,7 @@ internal sealed class TimerWindow : Window
 
     // ---- countdown ----
 
-    private void ToggleCountdown()
+    public void ToggleCountdown()
     {
         DateTime now = DateTime.UtcNow;
         if (countdownClock.IsRunning) countdownClock.Pause(now);
@@ -333,6 +388,18 @@ internal sealed class TimerWindow : Window
             if (countdownLength > TimeSpan.Zero) countdownClock.Start(now);
         }
         UpdateTicker();
+        Refresh();
+    }
+
+    // − / + on the panel: a minute less or more, while the timer has not started.
+    public void AdjustCountdown(int minutes)
+    {
+        ApplyCountdownInput();
+        if (countdownClock.IsRunning || countdownClock.Elapsed(DateTime.UtcNow) > TimeSpan.Zero) return;
+        int total = Math.Clamp((int)countdownLength.TotalMinutes + minutes, 1, 999);
+        countdownLength = TimeSpan.FromMinutes(total);
+        countdownMinutesBox.Text = total.ToString();
+        countdownSecondsBox.Text = "0";
         Refresh();
     }
 
@@ -366,7 +433,7 @@ internal sealed class TimerWindow : Window
         Refresh();
     }
 
-    private void ResetCountdown()
+    public void ResetCountdown()
     {
         countdownClock.Reset();
         UpdateTicker();
@@ -375,7 +442,7 @@ internal sealed class TimerWindow : Window
 
     // ---- stopwatch ----
 
-    private void ToggleStopwatch()
+    public void ToggleStopwatch()
     {
         DateTime now = DateTime.UtcNow;
         if (stopwatchClock.IsRunning) stopwatchClock.Pause(now);
@@ -384,15 +451,16 @@ internal sealed class TimerWindow : Window
         Refresh();
     }
 
-    private void AddLap()
+    public void AddLap()
     {
         TimeSpan at = stopwatchClock.Elapsed(DateTime.UtcNow);
         if (at == TimeSpan.Zero) return;
         laps.Insert(0, s.TimerLapTemplate.Replace("{n}", (laps.Count + 1).ToString())
             .Replace("{time}", RunningClock.Format(at, roundUp: false) + "." + (at.Milliseconds / 100)));
+        Refresh();
     }
 
-    private void ResetStopwatch()
+    public void ResetStopwatch()
     {
         stopwatchClock.Reset();
         laps.Clear();
@@ -442,7 +510,7 @@ internal sealed class TimerWindow : Window
         stopwatchTimeText.Text = RunningClock.Format(stopwatchClock.Elapsed(now), roundUp: false);
         stopwatchStartButton.Content = StartLabel(stopwatchClock, now);
         UpdateTicker();
-        PomodoroChanged?.Invoke();
+        TimersChanged?.Invoke();
     }
 
     private PomodoroPhase? paintedPhase;
@@ -500,7 +568,7 @@ internal sealed class TimerWindow : Window
 
     // ---- small parts ----
 
-    private static StackPanel Page() => new() { Margin = new Thickness(6, 10, 6, 4) };
+    private static StackPanel NewPage() => new() { Margin = new Thickness(6, 10, 6, 4) };
 
     private static TabItem Tab(string header, UIElement content)
     {

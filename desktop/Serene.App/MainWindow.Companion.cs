@@ -199,7 +199,9 @@ public partial class MainWindow
         {
             timerWindow = new TimerWindow(settingsStrings);
             timerWindow.Announced += AnnounceTimer;
-            timerWindow.PomodoroViewChanged += OnTimerWindowPomodoroView;
+            timerWindow.TimersViewChanged += OnTimerWindowView;
+            timerWindow.OverlayRequested += MoveTimersToOverlay;
+            timerWindow.CanShowOnOverlay = CanShowTimersOnOverlay();
         }
         return timerWindow;
     }
@@ -217,17 +219,38 @@ public partial class MainWindow
         PresentPomodoro(TimerPresentReason.Clock);
     }
 
+    // The room is on the desktop (wallpaper or mascot), so the timers can go on the 3D.
+    private bool CanShowTimersOnOverlay() =>
+        renderer.IsRunning && runtimeLink.IsConnected &&
+        (shownDisplayMode == DisplayModes.Wallpaper || shownDisplayMode == DisplayModes.Mascot);
+
+    // 3D の上に表示する in the timer window: the shown mode's setting becomes "3D"; saving it moves the timers from
+    // the window to the panel (PresentPomodoro, SettingChanged).
+    private void MoveTimersToOverlay()
+    {
+        if (!CanShowTimersOnOverlay()) return;
+        pomodoroOverlayOpened = true;
+        pomodoroOverlayDismissed = false;
+        ResidentSettings next = shownDisplayMode == DisplayModes.Mascot
+            ? residentSettings with { TimerMascot = TimerDisplays.Overlay }
+            : residentSettings with { TimerWallpaper = TimerDisplays.Overlay };
+        ((ISettingsHost)this).SaveResidentSettings(next);
+        settingsWindow?.RefreshResident();
+        // Also when the setting was "3D" already (the window opened with 詳細): the window goes, the panel comes.
+        PresentPomodoro(TimerPresentReason.Clock);
+    }
+
     private TimerPlacement CurrentTimerPlacement() =>
         TimerPlacementPolicy.For(renderer.IsRunning && runtimeLink.IsConnected, shownDisplayMode, residentSettings);
 
     private enum TimerPresentReason { Clock, PhaseEnded, DisplayChanged, SettingChanged, WindowLeft }
 
-    // The user opened the pomodoro in the window (詳細, its tab): the panel goes. The window closed, minimized or
-    // turned to another tab: the panel comes back where this mode wants it.
-    private void OnTimerWindowPomodoroView()
+    // The timers are in one place: the window opened (詳細) hides the panel; the window closed or minimized brings
+    // the panel back where this mode wants it (the panel shows the timer of the window's tab, TimerWindow.Page).
+    private void OnTimerWindowView()
     {
         if (presentingPomodoro || isClosed || timerWindow is null) return;
-        if (timerWindow.ShowsPomodoro) pomodoroOverlay?.HidePanel();
+        if (timerWindow.ShowsTimers) pomodoroOverlay?.HidePanel();
         else PresentPomodoro(TimerPresentReason.WindowLeft);
     }
 
@@ -246,6 +269,7 @@ public partial class MainWindow
         TimerPlacement placement = CurrentTimerPlacement();
         TimerPlacement? previous = lastTimerPlacement;
         lastTimerPlacement = placement;
+        if (timerWindow is not null) timerWindow.CanShowOnOverlay = CanShowTimersOnOverlay();
         if (placement == TimerPlacement.Window)
         {
             bool panelWasShown = pomodoroOverlay?.IsVisible == true;
@@ -255,26 +279,25 @@ public partial class MainWindow
             {
                 // The pomodoro was on the 3D (setting or display changed to the window): the window comes to the
                 // front, above the settings window that changed it.
-                timerWindow.ShowPomodoroTab();
                 timerWindow.ShowInFront();
             }
             else if (reason == TimerPresentReason.PhaseEnded)
             {
-                // A phase ended: the window comes up without taking the keyboard from the app the user is in.
-                timerWindow?.ShowPomodoroTab();
+                // A phase or the timer ended (AnnounceTimer turned to its tab): the window comes up without taking
+                // the keyboard from the app the user is in.
                 timerWindow?.ShowWithoutFocus();
             }
             return;
         }
 
         if (reason == TimerPresentReason.PhaseEnded) pomodoroOverlayDismissed = false;
-        bool wanted = !pomodoroOverlayDismissed && (pomodoroOverlayOpened || timerWindow?.Pomodoro.HasStarted == true);
+        bool wanted = !pomodoroOverlayDismissed && (pomodoroOverlayOpened || timerWindow?.AnyStarted == true);
         if (!wanted)
         {
             pomodoroOverlay?.HidePanel();
             return;
         }
-        if (timerWindow?.ShowsPomodoro == true)
+        if (timerWindow?.ShowsTimers == true)
         {
             // Never in both places. The clock, or this mode turning from the window to the 3D, moves it to the
             // panel; otherwise (詳細 opened it, a phase ended in it) it stays in the window.
@@ -297,9 +320,7 @@ public partial class MainWindow
             };
             pomodoroOverlay.DetailsRequested += () =>
             {
-                TimerWindow window = EnsureTimerWindow();
-                window.ShowPomodoroTab();
-                window.ShowInFront();
+                EnsureTimerWindow().ShowInFront();
             };
             // ウィンドウで表示する (mascot): the mascot's setting becomes "window"; saving it moves the pomodoro to
             // the window in front and takes the panel away (PresentPomodoro, SettingChanged).
@@ -333,8 +354,10 @@ public partial class MainWindow
     private void AnnounceTimer(string line, TimerKind kind)
     {
         SystemSounds.Exclamation.Play();
-        if (kind == TimerKind.Pomodoro) PresentPomodoro(TimerPresentReason.PhaseEnded);
-        else timerWindow?.ShowWithoutFocus();
+        // The timer that ended comes to the front: the window's tab and the panel's page.
+        if (timerWindow is not null)
+            timerWindow.Page = kind == TimerKind.Pomodoro ? TimerPage.Pomodoro : TimerPage.Countdown;
+        PresentPomodoro(TimerPresentReason.PhaseEnded);
         if (renderer.IsRunning) SayLine(line, Expressions.Happy);
     }
 

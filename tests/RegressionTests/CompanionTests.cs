@@ -188,7 +188,7 @@ static class CompanionTests
         }
 
         SettingsStrings s = SettingsStrings.Default;
-        Check(s.ResidentTimerDisplayTitle == "ポモドーロタイマーの表示" && s.TimerSetsTemplate.Contains("{done}"), "strings");
+        Check(s.ResidentTimerDisplayTitle == "タイマーの表示" && s.TimerNextPage == "次のタイマー" && s.TimerSetsTemplate.Contains("{done}"), "strings");
         JObject json = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Strings", "Settings.ja.json")));
         Check(json["residentTimerOverlay"] is not null && json["timerOpenWindow"] is not null && json["timerHide"] is not null, "keys in the JSON");
         Check(json["timerSetCount"] is not null && json["timerToWindow"] is not null && json["timerMinimize"] is not null &&

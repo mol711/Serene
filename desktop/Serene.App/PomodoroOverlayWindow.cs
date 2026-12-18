@@ -16,6 +16,10 @@ namespace Serene.Desktop;
 // - mascot: 小さく表示する (only the time and start/pause; the same button brings it back), ウィンドウで表示する
 //   (the mascot's setting becomes "window") and × (消す).
 // It never takes the focus (DesktopOverlayWindow), so typing in another app goes on while it is used.
+// 2026-12-18: the timer and the stopwatch are on it too, one page at a time, turned with the arrows at both sides of
+// the dial (the page is the timer window's tab, TimerWindow.Page). Timer: the time left on the ring, start, a minute
+// less or more (before it starts) and reset. Stopwatch: the time, the ring going round once a minute, the last lap,
+// start, lap and reset.
 internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
 {
     private const string GlyphNext = "\uE893";
@@ -25,10 +29,16 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
     private const string GlyphMinimize = "\uE921";
     private const string GlyphRestore = "\uE740";
     private const string GlyphWindow = "\uE737";
+    private const string GlyphPrevious = "\uE76B";
+    private const string GlyphNextPage = "\uE76C";
+    private const string GlyphMinus = "\uE738";
+    private const string GlyphPlus = "\uE710";
+    private const string GlyphLap = "\uE7C1";
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
     private readonly TimerWindow timer;
     private readonly SettingsStrings s;
-    private readonly TextBlock phaseText = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock phaseText = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 6, 0) };
     private readonly TextBlock timeText = new() { FontSize = 32, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock setsText = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly PomodoroRing ring = new() { Width = 132, Height = 132, StrokeWidth = 7 };
@@ -38,6 +48,9 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
     private readonly TextBlock startLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Button skipButton;
     private readonly Button resetButton;
+    private readonly Button minusButton;
+    private readonly Button plusButton;
+    private readonly Button lapButton;
     private readonly Button moreButton;
     private readonly Button minimizeButton;
     private readonly Button windowButton;
@@ -50,6 +63,7 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
     private readonly TextBlock miniTime = new() { FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly Button miniStartButton;
 
+    private TimerPage? paintedPage;
     private PomodoroPhase? paintedPhase;
     private Color? paintedGlow;
     private (int X, int Y, bool Topmost)? placedAt;
@@ -78,10 +92,13 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
 
         startButton = new Button { Content = StartContent(), MinWidth = 96, Padding = new Thickness(12, 7, 12, 7), Focusable = false };
         if (Application.Current?.TryFindResource("ChatSendButtonStyle") is Style primary) startButton.Style = primary;
-        startButton.Click += (_, _) => timer.TogglePomodoro();
+        startButton.Click += (_, _) => ToggleShown();
         skipButton = IconButton(GlyphNext, s.TimerSkip, () => timer.SkipPomodoroPhase());
-        resetButton = IconButton(GlyphReset, s.TimerReset, () => timer.ResetPomodoro());
-        miniStartButton = IconButton("", s.TimerStart, () => timer.TogglePomodoro());
+        minusButton = IconButton(GlyphMinus, s.TimerMinusMinute, () => timer.AdjustCountdown(-1));
+        plusButton = IconButton(GlyphPlus, s.TimerPlusMinute, () => timer.AdjustCountdown(1));
+        lapButton = IconButton(GlyphLap, s.TimerLap, () => timer.AddLap());
+        resetButton = IconButton(GlyphReset, s.TimerReset, ResetShown);
+        miniStartButton = IconButton("", s.TimerStart, ToggleShown);
 
         // Header: phase on the left, the mode's buttons on the right (DockPanel: the last added Right goes leftmost).
         var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
@@ -105,15 +122,30 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
         inside.Children.Add(dots);
         dial.Children.Add(inside);
 
+        // The arrows at both ends turn the page (pomodoro → timer → stopwatch, round).
+        var middle = new DockPanel { LastChildFill = true };
+        Button previous = IconButton(GlyphPrevious, s.TimerPreviousPage, () => Turn(-1), small: true);
+        Button next = IconButton(GlyphNextPage, s.TimerNextPage, () => Turn(1), small: true);
+        previous.VerticalAlignment = next.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(previous, Dock.Left);
+        DockPanel.SetDock(next, Dock.Right);
+        middle.Children.Add(previous);
+        middle.Children.Add(next);
+        middle.Children.Add(dial);
+
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         startButton.Margin = new Thickness(0, 0, 8, 0);
-        skipButton.Margin = new Thickness(0, 0, 6, 0);
+        foreach (Button button in new[] { skipButton, minusButton, plusButton, lapButton })
+            button.Margin = new Thickness(0, 0, 6, 0);
         buttons.Children.Add(startButton);
         buttons.Children.Add(skipButton);
+        buttons.Children.Add(minusButton);
+        buttons.Children.Add(plusButton);
+        buttons.Children.Add(lapButton);
         buttons.Children.Add(resetButton);
 
         fullBody.Children.Add(header);
-        fullBody.Children.Add(dial);
+        fullBody.Children.Add(middle);
         fullBody.Children.Add(buttons);
 
         Button restore = IconButton(GlyphRestore, s.TimerRestore, () => SetMinimized(false), small: true);
@@ -145,8 +177,8 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
         Content = panel;
         ApplyForm();
 
-        timer.PomodoroChanged += Refresh;
-        Closed += (_, _) => timer.PomodoroChanged -= Refresh;
+        timer.TimersChanged += Refresh;
+        Closed += (_, _) => timer.TimersChanged -= Refresh;
         Refresh();
     }
 
@@ -188,38 +220,123 @@ internal sealed class PomodoroOverlayWindow : DesktopOverlayWindow
     {
         fullBody.Visibility = minimized ? Visibility.Collapsed : Visibility.Visible;
         miniBody.Visibility = minimized ? Visibility.Visible : Visibility.Collapsed;
-        panel.Width = minimized ? double.NaN : 232;
+        panel.Width = minimized ? double.NaN : 252;
         panel.Padding = minimized ? new Thickness(12, 6, 8, 6) : new Thickness(14, 10, 14, 14);
         moreButton.Visibility = mascotButtons ? Visibility.Collapsed : Visibility.Visible;
         windowButton.Visibility = mascotButtons ? Visibility.Visible : Visibility.Collapsed;
         minimizeButton.Visibility = mascotButtons ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void Turn(int step)
+    {
+        timer.Page = (TimerPage)(((int)timer.Page + step + 3) % 3);
+    }
+
+    private void ToggleShown()
+    {
+        switch (timer.Page)
+        {
+            case TimerPage.Countdown: timer.ToggleCountdown(); break;
+            case TimerPage.Stopwatch: timer.ToggleStopwatch(); break;
+            default: timer.TogglePomodoro(); break;
+        }
+    }
+
+    private void ResetShown()
+    {
+        switch (timer.Page)
+        {
+            case TimerPage.Countdown: timer.ResetCountdown(); break;
+            case TimerPage.Stopwatch: timer.ResetStopwatch(); break;
+            default: timer.ResetPomodoro(); break;
+        }
+    }
+
     private void Refresh()
     {
-        PomodoroSnapshot p = timer.Pomodoro;
-        phaseText.Text = TimerWindow.PhaseName(s, p.Phase, p.IsFinished);
-        timeText.Text = RunningClock.Format(p.Remaining, roundUp: true);
-        miniTime.Text = timeText.Text;
-        ring.Progress = p.Length > TimeSpan.Zero ? p.Remaining.TotalMilliseconds / p.Length.TotalMilliseconds : 0;
-        setsText.Text = TimerWindow.SetsText(s, p.SetsDone, p.SetsPerRound);
-        startMark.Content = p.IsRunning ? PauseMark(10) : PlayMark(10);
-        startLabel.Text = p.IsRunning ? s.TimerPause : p.HasStarted && !p.IsFinished && p.Remaining < p.Length ? s.TimerResume : s.TimerStart;
-        AutomationProperties.SetName(startButton, startLabel.Text);
-        miniStartButton.Content = p.IsRunning ? PauseMark(9) : PlayMark(9);
-        miniStartButton.ToolTip = startLabel.Text;
-        AutomationProperties.SetName(miniStartButton, startLabel.Text);
+        TimerPage page = timer.Page;
+        string title, time, sub, start;
+        double progress;
+        bool running;
+        // The timer and the stopwatch use the work's accent (the theme's gold).
+        PomodoroPhase accent = PomodoroPhase.Work;
+        bool adjustable = false;
+        switch (page)
+        {
+            case TimerPage.Countdown:
+            {
+                CountdownSnapshot c = timer.Countdown;
+                title = s.TimerTabCountdown;
+                time = RunningClock.Format(c.Remaining, roundUp: true);
+                sub = "/ " + RunningClock.Format(c.Length, roundUp: true);
+                progress = c.Length > TimeSpan.Zero ? c.Remaining.TotalMilliseconds / c.Length.TotalMilliseconds : 0;
+                running = c.IsRunning;
+                start = running ? s.TimerPause : c.HasStarted && c.Remaining > TimeSpan.Zero ? s.TimerResume : s.TimerStart;
+                // − / + only before the timer starts (afterwards reset first).
+                adjustable = !c.IsRunning && !c.HasStarted;
+                break;
+            }
+            case TimerPage.Stopwatch:
+            {
+                StopwatchSnapshot w = timer.Stopwatch;
+                title = s.TimerTabStopwatch;
+                time = RunningClock.Format(w.Elapsed, roundUp: false);
+                sub = w.LastLap ?? "";
+                progress = w.Elapsed > TimeSpan.Zero ? (w.Elapsed.TotalMilliseconds % Minute.TotalMilliseconds) / Minute.TotalMilliseconds : 0;
+                running = w.IsRunning;
+                start = running ? s.TimerPause : w.Elapsed > TimeSpan.Zero ? s.TimerResume : s.TimerStart;
+                lapButton.IsEnabled = w.Elapsed > TimeSpan.Zero;
+                break;
+            }
+            default:
+            {
+                PomodoroSnapshot p = timer.Pomodoro;
+                title = TimerWindow.PhaseName(s, p.Phase, p.IsFinished);
+                time = RunningClock.Format(p.Remaining, roundUp: true);
+                sub = TimerWindow.SetsText(s, p.SetsDone, p.SetsPerRound);
+                progress = p.Length > TimeSpan.Zero ? p.Remaining.TotalMilliseconds / p.Length.TotalMilliseconds : 0;
+                running = p.IsRunning;
+                start = p.IsRunning ? s.TimerPause : p.HasStarted && !p.IsFinished && p.Remaining < p.Length ? s.TimerResume : s.TimerStart;
+                accent = p.Phase;
+                TimerWindow.FillDots(dots, p.SetsDone, p.SetsPerRound, p.Phase, p.SetsPerRound > 6 ? 5 : 7);
+                break;
+            }
+        }
 
-        TimerWindow.FillDots(dots, p.SetsDone, p.SetsPerRound, p.Phase, p.SetsPerRound > 6 ? 5 : 7);
-        Color glow = PomodoroAccent.GlowColor(p.Phase);
-        if (paintedPhase == p.Phase && paintedGlow == glow) return;
-        paintedPhase = p.Phase;
+        phaseText.Text = title;
+        timeText.Text = time;
+        miniTime.Text = time;
+        setsText.Text = sub;
+        setsText.Visibility = sub.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ring.Progress = progress;
+        startMark.Content = running ? PauseMark(10) : PlayMark(10);
+        startLabel.Text = start;
+        AutomationProperties.SetName(startButton, start);
+        miniStartButton.Content = running ? PauseMark(9) : PlayMark(9);
+        miniStartButton.ToolTip = start;
+        AutomationProperties.SetName(miniStartButton, start);
+
+        if (paintedPage != page)
+        {
+            paintedPage = page;
+            dots.Visibility = page == TimerPage.Pomodoro ? Visibility.Visible : Visibility.Collapsed;
+            skipButton.Visibility = page == TimerPage.Pomodoro ? Visibility.Visible : Visibility.Collapsed;
+            lapButton.Visibility = page == TimerPage.Stopwatch ? Visibility.Visible : Visibility.Collapsed;
+            // Long times (an hour and more) get a smaller size so they stay inside the ring.
+            paintedPhase = null;
+        }
+        timeText.FontSize = time.Length > 5 ? 26 : 32;
+        minusButton.Visibility = plusButton.Visibility = page == TimerPage.Countdown && adjustable ? Visibility.Visible : Visibility.Collapsed;
+
+        Color glow = PomodoroAccent.GlowColor(accent);
+        if (paintedPhase == accent && paintedGlow == glow) return;
+        paintedPhase = accent;
         paintedGlow = glow;
-        PomodoroAccent.Apply(phaseText, TextBlock.ForegroundProperty, p.Phase);
-        PomodoroAccent.Apply(timeText, TextBlock.ForegroundProperty, p.Phase);
-        PomodoroAccent.Apply(miniTime, TextBlock.ForegroundProperty, p.Phase);
-        PomodoroAccent.Apply(miniDot, System.Windows.Shapes.Shape.FillProperty, p.Phase);
-        PomodoroAccent.Apply(ring, PomodoroRing.RingBrushProperty, p.Phase);
+        PomodoroAccent.Apply(phaseText, TextBlock.ForegroundProperty, accent);
+        PomodoroAccent.Apply(timeText, TextBlock.ForegroundProperty, accent);
+        PomodoroAccent.Apply(miniTime, TextBlock.ForegroundProperty, accent);
+        PomodoroAccent.Apply(miniDot, System.Windows.Shapes.Shape.FillProperty, accent);
+        PomodoroAccent.Apply(ring, PomodoroRing.RingBrushProperty, accent);
         timeText.Effect = PomodoroAccent.Glow(glow, 8, 0.3);
         ring.Effect = PomodoroAccent.Glow(glow, 10, 0.45);
     }
