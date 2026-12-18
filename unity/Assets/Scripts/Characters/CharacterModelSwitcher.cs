@@ -175,7 +175,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
         if (disposed || isApplyingRoster || isSwitchingModel) return false;
         if (orderedSlots.Count <= 1) return false;
 
-        if (currentActions == null || !currentActions.IsStandingIdle)
+        if (currentActions == null || !currentActions.IsStandingFree)
         {
             Debug.LogWarning("モデルを切り替えられません。立って待機している状態（Idle）のときに押してください。", currentActions);
             return false;
@@ -186,6 +186,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
         {
             int candidate = (start + offset) % orderedSlots.Count;
             if (!orderedSlots[candidate].IsLoaded) continue;
+            currentActions.CancelAmbientGesture();
             if (TrySwitchToIndex(candidate, saveSelection: true, allowNonIdle: false, notifyModelChanged: true))
             {
                 hasUserSwitched = true;
@@ -208,7 +209,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
             GetCurrentModelId(),
             CollectOrderedModelIds(),
             isApplyingRoster || isSwitchingModel,
-            currentActions != null && currentActions.IsStandingIdle);
+            currentActions != null && currentActions.IsStandingFree);
 
         if (decision != ModelSetDecision.Switch)
             return decision;
@@ -217,6 +218,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
         if (targetIndex < 0)
             return ModelSetDecision.NotPossible;
 
+        currentActions.CancelAmbientGesture();
         if (!TrySwitchToIndex(targetIndex, saveSelection: true, allowNonIdle: false, notifyModelChanged: false))
             return ModelSetDecision.NotPossible;
 
