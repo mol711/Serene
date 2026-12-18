@@ -71,6 +71,8 @@ internal sealed class TimerWindow : Window
     public event Action<string, TimerKind>? Announced;
     // After every redraw (each tick while a timer runs, and every button).
     public event Action? PomodoroChanged;
+    // ShowsPomodoro may have changed: the window was shown, hidden, minimized or restored, or another tab came up.
+    public event Action? PomodoroViewChanged;
 
     public TimerWindow(SettingsStrings strings)
     {
@@ -98,6 +100,9 @@ internal sealed class TimerWindow : Window
         tabs.Items.Add(Tab(s.TimerTabCountdown, BuildCountdown()));
         tabs.Items.Add(Tab(s.TimerTabStopwatch, BuildStopwatch()));
         Content = tabs;
+        tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) PomodoroViewChanged?.Invoke(); };
+        IsVisibleChanged += (_, _) => PomodoroViewChanged?.Invoke();
+        StateChanged += (_, _) => PomodoroViewChanged?.Invoke();
 
         ticker = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = Tick };
         ticker.Tick += (_, _) => Refresh();
@@ -116,6 +121,9 @@ internal sealed class TimerWindow : Window
     }
 
     public SettingsStrings Strings => s;
+
+    // The pomodoro is on screen in this window: shown, not minimized, its tab in front.
+    public bool ShowsPomodoro => IsVisible && WindowState != WindowState.Minimized && tabs.SelectedIndex == 0;
 
     // The pomodoro tab in front (the panel on the 3D opens the window for its minutes).
     public void ShowPomodoroTab() => tabs.SelectedIndex = 0;
