@@ -8,7 +8,8 @@ using Serene.Shared.Contract;
 
 namespace Serene.Desktop.Settings;
 
-// "起動と終了": start with Windows, close button behavior, starting 3D with Serene, and how the 3D is shown.
+// "起動と終了": start with Windows, close button behavior, starting 3D with Serene, how the 3D is shown, and how the
+// pomodoro timer is shown in the wallpaper and the mascot (a window or a panel on the 3D).
 // Each change is saved immediately.
 public partial class ResidentSectionView : UserControl
 {
@@ -43,6 +44,10 @@ public partial class ResidentSectionView : UserControl
             PowerQuitRadio.IsChecked = state.PowerAction == PowerActions.QuitSerene;
             PowerToggleRadio.IsChecked = state.PowerAction == PowerActions.ToggleDisplay;
             TextEditorTextBox.Text = state.TextEditor;
+            TimerWallpaperOverlayRadio.IsChecked = state.TimerWallpaper == TimerDisplays.Overlay;
+            TimerWallpaperWindowRadio.IsChecked = state.TimerWallpaper != TimerDisplays.Overlay;
+            TimerMascotOverlayRadio.IsChecked = state.TimerMascot == TimerDisplays.Overlay;
+            TimerMascotWindowRadio.IsChecked = state.TimerMascot != TimerDisplays.Overlay;
         }
         finally
         {
@@ -76,6 +81,14 @@ public partial class ResidentSectionView : UserControl
         TextEditorResetButton.Content = s.ResidentTextEditorReset;
         TextEditorHintText.Text = s.ResidentTextEditorHint;
         ClockHintText.Text = s.ResidentClockHint;
+        TimerDisplayTitleText.Text = s.ResidentTimerDisplayTitle;
+        TimerWallpaperLabelText.Text = s.ResidentTimerWallpaperLabel;
+        TimerMascotLabelText.Text = s.ResidentTimerMascotLabel;
+        TimerWallpaperOverlayRadio.Content = s.ResidentTimerOverlay;
+        TimerMascotOverlayRadio.Content = s.ResidentTimerOverlay;
+        TimerWallpaperWindowRadio.Content = s.ResidentTimerWindow;
+        TimerMascotWindowRadio.Content = s.ResidentTimerWindow;
+        TimerDisplayHintText.Text = s.ResidentTimerDisplayHint;
         AutomationProperties.SetName(TextEditorTextBox, s.ResidentTextEditorTitle);
     }
 
@@ -136,7 +149,9 @@ public partial class ResidentSectionView : UserControl
                 : PowerQuitRadio.IsChecked == true ? PowerActions.QuitSerene
                 : PowerToggleRadio.IsChecked == true ? PowerActions.ToggleDisplay
                 : PowerActions.Menu,
-            TextEditor = TextEditorLauncher.Normalize(TextEditorTextBox.Text)
+            TextEditor = TextEditorLauncher.Normalize(TextEditorTextBox.Text),
+            TimerWallpaper = TimerWallpaperWindowRadio.IsChecked == true ? TimerDisplays.Window : TimerDisplays.Overlay,
+            TimerMascot = TimerMascotWindowRadio.IsChecked == true ? TimerDisplays.Window : TimerDisplays.Overlay
         }));
     }
 

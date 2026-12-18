@@ -107,6 +107,7 @@ public partial class MainWindow
         shownWallpaperMonitor = null;
         mascotBubble?.SetMascotRunning(false);
         HideDesktopIcons();
+        PresentPomodoro(TimerPresentReason.DisplayChanged);
         wallpaper.Restore();
     }
 }

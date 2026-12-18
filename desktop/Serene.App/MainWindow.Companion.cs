@@ -12,6 +12,8 @@ namespace Serene.Desktop;
 //   settings (room.touched, contract version 1.11).
 // Lines are shown in the speech bubble next to the character (every display mode) and read aloud when voice output
 // is on. They are not added to the chat history.
+// - 2026-12-18: the pomodoro is shown in its window or as a panel on the 3D, chosen per mode in the settings
+//   (TimerPlacementPolicy): top right of the wallpaper's monitor, or top right of the monitor the mascot is on.
 public partial class MainWindow
 {
     // The display mode settles (and the mosaic ends) before the character speaks.
@@ -29,6 +31,18 @@ public partial class MainWindow
     private DispatcherTimer? greetingTimer;
     private bool farewellInProgress;
     private TimerWindow? timerWindow;
+    private PomodoroOverlayWindow? pomodoroOverlay;
+    // The panel on the 3D was asked for (the clock) and not hidden with × since; a started pomodoro shows it too.
+    private bool pomodoroOverlayOpened;
+    private bool pomodoroOverlayDismissed;
+    // The middle of the last mascot box seen (room.mascotBox comes only while the cursor is on the character): the
+    // panel goes to that monitor. Null: the primary monitor.
+    private (int X, int Y)? lastMascotPoint;
+    private const int PomodoroOverlayMargin = 16;
+    // The pomodoro is in one place at a time, the window or the panel (2026-12-18). The placement of the last
+    // presentation tells a change to the 3D from a room state that changed nothing.
+    private TimerPlacement? lastTimerPlacement;
+    private bool presentingPomodoro;
 
     private void StartCompanions()
     {
@@ -179,27 +193,179 @@ public partial class MainWindow
         SayLine(settingsStrings.CompanionEditorFailed, Expressions.Sad);
     }
 
-    private void ShowTimerWindow()
+    private TimerWindow EnsureTimerWindow()
     {
         if (timerWindow is null)
         {
             timerWindow = new TimerWindow(settingsStrings);
             timerWindow.Announced += AnnounceTimer;
+            timerWindow.TimersViewChanged += OnTimerWindowView;
+            timerWindow.OverlayRequested += MoveTimersToOverlay;
+            timerWindow.CanShowOnOverlay = CanShowTimersOnOverlay();
         }
-        timerWindow.ShowInFront();
+        return timerWindow;
     }
 
-    // A countdown or a pomodoro phase ended: a sound, the window comes up, and the character says it.
-    private void AnnounceTimer(string line)
+    // The clock in the wallpaper: the timer window, or the pomodoro on the 3D when that is this mode's setting.
+    private void ShowTimerWindow()
+    {
+        if (CurrentTimerPlacement() == TimerPlacement.Window)
+        {
+            EnsureTimerWindow().ShowInFront();
+            return;
+        }
+        pomodoroOverlayOpened = true;
+        pomodoroOverlayDismissed = false;
+        PresentPomodoro(TimerPresentReason.Clock);
+    }
+
+    // The room is on the desktop (wallpaper or mascot), so the timers can go on the 3D.
+    private bool CanShowTimersOnOverlay() =>
+        renderer.IsRunning && runtimeLink.IsConnected &&
+        (shownDisplayMode == DisplayModes.Wallpaper || shownDisplayMode == DisplayModes.Mascot);
+
+    // 3D の上に表示する in the timer window: the shown mode's setting becomes "3D"; saving it moves the timers from
+    // the window to the panel (PresentPomodoro, SettingChanged).
+    private void MoveTimersToOverlay()
+    {
+        if (!CanShowTimersOnOverlay()) return;
+        pomodoroOverlayOpened = true;
+        pomodoroOverlayDismissed = false;
+        ResidentSettings next = shownDisplayMode == DisplayModes.Mascot
+            ? residentSettings with { TimerMascot = TimerDisplays.Overlay }
+            : residentSettings with { TimerWallpaper = TimerDisplays.Overlay };
+        ((ISettingsHost)this).SaveResidentSettings(next);
+        settingsWindow?.RefreshResident();
+        // Also when the setting was "3D" already (the window opened with 詳細): the window goes, the panel comes.
+        PresentPomodoro(TimerPresentReason.Clock);
+    }
+
+    private TimerPlacement CurrentTimerPlacement() =>
+        TimerPlacementPolicy.For(renderer.IsRunning && runtimeLink.IsConnected, shownDisplayMode, residentSettings);
+
+    private enum TimerPresentReason { Clock, PhaseEnded, DisplayChanged, SettingChanged, WindowLeft }
+
+    // The timers are in one place: the window opened (詳細) hides the panel; the window closed or minimized brings
+    // the panel back where this mode wants it (the panel shows the timer of the window's tab, TimerWindow.Page).
+    private void OnTimerWindowView()
+    {
+        if (presentingPomodoro || isClosed || timerWindow is null) return;
+        if (timerWindow.ShowsTimers) pomodoroOverlay?.HidePanel();
+        else PresentPomodoro(TimerPresentReason.WindowLeft);
+    }
+
+    // Shows the pomodoro where the shown mode wants it. From the clock, a phase end, every display change (and mascot
+    // state) and the setting. The panel stays where it is when nothing moved.
+    private void PresentPomodoro(TimerPresentReason reason)
+    {
+        if (isClosed || presentingPomodoro) return;
+        presentingPomodoro = true;
+        try { PresentPomodoroCore(reason); }
+        finally { presentingPomodoro = false; }
+    }
+
+    private void PresentPomodoroCore(TimerPresentReason reason)
+    {
+        TimerPlacement placement = CurrentTimerPlacement();
+        TimerPlacement? previous = lastTimerPlacement;
+        lastTimerPlacement = placement;
+        if (timerWindow is not null) timerWindow.CanShowOnOverlay = CanShowTimersOnOverlay();
+        if (placement == TimerPlacement.Window)
+        {
+            bool panelWasShown = pomodoroOverlay?.IsVisible == true;
+            // The panel never stays on the 3D when this mode uses the window (2026-12-18).
+            pomodoroOverlay?.HidePanel();
+            if (panelWasShown && timerWindow is not null)
+            {
+                // The pomodoro was on the 3D (setting or display changed to the window): the window comes to the
+                // front, above the settings window that changed it.
+                timerWindow.ShowInFront();
+            }
+            else if (reason == TimerPresentReason.PhaseEnded)
+            {
+                // A phase or the timer ended (AnnounceTimer turned to its tab): the window comes up without taking
+                // the keyboard from the app the user is in.
+                timerWindow?.ShowWithoutFocus();
+            }
+            return;
+        }
+
+        if (reason == TimerPresentReason.PhaseEnded) pomodoroOverlayDismissed = false;
+        bool wanted = !pomodoroOverlayDismissed && (pomodoroOverlayOpened || timerWindow?.AnyStarted == true);
+        if (!wanted)
+        {
+            pomodoroOverlay?.HidePanel();
+            return;
+        }
+        if (timerWindow?.ShowsTimers == true)
+        {
+            // Never in both places. The clock, or this mode turning from the window to the 3D, moves it to the
+            // panel; otherwise (詳細 opened it, a phase ended in it) it stays in the window.
+            if (reason == TimerPresentReason.Clock || previous == TimerPlacement.Window)
+                timerWindow.Hide();
+            else
+            {
+                pomodoroOverlay?.HidePanel();
+                return;
+            }
+        }
+        if (pomodoroOverlay is null)
+        {
+            pomodoroOverlay = new PomodoroOverlayWindow(EnsureTimerWindow());
+            pomodoroOverlay.HideRequested += () =>
+            {
+                pomodoroOverlayOpened = false;
+                pomodoroOverlayDismissed = true;
+                pomodoroOverlay?.HidePanel();
+            };
+            pomodoroOverlay.DetailsRequested += () =>
+            {
+                EnsureTimerWindow().ShowInFront();
+            };
+            // ウィンドウで表示する (mascot): the mascot's setting becomes "window"; saving it moves the pomodoro to
+            // the window in front and takes the panel away (PresentPomodoro, SettingChanged).
+            pomodoroOverlay.WindowRequested += () =>
+            {
+                ((ISettingsHost)this).SaveResidentSettings(residentSettings with { TimerMascot = TimerDisplays.Window });
+                settingsWindow?.RefreshResident();
+            };
+        }
+
+        int left, top, right, bottom;
+        RoomState? room = runtimeLink.IsConnected ? runtimeLink.State?.Room : null;
+        if (placement == TimerPlacement.WallpaperOverlay && room?.WallpaperMonitor is ScreenRect monitor)
+            DesktopOverlayWindow.WorkAreaOf(monitor.X, monitor.Y, monitor.Width, monitor.Height, out left, out top, out right, out bottom);
+        else if (placement == TimerPlacement.MascotOverlay && lastMascotPoint is (int x, int y))
+            DesktopOverlayWindow.WorkAreaAround(x, y, out left, out top, out right, out bottom);
+        else
+            DesktopOverlayWindow.PrimaryWorkArea(out left, out top, out right, out bottom);
+        pomodoroOverlay.ShowTopRight(right - PomodoroOverlayMargin, top + PomodoroOverlayMargin,
+            topmost: placement == TimerPlacement.MascotOverlay, mascot: placement == TimerPlacement.MascotOverlay);
+    }
+
+    // From every room state of the mascot: remember the monitor the character is on.
+    private void NoteMascotBox(RoomState? room)
+    {
+        if (room?.MascotBox is { Width: > 0, Height: > 0 } box)
+            lastMascotPoint = (box.X + box.Width / 2, box.Y + box.Height / 2);
+    }
+
+    // A countdown or a pomodoro phase ended: a sound, the timer comes up, and the character says it.
+    private void AnnounceTimer(string line, TimerKind kind)
     {
         SystemSounds.Exclamation.Play();
-        timerWindow?.ShowWithoutFocus();
+        // The timer that ended comes to the front: the window's tab and the panel's page.
+        if (timerWindow is not null)
+            timerWindow.Page = kind == TimerKind.Pomodoro ? TimerPage.Pomodoro : TimerPage.Countdown;
+        PresentPomodoro(TimerPresentReason.PhaseEnded);
         if (renderer.IsRunning) SayLine(line, Expressions.Happy);
     }
 
     private void CloseCompanions()
     {
         greetingTimer?.Stop();
+        pomodoroOverlay?.Close();
+        pomodoroOverlay = null;
         timerWindow?.CloseForExit();
         timerWindow = null;
     }

@@ -85,6 +85,57 @@
 
         <Border Style="{StaticResource SettingsDevCardStyle}">
             <StackPanel>
+                <TextBlock x:Name="TimerDisplayTitleText"
+                           Style="{StaticResource SettingsSubheadingTextStyle}" />
+                <TextBlock x:Name="TimerWallpaperLabelText"
+                           FontSize="{StaticResource SettingsBodyFontSize}"
+                           Foreground="{StaticResource SettingsValueTextBrush}"
+                           Margin="0,2,0,2" />
+                <WrapPanel Margin="20,0,0,6">
+                    <RadioButton x:Name="TimerWallpaperOverlayRadio"
+                                 GroupName="TimerWallpaper"
+                                 AutomationProperties.AutomationId="TimerWallpaperOverlayRadio"
+                                 FontSize="{StaticResource SettingsBodyFontSize}"
+                                 Foreground="{StaticResource SettingsValueTextBrush}"
+                                 Margin="0,0,16,0"
+                                 Checked="ResidentOption_Changed" />
+                    <RadioButton x:Name="TimerWallpaperWindowRadio"
+                                 GroupName="TimerWallpaper"
+                                 AutomationProperties.AutomationId="TimerWallpaperWindowRadio"
+                                 FontSize="{StaticResource SettingsBodyFontSize}"
+                                 Foreground="{StaticResource SettingsValueTextBrush}"
+                                 Margin="0,0,16,0"
+                                 Checked="ResidentOption_Changed" />
+                </WrapPanel>
+                <TextBlock x:Name="TimerMascotLabelText"
+                           FontSize="{StaticResource SettingsBodyFontSize}"
+                           Foreground="{StaticResource SettingsValueTextBrush}"
+                           Margin="0,2,0,2" />
+                <WrapPanel Margin="20,0,0,6">
+                    <RadioButton x:Name="TimerMascotOverlayRadio"
+                                 GroupName="TimerMascot"
+                                 AutomationProperties.AutomationId="TimerMascotOverlayRadio"
+                                 FontSize="{StaticResource SettingsBodyFontSize}"
+                                 Foreground="{StaticResource SettingsValueTextBrush}"
+                                 Margin="0,0,16,0"
+                                 Checked="ResidentOption_Changed" />
+                    <RadioButton x:Name="TimerMascotWindowRadio"
+                                 GroupName="TimerMascot"
+                                 AutomationProperties.AutomationId="TimerMascotWindowRadio"
+                                 FontSize="{StaticResource SettingsBodyFontSize}"
+                                 Foreground="{StaticResource SettingsValueTextBrush}"
+                                 Margin="0,0,16,0"
+                                 Checked="ResidentOption_Changed" />
+                </WrapPanel>
+                <TextBlock x:Name="TimerDisplayHintText"
+                           Style="{StaticResource SettingsMutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="{StaticResource SettingsFormHintMargin}" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource SettingsDevCardStyle}">
+            <StackPanel>
                 <TextBlock x:Name="PowerTitleText"
                            Style="{StaticResource SettingsSubheadingTextStyle}" />
                 <RadioButton x:Name="PowerMenuRadio"

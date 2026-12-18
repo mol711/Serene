@@ -59,7 +59,9 @@ internal sealed record ResidentViewState(
     string DisplayMode,
     bool AutoMascot,
     string PowerAction,
-    string TextEditor = TextEditorLauncher.Default);
+    string TextEditor = TextEditorLauncher.Default,
+    string TimerWallpaper = TimerDisplays.Overlay,
+    string TimerMascot = TimerDisplays.Overlay);
 
 internal sealed record ResidentSaveResult(bool Succeeded, string Message);
 

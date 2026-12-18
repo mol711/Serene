@@ -11,11 +11,37 @@ namespace Serene.Desktop;
 // left, chat at the bottom right, on the wallpaper or next to the mascot. It never takes the focus and is not in
 // the taskbar or Alt+Tab (tool window). Serene's own windows do not count as "a window over the wallpaper" in the
 // renderer, and tool windows are not seats for the mascot, so the icons change neither.
-internal sealed class DesktopIconWindow : Window
+internal sealed class DesktopIconWindow : DesktopOverlayWindow
+{
+    private readonly StackPanel panel;
+
+    public DesktopIconWindow(string title, Orientation orientation, params Button[] buttons)
+    {
+        Title = title;
+        panel = new StackPanel { Orientation = orientation, Margin = new Thickness(4) };
+        foreach (Button button in buttons)
+        {
+            button.Margin = new Thickness(4);
+            button.Focusable = false;
+            panel.Children.Add(button);
+        }
+        Content = panel;
+    }
+
+    // Windows keeps a window at least about 136 px wide: keep the icons at the anchored side of it.
+    protected override void OnAnchoring(Anchor anchor) =>
+        panel.HorizontalAlignment = anchor == Anchor.TopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+}
+
+// The base of Serene's small borderless windows on the 3D (desktop icons, the pomodoro panel): transparent, never
+// takes the focus, not in the taskbar or Alt+Tab, placed by a corner in screen pixels either just above the desktop
+// (wallpaper) or above every window (mascot).
+internal abstract class DesktopOverlayWindow : Window
 {
     public enum Anchor
     {
         TopLeft,
+        TopRight,
         BottomRight
     }
 
@@ -32,12 +58,10 @@ internal sealed class DesktopIconWindow : Window
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private static readonly IntPtr HWND_BOTTOM = new(1);
 
-    private readonly StackPanel panel;
     private IntPtr hwnd;
 
-    public DesktopIconWindow(string title, Orientation orientation, params Button[] buttons)
+    protected DesktopOverlayWindow()
     {
-        Title = title;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -45,14 +69,6 @@ internal sealed class DesktopIconWindow : Window
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
-        panel = new StackPanel { Orientation = orientation, Margin = new Thickness(4) };
-        foreach (Button button in buttons)
-        {
-            button.Margin = new Thickness(4);
-            button.Focusable = false;
-            panel.Children.Add(button);
-        }
-        Content = panel;
         SourceInitialized += (_, _) =>
         {
             hwnd = new WindowInteropHelper(this).Handle;
@@ -64,13 +80,17 @@ internal sealed class DesktopIconWindow : Window
         };
     }
 
+    // Before the window is placed by this corner.
+    protected virtual void OnAnchoring(Anchor anchor)
+    {
+    }
+
     // x, y: the corner in screen pixels (physical) that the window's own corner of the same name goes to; the
     // window stays inside the work area of the monitor there. topmost: above every window (mascot); otherwise just
     // above the desktop (wallpaper), so ordinary windows cover it.
     public void ShowAt(int x, int y, Anchor anchor, bool topmost)
     {
-        // Windows keeps a window at least about 136 px wide: keep the icons at the anchored side of it.
-        panel.HorizontalAlignment = anchor == Anchor.TopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        OnAnchoring(anchor);
         if (!IsVisible)
         {
             Topmost = topmost;
@@ -87,7 +107,7 @@ internal sealed class DesktopIconWindow : Window
             if (!GetWindowRect(hwnd, out RECT r)) return;
             int width = r.Right - r.Left, height = r.Bottom - r.Top;
             int left = anchor == Anchor.TopLeft ? x : x - width;
-            int top = anchor == Anchor.TopLeft ? y : y - height;
+            int top = anchor == Anchor.BottomRight ? y - height : y;
             RECT area = WorkAreaAt(x, y);
             left = Math.Max(area.Left, Math.Min(left, area.Right - width));
             top = Math.Max(area.Top, Math.Min(top, area.Bottom - height));
@@ -113,6 +133,16 @@ internal sealed class DesktopIconWindow : Window
         out int left, out int top, out int right, out int bottom)
     {
         RECT area = WorkAreaAt(monitorX + monitorWidth / 2, monitorY + monitorHeight / 2);
+        left = area.Left;
+        top = area.Top;
+        right = area.Right;
+        bottom = area.Bottom;
+    }
+
+    // The work area of the monitor nearest to a point in screen pixels.
+    public static void WorkAreaAround(int x, int y, out int left, out int top, out int right, out int bottom)
+    {
+        RECT area = WorkAreaAt(x, y);
         left = area.Left;
         top = area.Top;
         right = area.Right;

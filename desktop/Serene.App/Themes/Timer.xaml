@@ -1,0 +1,138 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        タイマー（ポモドーロ・タイマー・ストップウォッチ）の見た目（2026-12-18）。
+        色・地・線・ボタンは会話ウィンドウと同じテーマ（Icons.xaml の Serene*、Chat.xaml の Chat*）を使うので、人格の
+        見た目（theme.json の gold / background / band）を変えるとタイマーも変わる。
+        タイマー独自のものは、段階を示す輪と大きな数字、休憩の色、数字のフォントだけ。
+    -->
+
+    <!-- 休憩中の輪と数字の色（作業中はテーマの金 SereneGoldBrush）。会話の「準備完了」の点と同じ緑。 -->
+    <Color x:Key="TimerBreakColor">#7FB58F</Color>
+
+    <!-- 時間の数字。会話の Georgia は数字の高さがそろわないので、数字だけ幅のそろう Bahnschrift にする
+         （日本語は Yu Gothic UI）。 -->
+    <FontFamily x:Key="TimerDigitsFontFamily">Bahnschrift SemiBold, Yu Gothic UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="TimerIconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- 3D の上のタイマーの小さな丸いボタン：デスクトップのアイコン（SereneRoundIconButtonStyle）と同じ地と金の線。 -->
+    <Style x:Key="TimerIconButtonStyle" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Background" Value="#CC0B080B" />
+        <Setter Property="Foreground" Value="{DynamicResource SereneGoldBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource TimerIconFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Ellipse x:Name="Bg" Fill="{TemplateBinding Background}" />
+                        <Ellipse Stroke="{DynamicResource SereneGoldLineBrush}" StrokeThickness="1" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Fill" Value="#FF2B2129" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bg" Property="Fill" Value="#FF3A2E35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 分・秒の入力：下線（テーマの金の線）だけの大きな数字。 -->
+    <Style x:Key="TimerFieldTextBoxStyle" TargetType="TextBox">
+        <Setter Property="Foreground" Value="{DynamicResource ChatInputTextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource ChatInputTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SereneGoldLineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1.5" />
+        <Setter Property="FontFamily" Value="{StaticResource TimerDigitsFontFamily}" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="Width" Value="64" />
+        <Setter Property="Padding" Value="0,0,0,2" />
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="Underline"
+                            Background="Transparent"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Underline" Property="Background" Value="{DynamicResource ChatInputBackgroundBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Underline" Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- タブ：会話の一覧（サイドバー）と同じ地と選択色。 -->
+    <Style x:Key="TimerTabItemStyle" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource SereneSidebarMutedTextBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource ChatFontFamily}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Border x:Name="Chrome" CornerRadius="{DynamicResource ChatButtonCornerRadius}" Padding="14,6" Margin="2,0" Background="Transparent">
+                        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SereneSidebarItemHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SereneSidebarItemSelectedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource SereneSidebarTextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SereneSidebarItemHoverBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="TimerTabControlStyle" TargetType="TabControl">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,4,0,6"
+                                Background="{DynamicResource SereneBandBackgroundBrush}"
+                                BorderBrush="{DynamicResource SereneGoldLineBrush}" BorderThickness="0.8"
+                                CornerRadius="{DynamicResource SereneInnerCornerRadius}" Padding="4">
+                            <StackPanel IsItemsHost="True" Orientation="Horizontal" />
+                        </Border>
+                        <ContentPresenter ContentSource="SelectedContent" />
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 角の丸いカード（入力欄やセット数の欄）：会話の吹き出しと同じ地と枠。 -->
+    <Style x:Key="TimerCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ChatAssistantBubbleBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ChatAssistantBubbleBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource SereneInnerCornerRadius}" />
+        <Setter Property="Padding" Value="14,10" />
+    </Style>
+</ResourceDictionary>

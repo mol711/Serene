@@ -29,7 +29,45 @@ internal sealed record ResidentSettings
     // (TextEditorLauncher). Obsidian by default (2026-12-17).
     public string TextEditor { get; init; } = TextEditorLauncher.Default;
 
+    // How the pomodoro timer is shown in the wallpaper and in the mascot (TimerDisplays, 2026-12-18): its own window,
+    // or a small panel on the 3D (top right of the wallpaper's monitor; top right of the mascot's monitor, which the
+    // mascot window covers). The room window always uses the timer window.
+    public string TimerWallpaper { get; init; } = TimerDisplays.Overlay;
+    public string TimerMascot { get; init; } = TimerDisplays.Overlay;
+
     public bool MascotMode => DisplayMode == DisplayModes.Mascot;
+}
+
+internal static class TimerDisplays
+{
+    public const string Window = "window";
+    public const string Overlay = "overlay";
+
+    public static bool IsKnown(string? value) => value is Window or Overlay;
+}
+
+// Where the pomodoro timer goes in the display mode shown now. No WPF types, so the tests check it.
+internal enum TimerPlacement
+{
+    Window,
+    // Top right of the wallpaper's monitor, just above the desktop (ordinary windows cover it).
+    WallpaperOverlay,
+    // Top right of the monitor the mascot is on, above every window.
+    MascotOverlay
+}
+
+internal static class TimerPlacementPolicy
+{
+    public static TimerPlacement For(bool rendererRunning, string? shownDisplayMode, ResidentSettings settings)
+    {
+        if (!rendererRunning) return TimerPlacement.Window;
+        return shownDisplayMode switch
+        {
+            DisplayModes.Wallpaper when settings.TimerWallpaper == TimerDisplays.Overlay => TimerPlacement.WallpaperOverlay,
+            DisplayModes.Mascot when settings.TimerMascot == TimerDisplays.Overlay => TimerPlacement.MascotOverlay,
+            _ => TimerPlacement.Window
+        };
+    }
 }
 
 // U-10 (2026-12-14): the power icon shows a menu, closes 3D, quits Serene (default since 2026-12-17) or switches

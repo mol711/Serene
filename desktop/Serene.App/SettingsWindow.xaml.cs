@@ -16,6 +16,7 @@ public partial class SettingsWindow : Window
     private readonly ModelsPersonasSectionView modelsPersonasView;
     private readonly McpServersSectionView mcpServersView;
     private readonly DeveloperSectionView developerView;
+    private readonly ResidentSectionView residentView;
     private readonly List<NavigationItem> navigationItems;
 
     internal SettingsWindow(ISettingsHost host)
@@ -31,7 +32,7 @@ public partial class SettingsWindow : Window
         modelsPersonasView = new ModelsPersonasSectionView(host);
         mcpServersView = new McpServersSectionView(host);
         developerView = new DeveloperSectionView(host);
-        var residentView = new ResidentSectionView(host);
+        residentView = new ResidentSectionView(host);
         var voiceView = new VoiceSectionView(host);
         var shortcutsView = new ShortcutsSectionView(host);
 
@@ -88,8 +89,12 @@ public partial class SettingsWindow : Window
             case McpServersSectionView v: v.Refresh(); break;
             case DeveloperSectionView v: v.Refresh(); break;
             case VoiceSectionView v: v.Refresh(); break;
+            case ResidentSectionView v: v.Refresh(); break;
         }
     }
+
+    // A resident setting changed outside this window (the pomodoro panel's "ウィンドウで表示する").
+    internal void RefreshResident() => residentView.Refresh();
 
     private void NavigationList_PreviewKeyDown(object sender, KeyEventArgs e)
     {

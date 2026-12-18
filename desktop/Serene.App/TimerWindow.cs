@@ -12,6 +12,31 @@ namespace Serene.Desktop;
 // The timers opened from the clock in the wallpaper (room.touched "clock", 2026-12-17): pomodoro, timer (countdown)
 // and stopwatch in tabs. Closing the window only hides it, so running timers go on; they end with Serene.
 // When a countdown or a pomodoro phase ends, Announced carries the character's line (MainWindow says it).
+// 2026-12-18: the chat theme (background, gold lines, buttons; Themes/Timer.xaml) with a ring and large numbers in the
+// phase's accent (PomodoroAccent); the pomodoro is also driven from the panel on the 3D (PomodoroOverlayWindow), which
+// reads Pomodoro and listens to TimersChanged.
+// 2026-12-18: the panel shows the timer and the stopwatch too, one page at a time (TimerPage, the same as this
+// window's tab), so they are driven from here as well.
+internal enum TimerKind { Pomodoro, Countdown }
+
+// The tab of this window and the page of the panel on the 3D (one value: both show the same timer).
+internal enum TimerPage { Pomodoro = 0, Countdown = 1, Stopwatch = 2 }
+
+internal sealed record CountdownSnapshot(TimeSpan Remaining, TimeSpan Length, bool IsRunning, bool HasStarted);
+
+internal sealed record StopwatchSnapshot(TimeSpan Elapsed, bool IsRunning, string? LastLap);
+
+// What the panel on the 3D shows of the pomodoro.
+internal sealed record PomodoroSnapshot(
+    PomodoroPhase Phase,
+    TimeSpan Remaining,
+    TimeSpan Length,
+    bool IsRunning,
+    bool HasStarted,
+    int SetsDone,
+    int SetsPerRound,
+    bool IsFinished);
+
 internal sealed class TimerWindow : Window
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(200);
@@ -25,57 +50,138 @@ internal sealed class TimerWindow : Window
     private readonly PomodoroCycle pomodoro = new();
     private readonly RunningClock pomodoroClock = new();
     private readonly TextBlock pomodoroPhaseText = new();
-    private readonly TextBlock pomodoroTimeText = BigTime();
+    private readonly TextBlock pomodoroTimeText = BigTime(46);
+    private readonly TextBlock pomodoroSetsText = new();
     private readonly TextBlock pomodoroCountText = new();
+    private readonly PomodoroRing pomodoroRing = new() { Width = 196, Height = 196, StrokeWidth = 9 };
+    private readonly StackPanel pomodoroDots = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button pomodoroStartButton;
+    private readonly Button pomodoroSkipButton;
+    private readonly Button pomodoroResetButton;
+    private readonly TabControl tabs;
     private readonly TextBox workMinutesBox = MinutesBox(PomodoroCycle.DefaultWorkMinutes);
-    private readonly TextBox shortBreakMinutesBox = MinutesBox(PomodoroCycle.DefaultShortBreakMinutes);
-    private readonly TextBox longBreakMinutesBox = MinutesBox(PomodoroCycle.DefaultLongBreakMinutes);
+    private readonly TextBox breakMinutesBox = MinutesBox(PomodoroCycle.DefaultBreakMinutes);
+    private readonly TextBox setsBox = MinutesBox(PomodoroCycle.DefaultSets);
 
     // Countdown
     private readonly RunningClock countdownClock = new();
     private TimeSpan countdownLength = TimeSpan.FromMinutes(5);
-    private readonly TextBlock countdownTimeText = BigTime();
+    private readonly TextBlock countdownTimeText = BigTime(52);
     private readonly TextBox countdownMinutesBox = MinutesBox(5);
     private readonly TextBox countdownSecondsBox = MinutesBox(0);
     private readonly Button countdownStartButton;
 
     // Stopwatch
     private readonly RunningClock stopwatchClock = new();
-    private readonly TextBlock stopwatchTimeText = BigTime();
+    private readonly TextBlock stopwatchTimeText = BigTime(52);
     private readonly Button stopwatchStartButton;
     private readonly ObservableCollection<string> laps = new();
 
-    public event Action<string>? Announced;
+    public event Action<string, TimerKind>? Announced;
+    // After every redraw (each tick while a timer runs, and every button).
+    public event Action? TimersChanged;
+    // ShowsTimers may have changed: the window was shown, hidden, minimized or restored.
+    public event Action? TimersViewChanged;
+    // 3D の上に表示する pressed: this mode's setting becomes "3D" (MainWindow), and the timers move to the panel.
+    public event Action? OverlayRequested;
+    private readonly Button overlayButton;
 
     public TimerWindow(SettingsStrings strings)
     {
         s = strings;
         Title = s.TimerWindowTitle;
-        Width = 380;
+        Width = 480;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.CanMinimize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = true;
-        SetResourceReference(BackgroundProperty, "ChatWindowBackgroundBrush");
+        SetResourceReference(BackgroundProperty, "SereneMainBackgroundBrush");
         SetResourceReference(ForegroundProperty, "ChatAssistantBubbleTextBrush");
         SetResourceReference(FontFamilyProperty, "ChatFontFamily");
         FontSize = 14;
 
         pomodoroStartButton = PrimaryButton(s.TimerStart, (_, _) => TogglePomodoro());
+        pomodoroSkipButton = SecondaryButton(s.TimerSkip, (_, _) => SkipPomodoroPhase());
+        pomodoroResetButton = SecondaryButton(s.TimerReset, (_, _) => ResetPomodoro());
         countdownStartButton = PrimaryButton(s.TimerStart, (_, _) => ToggleCountdown());
         stopwatchStartButton = PrimaryButton(s.TimerStart, (_, _) => ToggleStopwatch());
 
-        var tabs = new TabControl { Margin = new Thickness(12), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-        tabs.Items.Add(new TabItem { Header = s.TimerTabPomodoro, Content = BuildPomodoro() });
-        tabs.Items.Add(new TabItem { Header = s.TimerTabCountdown, Content = BuildCountdown() });
-        tabs.Items.Add(new TabItem { Header = s.TimerTabStopwatch, Content = BuildStopwatch() });
-        Content = tabs;
+        tabs = new TabControl { Margin = new Thickness(14, 10, 14, 14) };
+        if (Application.Current?.TryFindResource("TimerTabControlStyle") is Style tabStyle) tabs.Style = tabStyle;
+        tabs.Items.Add(Tab(s.TimerTabPomodoro, BuildPomodoro()));
+        tabs.Items.Add(Tab(s.TimerTabCountdown, BuildCountdown()));
+        tabs.Items.Add(Tab(s.TimerTabStopwatch, BuildStopwatch()));
+        // 3D の上に表示する (2026-12-18): shown while the room is on the desktop (wallpaper or mascot); MainWindow
+        // sets CanShowOnOverlay.
+        overlayButton = SecondaryButton(s.TimerToOverlay, (_, _) => OverlayRequested?.Invoke());
+        overlayButton.HorizontalAlignment = HorizontalAlignment.Right;
+        overlayButton.Margin = new Thickness(0, 0, 20, 14);
+        overlayButton.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(overlayButton, s.TimerToOverlay);
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(overlayButton, Dock.Bottom);
+        root.Children.Add(overlayButton);
+        root.Children.Add(tabs);
+        Content = root;
+        tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) Refresh(); };
+        IsVisibleChanged += (_, _) => TimersViewChanged?.Invoke();
+        StateChanged += (_, _) => TimersViewChanged?.Invoke();
 
         ticker = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = Tick };
         ticker.Tick += (_, _) => Refresh();
         Refresh();
     }
+
+    public PomodoroSnapshot Pomodoro
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            return new PomodoroSnapshot(pomodoro.Phase, pomodoroClock.Remaining(pomodoro.PhaseLength, now), pomodoro.PhaseLength,
+                pomodoroClock.IsRunning, pomodoroClock.Elapsed(now) > TimeSpan.Zero || pomodoro.CompletedWorks > 0,
+                pomodoro.CompletedWorks, pomodoro.Sets, pomodoro.IsFinished);
+        }
+    }
+
+    public SettingsStrings Strings => s;
+
+    public CountdownSnapshot Countdown
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            return new CountdownSnapshot(countdownClock.Remaining(countdownLength, now), countdownLength,
+                countdownClock.IsRunning, countdownClock.Elapsed(now) > TimeSpan.Zero);
+        }
+    }
+
+    public StopwatchSnapshot Stopwatch =>
+        new(stopwatchClock.Elapsed(DateTime.UtcNow), stopwatchClock.IsRunning, laps.Count > 0 ? laps[0] : null);
+
+    // A timer is under way (started, paused or ended and not reset): the panel on the 3D stays up for it.
+    public bool AnyStarted
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            return Pomodoro.HasStarted || countdownClock.Elapsed(now) > TimeSpan.Zero || stopwatchClock.Elapsed(now) > TimeSpan.Zero;
+        }
+    }
+
+    public TimerPage Page
+    {
+        get => (TimerPage)Math.Clamp(tabs.SelectedIndex, 0, 2);
+        set => tabs.SelectedIndex = (int)value;
+    }
+
+    public bool CanShowOnOverlay
+    {
+        get => overlayButton.Visibility == Visibility.Visible;
+        set => overlayButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // The timers are on screen in this window: shown and not minimized.
+    public bool ShowsTimers => IsVisible && WindowState != WindowState.Minimized;
 
     // From the clock: show it, in front and focused.
     public void ShowInFront()
@@ -113,45 +219,83 @@ internal sealed class TimerWindow : Window
 
     private UIElement BuildPomodoro()
     {
-        var panel = Page();
-        pomodoroPhaseText.FontSize = 16;
+        var panel = NewPage();
+        pomodoroPhaseText.FontSize = 22;
+        pomodoroPhaseText.FontWeight = FontWeights.SemiBold;
         pomodoroPhaseText.HorizontalAlignment = HorizontalAlignment.Center;
+        pomodoroPhaseText.Margin = new Thickness(0, 2, 0, 10);
         panel.Children.Add(pomodoroPhaseText);
-        panel.Children.Add(pomodoroTimeText);
-        pomodoroCountText.HorizontalAlignment = HorizontalAlignment.Center;
-        pomodoroCountText.Opacity = 0.75;
-        panel.Children.Add(pomodoroCountText);
-        panel.Children.Add(ButtonRow(pomodoroStartButton,
-            SecondaryButton(s.TimerSkip, (_, _) => SkipPomodoroPhase()),
-            SecondaryButton(s.TimerReset, (_, _) => ResetPomodoro())));
-        var settings = new Grid { Margin = new Thickness(0, 14, 0, 0) };
-        for (int i = 0; i < 3; i++) settings.ColumnDefinitions.Add(new ColumnDefinition());
-        AddMinutesField(settings, 0, s.TimerWorkMinutes, workMinutesBox);
-        AddMinutesField(settings, 1, s.TimerShortBreakMinutes, shortBreakMinutesBox);
-        AddMinutesField(settings, 2, s.TimerLongBreakMinutes, longBreakMinutesBox);
-        panel.Children.Add(settings);
-        foreach (TextBox box in new[] { workMinutesBox, shortBreakMinutesBox, longBreakMinutesBox })
+
+        // The ring with the time in it, and the minutes on a card beside it.
+        var middle = new Grid();
+        middle.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        middle.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var dial = new Grid { Width = pomodoroRing.Width, Height = pomodoroRing.Height };
+        pomodoroRing.SetResourceReference(PomodoroRing.TrackBrushProperty, "ChatThinkingProgressTrackBrush");
+        dial.Children.Add(pomodoroRing);
+        var inside = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        pomodoroTimeText.Margin = new Thickness(0);
+        inside.Children.Add(pomodoroTimeText);
+        pomodoroSetsText.FontSize = 13;
+        pomodoroSetsText.HorizontalAlignment = HorizontalAlignment.Center;
+        pomodoroSetsText.SetResourceReference(ForegroundProperty, "ChatStatusTextBrush");
+        pomodoroSetsText.SetResourceReference(FontFamilyProperty, "TimerDigitsFontFamily");
+        inside.Children.Add(pomodoroSetsText);
+        dial.Children.Add(inside);
+        middle.Children.Add(dial);
+
+        var fields = new StackPanel();
+        fields.Children.Add(MinutesRow(s.TimerWorkMinutes, workMinutesBox));
+        fields.Children.Add(MinutesRow(s.TimerBreakMinutes, breakMinutesBox));
+        fields.Children.Add(MinutesRow(s.TimerSetCount, setsBox));
+        Border card = Card(fields);
+        card.Margin = new Thickness(16, 0, 0, 0);
+        card.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(card, 1);
+        middle.Children.Add(card);
+        panel.Children.Add(middle);
+
+        panel.Children.Add(ButtonRow(pomodoroStartButton, pomodoroSkipButton, pomodoroResetButton));
+
+        // The round so far: one dot per set, and how many works are done.
+        var round = new Grid();
+        round.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        round.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        round.Children.Add(pomodoroDots);
+        pomodoroCountText.FontSize = 13;
+        pomodoroCountText.HorizontalAlignment = HorizontalAlignment.Right;
+        pomodoroCountText.VerticalAlignment = VerticalAlignment.Center;
+        pomodoroCountText.SetResourceReference(ForegroundProperty, "ChatStatusTextBrush");
+        pomodoroCountText.SetResourceReference(FontFamilyProperty, "TimerDigitsFontFamily");
+        Grid.SetColumn(pomodoroCountText, 1);
+        round.Children.Add(pomodoroCountText);
+        Border roundCard = Card(round);
+        roundCard.Margin = new Thickness(0, 16, 0, 0);
+        panel.Children.Add(roundCard);
+
+        foreach (TextBox box in new[] { workMinutesBox, breakMinutesBox, setsBox })
             box.LostKeyboardFocus += (_, _) => ApplyPomodoroMinutes();
         return panel;
     }
 
     private UIElement BuildCountdown()
     {
-        var panel = Page();
+        var panel = NewPage();
         panel.Children.Add(countdownTimeText);
         var input = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8) };
         input.Children.Add(countdownMinutesBox);
-        input.Children.Add(new TextBlock { Text = s.TimerMinutes, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0) });
+        input.Children.Add(UnitText(s.TimerMinutes, new Thickness(6, 0, 16, 0)));
         input.Children.Add(countdownSecondsBox);
-        input.Children.Add(new TextBlock { Text = s.TimerSeconds, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
-        panel.Children.Add(input);
+        input.Children.Add(UnitText(s.TimerSeconds, new Thickness(6, 0, 0, 0)));
+        panel.Children.Add(Card(input));
         foreach (TextBox box in new[] { countdownMinutesBox, countdownSecondsBox })
             box.LostKeyboardFocus += (_, _) => ApplyCountdownInput();
-        var presets = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
+        var presets = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 8) };
         foreach (int minutes in CountdownPresets)
         {
             Button preset = SecondaryButton($"{minutes}{s.TimerMinutes}", (_, _) => SetCountdown(TimeSpan.FromMinutes(minutes)));
             preset.Margin = new Thickness(3);
+            preset.MinWidth = 60;
             presets.Children.Add(preset);
         }
         panel.Children.Add(presets);
@@ -161,7 +305,7 @@ internal sealed class TimerWindow : Window
 
     private UIElement BuildStopwatch()
     {
-        var panel = Page();
+        var panel = NewPage();
         panel.Children.Add(stopwatchTimeText);
         panel.Children.Add(ButtonRow(stopwatchStartButton,
             SecondaryButton(s.TimerLap, (_, _) => AddLap()),
@@ -170,40 +314,50 @@ internal sealed class TimerWindow : Window
         {
             ItemsSource = laps,
             Height = 120,
-            Margin = new Thickness(0, 10, 0, 0),
-            Background = Brushes.Transparent
+            Margin = new Thickness(0, 12, 0, 0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            FontSize = 15
         };
         list.SetResourceReference(ForegroundProperty, "ChatAssistantBubbleTextBrush");
+        list.SetResourceReference(FontFamilyProperty, "TimerDigitsFontFamily");
         AutomationProperties.SetName(list, s.TimerLap);
-        panel.Children.Add(list);
+        panel.Children.Add(Card(list));
         return panel;
     }
 
     // ---- pomodoro ----
 
-    private void TogglePomodoro()
+    public void TogglePomodoro()
     {
-        DateTime now = DateTime.Now;
+        // UTC like Refresh (local time here made the remaining time jump by the time zone, 2026-12-18).
+        DateTime now = DateTime.UtcNow;
         if (pomodoroClock.IsRunning) pomodoroClock.Pause(now);
         else
         {
             ApplyPomodoroMinutes();
+            if (pomodoro.IsFinished)
+            {
+                pomodoro.BeginNewRound();
+                pomodoroClock.Reset();
+            }
             pomodoroClock.Start(now);
         }
         UpdateTicker();
         Refresh();
     }
 
-    private void SkipPomodoroPhase()
+    public void SkipPomodoroPhase()
     {
         bool running = pomodoroClock.IsRunning;
-        pomodoro.Advance();
+        PomodoroStep step = pomodoro.Advance();
         pomodoroClock.Reset();
-        if (running) pomodoroClock.Start(DateTime.Now);
+        if (running && step != PomodoroStep.Finished) pomodoroClock.Start(DateTime.UtcNow);
+        UpdateTicker();
         Refresh();
     }
 
-    private void ResetPomodoro()
+    public void ResetPomodoro()
     {
         pomodoro.Reset();
         pomodoroClock.Reset();
@@ -214,14 +368,15 @@ internal sealed class TimerWindow : Window
     private void ApplyPomodoroMinutes()
     {
         pomodoro.WorkMinutes = ReadMinutes(workMinutesBox, pomodoro.WorkMinutes);
-        pomodoro.ShortBreakMinutes = ReadMinutes(shortBreakMinutesBox, pomodoro.ShortBreakMinutes);
-        pomodoro.LongBreakMinutes = ReadMinutes(longBreakMinutesBox, pomodoro.LongBreakMinutes);
+        pomodoro.BreakMinutes = ReadMinutes(breakMinutesBox, pomodoro.BreakMinutes);
+        pomodoro.Sets = PomodoroCycle.ClampSets(ReadNumber(setsBox, pomodoro.Sets));
+        setsBox.Text = pomodoro.Sets.ToString();
         Refresh();
     }
 
     // ---- countdown ----
 
-    private void ToggleCountdown()
+    public void ToggleCountdown()
     {
         DateTime now = DateTime.UtcNow;
         if (countdownClock.IsRunning) countdownClock.Pause(now);
@@ -233,6 +388,18 @@ internal sealed class TimerWindow : Window
             if (countdownLength > TimeSpan.Zero) countdownClock.Start(now);
         }
         UpdateTicker();
+        Refresh();
+    }
+
+    // − / + on the panel: a minute less or more, while the timer has not started.
+    public void AdjustCountdown(int minutes)
+    {
+        ApplyCountdownInput();
+        if (countdownClock.IsRunning || countdownClock.Elapsed(DateTime.UtcNow) > TimeSpan.Zero) return;
+        int total = Math.Clamp((int)countdownLength.TotalMinutes + minutes, 1, 999);
+        countdownLength = TimeSpan.FromMinutes(total);
+        countdownMinutesBox.Text = total.ToString();
+        countdownSecondsBox.Text = "0";
         Refresh();
     }
 
@@ -266,7 +433,7 @@ internal sealed class TimerWindow : Window
         Refresh();
     }
 
-    private void ResetCountdown()
+    public void ResetCountdown()
     {
         countdownClock.Reset();
         UpdateTicker();
@@ -275,7 +442,7 @@ internal sealed class TimerWindow : Window
 
     // ---- stopwatch ----
 
-    private void ToggleStopwatch()
+    public void ToggleStopwatch()
     {
         DateTime now = DateTime.UtcNow;
         if (stopwatchClock.IsRunning) stopwatchClock.Pause(now);
@@ -284,15 +451,16 @@ internal sealed class TimerWindow : Window
         Refresh();
     }
 
-    private void AddLap()
+    public void AddLap()
     {
         TimeSpan at = stopwatchClock.Elapsed(DateTime.UtcNow);
         if (at == TimeSpan.Zero) return;
         laps.Insert(0, s.TimerLapTemplate.Replace("{n}", (laps.Count + 1).ToString())
             .Replace("{time}", RunningClock.Format(at, roundUp: false) + "." + (at.Milliseconds / 100)));
+        Refresh();
     }
 
-    private void ResetStopwatch()
+    public void ResetStopwatch()
     {
         stopwatchClock.Reset();
         laps.Clear();
@@ -315,31 +483,24 @@ internal sealed class TimerWindow : Window
 
         if (pomodoroClock.IsRunning && pomodoroClock.Remaining(pomodoro.PhaseLength, now) <= TimeSpan.Zero)
         {
-            PomodoroPhase next = pomodoro.Advance();
+            PomodoroStep step = pomodoro.Advance();
             pomodoroClock.Reset();
-            pomodoroClock.Start(now);
-            Announced?.Invoke(next switch
+            // After the last set's work the pomodoro stops; the next start begins a new round.
+            if (step != PomodoroStep.Finished) pomodoroClock.Start(now);
+            Announced?.Invoke(step switch
             {
-                PomodoroPhase.Work => s.CompanionPomodoroWork,
-                PomodoroPhase.LongBreak => s.CompanionPomodoroLongBreak,
+                PomodoroStep.Work => s.CompanionPomodoroWork,
+                PomodoroStep.Finished => s.CompanionPomodoroFinished,
                 _ => s.CompanionPomodoroBreak
-            });
+            }, TimerKind.Pomodoro);
         }
         if (countdownClock.IsRunning && countdownClock.Remaining(countdownLength, now) <= TimeSpan.Zero)
         {
             countdownClock.Pause(now);
-            Announced?.Invoke(s.CompanionTimerDone);
+            Announced?.Invoke(s.CompanionTimerDone, TimerKind.Countdown);
         }
 
-        pomodoroPhaseText.Text = pomodoro.Phase switch
-        {
-            PomodoroPhase.Work => s.TimerPhaseWork,
-            PomodoroPhase.ShortBreak => s.TimerPhaseShortBreak,
-            _ => s.TimerPhaseLongBreak
-        };
-        pomodoroTimeText.Text = RunningClock.Format(pomodoroClock.Remaining(pomodoro.PhaseLength, now), roundUp: true);
-        pomodoroCountText.Text = s.TimerPomodoroCountTemplate.Replace("{count}", pomodoro.CompletedWorks.ToString());
-        pomodoroStartButton.Content = StartLabel(pomodoroClock, now);
+        RefreshPomodoro(now);
 
         countdownTimeText.Text = RunningClock.Format(countdownClock.Remaining(countdownLength, now), roundUp: true);
         countdownStartButton.Content = countdownClock.IsRunning ? s.TimerPause
@@ -349,6 +510,57 @@ internal sealed class TimerWindow : Window
         stopwatchTimeText.Text = RunningClock.Format(stopwatchClock.Elapsed(now), roundUp: false);
         stopwatchStartButton.Content = StartLabel(stopwatchClock, now);
         UpdateTicker();
+        TimersChanged?.Invoke();
+    }
+
+    private PomodoroPhase? paintedPhase;
+    private Color? paintedGlow;
+
+    private void RefreshPomodoro(DateTime now)
+    {
+        TimeSpan length = pomodoro.PhaseLength;
+        TimeSpan remaining = pomodoroClock.Remaining(length, now);
+        pomodoroPhaseText.Text = PhaseName(s, pomodoro.Phase, pomodoro.IsFinished);
+        pomodoroTimeText.Text = RunningClock.Format(remaining, roundUp: true);
+        pomodoroRing.Progress = length > TimeSpan.Zero ? remaining.TotalMilliseconds / length.TotalMilliseconds : 0;
+        pomodoroSetsText.Text = SetsText(s, pomodoro.CompletedWorks, pomodoro.Sets);
+        pomodoroCountText.Text = s.TimerPomodoroCountTemplate.Replace("{count}", pomodoro.CompletedWorks.ToString());
+        pomodoroStartButton.Content = StartLabel(pomodoroClock, now);
+
+        FillDots(pomodoroDots, pomodoro.CompletedWorks, pomodoro.Sets, pomodoro.Phase, 12);
+        Color glow = PomodoroAccent.GlowColor(pomodoro.Phase);
+        if (paintedPhase == pomodoro.Phase && paintedGlow == glow) return;
+        paintedPhase = pomodoro.Phase;
+        paintedGlow = glow;
+        PomodoroAccent.Apply(pomodoroPhaseText, TextBlock.ForegroundProperty, pomodoro.Phase);
+        PomodoroAccent.Apply(pomodoroTimeText, TextBlock.ForegroundProperty, pomodoro.Phase);
+        PomodoroAccent.Apply(pomodoroRing, PomodoroRing.RingBrushProperty, pomodoro.Phase);
+        pomodoroTimeText.Effect = PomodoroAccent.Glow(glow, 10, 0.3);
+        pomodoroRing.Effect = PomodoroAccent.Glow(glow, 12, 0.45);
+    }
+
+    public static string PhaseName(SettingsStrings s, PomodoroPhase phase, bool finished) =>
+        finished ? s.TimerPhaseFinished : phase == PomodoroPhase.Work ? s.TimerPhaseWork : s.TimerPhaseBreak;
+
+    public static string SetsText(SettingsStrings s, int done, int every) =>
+        s.TimerSetsTemplate.Replace("{done}", done.ToString()).Replace("{every}", every.ToString());
+
+    // One dot per work of the round; the finished ones filled with the phase's accent.
+    public static void FillDots(StackPanel dots, int done, int every, PomodoroPhase phase, double size)
+    {
+        if (dots.Children.Count != every)
+        {
+            dots.Children.Clear();
+            for (int i = 0; i < every; i++)
+                dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = size, Height = size, Margin = new Thickness(0, 0, size * 0.6, 0), StrokeThickness = 1.2 });
+        }
+        for (int i = 0; i < every; i++)
+        {
+            var dot = (System.Windows.Shapes.Ellipse)dots.Children[i];
+            PomodoroAccent.Apply(dot, System.Windows.Shapes.Shape.StrokeProperty, phase);
+            if (i < done) PomodoroAccent.Apply(dot, System.Windows.Shapes.Shape.FillProperty, phase);
+            else dot.Fill = Brushes.Transparent;
+        }
     }
 
     private string StartLabel(RunningClock clock, DateTime now) =>
@@ -356,41 +568,63 @@ internal sealed class TimerWindow : Window
 
     // ---- small parts ----
 
-    private static StackPanel Page() => new() { Margin = new Thickness(8, 12, 8, 8) };
+    private static StackPanel NewPage() => new() { Margin = new Thickness(6, 10, 6, 4) };
 
-    private static TextBlock BigTime() => new()
+    private static TabItem Tab(string header, UIElement content)
     {
-        FontSize = 44,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        Margin = new Thickness(0, 4, 0, 8),
-        FontFamily = new FontFamily("Segoe UI"),
-    };
+        var tab = new TabItem { Header = header, Content = content };
+        if (Application.Current?.TryFindResource("TimerTabItemStyle") is Style style) tab.Style = style;
+        return tab;
+    }
+
+    private static TextBlock BigTime(double size)
+    {
+        var text = new TextBlock
+        {
+            FontSize = size,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 10),
+        };
+        text.SetResourceReference(TextBlock.FontFamilyProperty, "TimerDigitsFontFamily");
+        text.SetResourceReference(TextBlock.ForegroundProperty, "ChatAssistantBubbleTextBrush");
+        return text;
+    }
+
+    private static Border Card(UIElement child)
+    {
+        var card = new Border { Child = child };
+        if (Application.Current?.TryFindResource("TimerCardStyle") is Style style) card.Style = style;
+        return card;
+    }
+
+    private static TextBlock UnitText(string text, Thickness margin)
+    {
+        var unit = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Bottom, Margin = margin, FontSize = 14 };
+        unit.SetResourceReference(TextBlock.ForegroundProperty, "ChatStatusTextBrush");
+        return unit;
+    }
+
+    // "作業（分）" over an underlined number, one per row of the minutes card.
+    private static UIElement MinutesRow(string label, TextBox box)
+    {
+        var row = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+        var caption = new TextBlock { Text = label, FontSize = 12 };
+        caption.SetResourceReference(TextBlock.ForegroundProperty, "ChatStatusTextBrush");
+        row.Children.Add(caption);
+        box.HorizontalAlignment = HorizontalAlignment.Left;
+        box.Margin = new Thickness(0, 2, 0, 0);
+        AutomationProperties.SetName(box, label);
+        row.Children.Add(box);
+        return row;
+    }
 
     private static TextBox MinutesBox(int value)
     {
-        var box = new TextBox
-        {
-            Text = value.ToString(),
-            Width = 52,
-            TextAlignment = TextAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(2)
-        };
+        var box = new TextBox { Text = value.ToString() };
+        if (Application.Current?.TryFindResource("TimerFieldTextBoxStyle") is Style style) box.Style = style;
         box.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsDigit);
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Keyboard.ClearFocus(); };
         return box;
-    }
-
-    private static void AddMinutesField(Grid grid, int column, string label, TextBox box)
-    {
-        var field = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
-        field.Children.Add(new TextBlock { Text = label, FontSize = 12, Opacity = 0.8, HorizontalAlignment = HorizontalAlignment.Center });
-        box.HorizontalAlignment = HorizontalAlignment.Center;
-        box.Margin = new Thickness(0, 2, 0, 0);
-        AutomationProperties.SetName(box, label);
-        field.Children.Add(box);
-        Grid.SetColumn(field, column);
-        grid.Children.Add(field);
     }
 
     private static int ReadMinutes(TextBox box, int fallback)
@@ -405,10 +639,10 @@ internal sealed class TimerWindow : Window
 
     private static StackPanel ButtonRow(params Button[] buttons)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 0) };
         foreach (Button button in buttons)
         {
-            button.Margin = new Thickness(4, 0, 4, 0);
+            button.Margin = new Thickness(5, 0, 5, 0);
             row.Children.Add(button);
         }
         return row;
@@ -420,7 +654,7 @@ internal sealed class TimerWindow : Window
 
     private static Button StyledButton(string styleKey, string text, RoutedEventHandler click)
     {
-        var button = new Button { Content = text, MinWidth = 72 };
+        var button = new Button { Content = text, MinWidth = 88 };
         if (Application.Current?.TryFindResource(styleKey) is Style style) button.Style = style;
         button.Click += click;
         return button;

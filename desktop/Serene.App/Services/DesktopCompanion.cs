@@ -137,53 +137,69 @@ internal static class TextEditorLauncher
     }
 }
 
-internal enum PomodoroPhase { Work, ShortBreak, LongBreak }
+internal enum PomodoroPhase { Work, Break }
 
-// The pomodoro cycle: work, short break, work, ... and a long break after every LongBreakEvery-th work.
+// What a phase end (time out or "次へ") led to: the next phase, or the last set's work is done.
+internal enum PomodoroStep { Work, Break, Finished }
+
+// The pomodoro cycle (2026-12-18: work, break and the number of sets): work, break, work, ... and after the work of
+// the last set the pomodoro is finished (no break after it). The next start begins a new round.
 internal sealed class PomodoroCycle
 {
     public const int DefaultWorkMinutes = 25;
-    public const int DefaultShortBreakMinutes = 5;
-    public const int DefaultLongBreakMinutes = 15;
-    public const int LongBreakEvery = 4;
+    public const int DefaultBreakMinutes = 5;
+    public const int DefaultSets = 4;
+    public const int MaxSets = 12;
 
     public int WorkMinutes { get; set; } = DefaultWorkMinutes;
-    public int ShortBreakMinutes { get; set; } = DefaultShortBreakMinutes;
-    public int LongBreakMinutes { get; set; } = DefaultLongBreakMinutes;
+    public int BreakMinutes { get; set; } = DefaultBreakMinutes;
+    public int Sets { get => sets; set => sets = ClampSets(value); }
+    private int sets = DefaultSets;
 
     public PomodoroPhase Phase { get; private set; } = PomodoroPhase.Work;
-    // Work phases finished since the cycle was reset.
+    // Works finished in this round (0..Sets).
     public int CompletedWorks { get; private set; }
+    // The last set's work is done; the next start begins a new round.
+    public bool IsFinished { get; private set; }
 
-    public TimeSpan PhaseLength => TimeSpan.FromMinutes(Phase switch
-    {
-        PomodoroPhase.Work => Clamp(WorkMinutes),
-        PomodoroPhase.ShortBreak => Clamp(ShortBreakMinutes),
-        _ => Clamp(LongBreakMinutes)
-    });
+    public TimeSpan PhaseLength => TimeSpan.FromMinutes(Phase == PomodoroPhase.Work ? Clamp(WorkMinutes) : Clamp(BreakMinutes));
 
-    // The current phase ended (its time ran out, or the user skipped it): move to the next one and return it.
-    public PomodoroPhase Advance()
+    // The current phase ended (its time ran out, or the user skipped it).
+    public PomodoroStep Advance()
     {
-        if (Phase == PomodoroPhase.Work)
-        {
-            CompletedWorks++;
-            Phase = CompletedWorks % LongBreakEvery == 0 ? PomodoroPhase.LongBreak : PomodoroPhase.ShortBreak;
-        }
-        else
+        if (IsFinished) BeginNewRound();
+        if (Phase == PomodoroPhase.Break)
         {
             Phase = PomodoroPhase.Work;
+            return PomodoroStep.Work;
         }
-        return Phase;
+        CompletedWorks++;
+        if (CompletedWorks >= Sets)
+        {
+            IsFinished = true;
+            return PomodoroStep.Finished;
+        }
+        Phase = PomodoroPhase.Break;
+        return PomodoroStep.Break;
+    }
+
+    // Before starting: a finished round starts again from the first set.
+    public void BeginNewRound()
+    {
+        if (!IsFinished) return;
+        Reset();
     }
 
     public void Reset()
     {
         Phase = PomodoroPhase.Work;
         CompletedWorks = 0;
+        IsFinished = false;
     }
 
     public static int Clamp(int minutes) => Math.Clamp(minutes, 1, 180);
+
+    public static int ClampSets(int value) => Math.Clamp(value, 1, MaxSets);
 }
 
 // A countdown or count-up that can be paused, driven by the wall clock (the window's timer only redraws it).
