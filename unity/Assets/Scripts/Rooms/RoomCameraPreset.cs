@@ -29,6 +29,9 @@ internal sealed class RoomCameraPreset
         public int version;
         public int selected;
         public View[] views;
+        // The scene camera these views were made from. When the scene camera changes (e.g. after a pull),
+        // the saved views are out of date and are rebuilt from the scene.
+        public View sceneDefault;
     }
 
     private readonly Camera camera;
@@ -94,6 +97,14 @@ internal sealed class RoomCameraPreset
                 original.name = "Default";
                 if (!IsValid(original)) throw new InvalidDataException("以前のカメラ設定の数値が不正です。");
                 loaded = CreateViews(original);
+            }
+
+            if (!SameView(loaded.sceneDefault, defaultViews[0]))
+            {
+                Write(initial);
+                Debug.Log($"シーンのカメラが変わったため、カメラ設定を作り直しました: {path}");
+                settings = initial;
+                return;
             }
 
             if (loaded.version != 2 || loaded.views == null ||
@@ -253,6 +264,7 @@ internal sealed class RoomCameraPreset
 
     private void Write(Settings data)
     {
+        data.sceneDefault = defaultViews[0];
         AtomicFile.WriteText(path, JsonUtility.ToJson(data, true));
     }
 
@@ -275,6 +287,16 @@ internal sealed class RoomCameraPreset
         float.IsFinite(view.orthographicSize) && view.orthographicSize > 0f &&
         float.IsFinite(view.nearClipPlane) && view.nearClipPlane > 0f &&
         float.IsFinite(view.farClipPlane) && view.farClipPlane > view.nearClipPlane;
+
+    private static bool SameView(View saved, View scene) =>
+        saved != null && IsFinite(saved.position) && IsFinite(saved.rotationDegrees) &&
+        (saved.position - scene.position).sqrMagnitude < 1e-8f &&
+        Quaternion.Angle(Quaternion.Euler(saved.rotationDegrees), Quaternion.Euler(scene.rotationDegrees)) < 0.01f &&
+        saved.orthographic == scene.orthographic &&
+        Mathf.Approximately(saved.fieldOfView, scene.fieldOfView) &&
+        Mathf.Approximately(saved.orthographicSize, scene.orthographicSize) &&
+        Mathf.Approximately(saved.nearClipPlane, scene.nearClipPlane) &&
+        Mathf.Approximately(saved.farClipPlane, scene.farClipPlane);
 
     private static bool IsFinite(Vector3 value) =>
         float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
