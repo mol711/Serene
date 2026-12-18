@@ -137,29 +137,46 @@ internal sealed class SettingsStore
     // preserving ImagePath, personaId, modelPersonas and all unknown keys.
     public bool MigrateToCurrentVersion(Action<string>? log = null)
     {
-        if (!File.Exists(settingsPath))
-            return false;
-
-        JObject? root = TryReadObject(log);
-        if (root is null)
-            return false;
-
-        int existingVersion = ParseSettingsVersion(root);
-        if (existingVersion >= CurrentVersion)
-            return false;
-
-        root[SettingsVersionKey] = CurrentVersion;
-        try
+        lock (FileGate)
         {
-            string json = root.ToString(Formatting.Indented);
-            WriteRootText(json);
-            log?.Invoke($"Migrated settings.json from version {existingVersion} to {CurrentVersion}.");
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            log?.Invoke($"Could not migrate settings.json ({ex.GetType().Name}); continuing with loaded values.");
-            return false;
+            if (!File.Exists(settingsPath))
+                return false;
+
+            JObject root;
+            try
+            {
+                string existingJson = ReadFileTextWithRetry(settingsPath);
+                var token = JToken.Parse(existingJson);
+                if (token is not JObject obj)
+                {
+                    log?.Invoke("settings.json root is not an object; skipping migration.");
+                    return false;
+                }
+                root = obj;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                log?.Invoke($"Could not read settings.json for migration ({ex.GetType().Name}); continuing with loaded values.");
+                return false;
+            }
+
+            int existingVersion = ParseSettingsVersion(root);
+            if (existingVersion >= CurrentVersion)
+                return false;
+
+            root[SettingsVersionKey] = CurrentVersion;
+            try
+            {
+                string json = root.ToString(Formatting.Indented);
+                WriteRootText(json);
+                log?.Invoke($"Migrated settings.json from version {existingVersion} to {CurrentVersion}.");
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log?.Invoke($"Could not migrate settings.json ({ex.GetType().Name}); continuing with loaded values.");
+                return false;
+            }
         }
     }
 
@@ -307,7 +324,7 @@ internal sealed class SettingsStore
                         log?.Invoke($"settings.json ai.timeoutSeconds is out of range ({parsed}); using {AiConnectionSettings.DefaultTimeoutSeconds}.");
                     }
                 }
-                catch (OverflowException)
+                catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException)
                 {
                     log?.Invoke($"settings.json ai.timeoutSeconds overflowed; using {AiConnectionSettings.DefaultTimeoutSeconds}.");
                 }
@@ -1043,7 +1060,7 @@ internal sealed class SettingsStore
             int parsed = token.Value<int>();
             return parsed >= LegacyVersion ? parsed : LegacyVersion;
         }
-        catch (OverflowException)
+        catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException)
         {
             return LegacyVersion;
         }
@@ -1197,22 +1214,24 @@ internal sealed class SettingsStore
         }
     }
 
-    private string ReadTextWithRetry()
+    internal static string ReadFileTextWithRetry(string path)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                using var stream = new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 return reader.ReadToEnd();
             }
-            catch (IOException) when (attempt < IoAttempts && File.Exists(settingsPath))
+            catch (IOException) when (attempt < IoAttempts && File.Exists(path))
             {
                 Thread.Sleep(IoRetryDelay);
             }
         }
     }
+
+    private string ReadTextWithRetry() => ReadFileTextWithRetry(settingsPath);
 
     private void WriteRootText(string json)
     {

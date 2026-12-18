@@ -73,7 +73,13 @@ public partial class MainWindow
 
     private void SidebarList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        // F2-3 opens side conversations from here. The big conversation is the only item for now.
-        if (SidebarList.SelectedItem is null) MainConversationItem.IsSelected = true;
+        if (suppressSidebarSelection) return;
+        if (MainConversationItem.IsSelected && openSideConversation is not null)
+        {
+            CloseSideConversation();
+            return;
+        }
+        if (SidebarList.SelectedItem is null && openSideConversation is null)
+            MainConversationItem.IsSelected = true;
     }
 }

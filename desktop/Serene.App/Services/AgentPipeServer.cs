@@ -30,11 +30,24 @@ internal sealed class AgentPipeServer : IAsyncDisposable
 
     public static string CreateRandomPipeName() => $"Serene.Agent.{Guid.NewGuid():N}";
 
-    public async Task<NamedPipeChannel> AcceptAsync(Action<string>? log = null, CancellationToken cancellationToken = default)
+    public async Task<NamedPipeChannel> AcceptAsync(Action<string>? log = null, CancellationToken cancellationToken = default, int? expectedClientProcessId = null)
     {
         await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+        if (expectedClientProcessId is int expectedPid)
+        {
+            if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint clientPid) || clientPid != (uint)expectedPid)
+            {
+                if (Interlocked.Exchange(ref disposed, 1) == 0)
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                throw new UnauthorizedAccessException($"Unexpected client PID connected to pipe '{PipeName}'.");
+            }
+        }
         // Transfer ownership of the connected pipe to NamedPipeChannel.
-        Volatile.Write(ref disposed, 1);
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
+            throw new ObjectDisposedException(nameof(AgentPipeServer));
+        }
         return new NamedPipeChannel(pipe, MessageSource.System, log: log);
     }
 
@@ -85,6 +98,9 @@ internal sealed class AgentPipeServer : IAsyncDisposable
         public IntPtr SecurityDescriptor;
         public int InheritHandle;
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle Pipe, out uint ClientProcessId);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern SafePipeHandle CreateNamedPipeW(string name, uint openMode, uint pipeMode, uint maxInstances,

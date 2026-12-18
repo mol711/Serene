@@ -41,6 +41,7 @@ internal sealed class RendererResponsivenessWatch : IDisposable
     public void Dispose()
     {
         try { stop.Cancel(); } catch (ObjectDisposedException) { }
+        stop.Dispose();
     }
 
     private async Task RunAsync(DateTimeOffset startedAt)
@@ -203,7 +204,9 @@ internal sealed class RendererResponsivenessWatch : IDisposable
                 else
                 {
                     string typeName = type >= 0 && type < ObjectTypes.Length ? ObjectTypes[type] : type.ToString();
-                    string objectName = Marshal.PtrToStringUni(node + 8) ?? string.Empty;
+                    string rawName = Marshal.PtrToStringUni(node + 8, 128) ?? string.Empty;
+                    int nul = rawName.IndexOf('\0');
+                    string objectName = nul >= 0 ? rawName[..nul] : rawName;
                     parts.Add(objectName.Length == 0 ? $"{typeName} ({statusName})" : $"{typeName} '{objectName}' ({statusName})");
                 }
             }

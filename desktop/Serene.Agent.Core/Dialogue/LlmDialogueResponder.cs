@@ -21,6 +21,9 @@ public sealed class LlmDialogueResponder : IDialogueResponder
     public const int MaxToolCallsPerTurn = 3;
     public const int MaxTaskSummaryLength = 200;
     public const int MaxSearchQueryLength = 100;
+    public const int MaxToolNameLength = 128;
+    public const int MaxToolDescriptionLength = 500;
+    public const int MaxToolResultTextLength = 4000;
     public const double CuriosityNeutralThreshold = 0.4;
 
     public sealed record RequestedToolCall(string Name, string ArgumentsJson, bool ArgumentsReadable);
@@ -121,6 +124,13 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             ParsedDialogueOutput parsed = ParseOutput(result.Text, log);
             if (!hasTools || parsed.ToolCall is null || toolCallCount >= MaxToolCallsPerTurn)
             {
+                if (parsed.ToolCall is not null &&
+                    parsed.Decision.Emotion is null &&
+                    parsed.Decision.Intent is null &&
+                    parsed.Decision.ReplyText.TrimStart().StartsWith('{'))
+                {
+                    return parsed.Decision with { ReplyText = "うまく返事をまとめられなかったよ。もう一度話しかけてみてね。" };
+                }
                 return parsed.Decision;
             }
 
@@ -144,14 +154,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                     Text = "指定されたツールは利用可能な一覧にありません。"
                 };
             }
-            else if (!call.ArgumentsReadable || !TryNormalizeArgumentsJson(call.ArgumentsJson, out string normalizedArgs))
+            else if (!call.ArgumentsReadable || !TryNormalizeArgumentsJson(call.ArgumentsJson, out string normalizedArgs, toolsByName[resolvedName].InputSchema))
             {
-                log($"Tool '{call.Name}' had unreadable argumentsJson; skipping tool.call.");
+                log($"Tool '{call.Name}' had unreadable or schema-invalid argumentsJson; skipping tool.call.");
                 toolResult = new ToolResultPayload
                 {
                     Status = ToolResultStatus.Failed,
                     Reason = "invalid_arguments",
-                    Text = "argumentsJson が正しい JSON オブジェクトとして読めませんでした。"
+                    Text = "argumentsJson が正しい JSON オブジェクト、またはツールの引数形式として読めませんでした。"
                 };
             }
             else if (request.ToolClient is null)
@@ -364,9 +374,10 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             sb.AppendLine("利用可能なツール:");
             foreach (ToolDescriptor tool in usableTools)
             {
-                sb.Append("- ").Append(tool.Name.Trim());
+                string safeName = SanitizeInlineText(tool.Name, MaxToolNameLength);
+                sb.Append("- ").Append(safeName);
                 if (!string.IsNullOrWhiteSpace(tool.Description))
-                    sb.Append(": ").Append(tool.Description.Trim());
+                    sb.Append(": ").Append(SanitizeInlineText(tool.Description, MaxToolDescriptionLength));
                 string argsSummary = SummarizeInputSchema(tool.InputSchema);
                 if (!string.IsNullOrEmpty(argsSummary))
                     sb.Append("（引数: ").Append(argsSummary).Append('）');
@@ -379,7 +390,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             if (allowToolCall)
             {
                 sb.AppendLine("- ツールを使う必要があるときだけ、任意フィールド toolCall（name と argumentsJson（JSON文字列））を付けてください。不要なら toolCall は付けず、通常どおり reply・emotion・intent を返してください。");
-                sb.AppendLine("- toolCall の name には、上の一覧の名前を「/」も含めて一字一句そのまま書いてください（例: \"" + usableTools[0].Name.Trim() + "\"）。「.」などに置き換えないでください。");
+                sb.AppendLine("- toolCall の name には、上の一覧の名前を「/」も含めて一字一句そのまま書いてください（例: \"" + SanitizeInlineText(usableTools[0].Name, MaxToolNameLength) + "\"）。「.」などに置き換えないでください。");
                 sb.AppendLine("- toolCall を付けるときの reply は「確認するね」のような短い文で構いません（画面には表示されません）。");
             }
             else
@@ -550,36 +561,82 @@ public sealed class LlmDialogueResponder : IDialogueResponder
     {
         string status = string.IsNullOrWhiteSpace(result?.Status) ? ToolResultStatus.Failed : result!.Status;
         var sb = new StringBuilder();
-        sb.Append("[ツールの結果: ").Append(toolName).Append(" / ").Append(status).Append(']');
+        sb.Append("[ツールの結果: ").Append(SanitizeInlineText(toolName, MaxToolNameLength)).Append(" / ").Append(status).Append(']');
         if (!string.IsNullOrWhiteSpace(result?.Text))
         {
             sb.AppendLine();
-            sb.Append(result.Text);
+            sb.Append(TruncateSafe(result.Text, MaxToolResultTextLength));
         }
         else if (!string.IsNullOrWhiteSpace(result?.Reason))
         {
-            sb.Append(' ').Append(result.Reason);
+            sb.Append(' ').Append(SanitizeInlineText(result.Reason, 128));
         }
         return sb.ToString();
     }
 
-    public static bool TryNormalizeArgumentsJson(string? argumentsJson, out string normalized)
+    public static bool TryNormalizeArgumentsJson(string? argumentsJson, out string normalized, JObject? inputSchema = null)
     {
         string trimmed = (argumentsJson ?? string.Empty).Trim();
+        JObject? parsed;
         if (string.IsNullOrEmpty(trimmed))
         {
-            normalized = "{}";
-            return true;
+            parsed = new JObject();
+        }
+        else
+        {
+            parsed = TryParseObject(trimmed);
+            if (parsed is null)
+            {
+                normalized = string.Empty;
+                return false;
+            }
         }
 
-        JObject? parsed = TryParseObject(trimmed);
-        if (parsed is null)
+        if (inputSchema is not null && !ValidateArgumentsAgainstSchema(parsed, inputSchema))
         {
             normalized = string.Empty;
             return false;
         }
 
         normalized = parsed.ToString(Formatting.None);
+        return true;
+    }
+
+    private static bool ValidateArgumentsAgainstSchema(JObject args, JObject schema)
+    {
+        if (schema["required"] is JArray required)
+        {
+            foreach (JToken item in required)
+            {
+                if (item.Type == JTokenType.String)
+                {
+                    string key = ((string?)item ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(key) && (!args.TryGetValue(key, StringComparison.Ordinal, out JToken? val) || val.Type == JTokenType.Null))
+                        return false;
+                }
+            }
+        }
+
+        if (schema["properties"] is JObject props)
+        {
+            foreach (JProperty prop in args.Properties())
+            {
+                if (props[prop.Name] is not JObject propSchema) continue;
+                string expectedType = ((string?)propSchema["type"] ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(expectedType) || prop.Value.Type == JTokenType.Null) continue;
+                bool typeOk = expectedType switch
+                {
+                    "string" => prop.Value.Type == JTokenType.String,
+                    "integer" => prop.Value.Type == JTokenType.Integer,
+                    "number" => prop.Value.Type is JTokenType.Integer or JTokenType.Float,
+                    "boolean" => prop.Value.Type == JTokenType.Boolean,
+                    "array" => prop.Value.Type == JTokenType.Array,
+                    "object" => prop.Value.Type == JTokenType.Object,
+                    _ => true
+                };
+                if (!typeOk) return false;
+            }
+        }
         return true;
     }
 
@@ -803,12 +860,10 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 {
                     string? query = ReadOptionalNonEmptyString(obj["query"]);
                     if (string.IsNullOrEmpty(query)) return null;
-                    if (query.Length > MaxSearchQueryLength)
-                        query = query[..MaxSearchQueryLength];
+                    query = TruncateSafe(query, MaxSearchQueryLength);
                     if (string.IsNullOrEmpty(summary))
                         summary = query;
-                    if (summary.Length > MaxTaskSummaryLength)
-                        summary = summary[..MaxTaskSummaryLength];
+                    summary = TruncateSafe(summary, MaxTaskSummaryLength);
                     return new ActionIntent
                     {
                         Name = IntentNames.DelegateTask,
@@ -820,8 +875,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 }
 
                 if (string.IsNullOrEmpty(summary)) return null;
-                if (summary.Length > MaxTaskSummaryLength)
-                    summary = summary[..MaxTaskSummaryLength];
+                summary = TruncateSafe(summary, MaxTaskSummaryLength);
                 return new ActionIntent
                 {
                     Name = IntentNames.DelegateTask,
@@ -833,6 +887,42 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             default:
                 return null;
         }
+    }
+
+    internal static string TruncateSafe(string text, int maxLength)
+    {
+        if (string.IsNullOrEmpty(text) || maxLength <= 0 || text.Length <= maxLength)
+            return text.Length <= maxLength || maxLength <= 0 ? (maxLength <= 0 ? string.Empty : text) : text;
+
+        int cut = maxLength;
+        if (cut > 0 && char.IsHighSurrogate(text[cut - 1]))
+            cut--;
+        return text[..cut];
+    }
+
+    private static string SanitizeInlineText(string? text, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var sb = new StringBuilder(Math.Min(text.Length, maxLength));
+        bool prevSpace = false;
+        foreach (char c in text)
+        {
+            if (char.IsControl(c) || char.IsWhiteSpace(c))
+            {
+                if (!prevSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+            }
+            else
+            {
+                sb.Append(c);
+                prevSpace = false;
+            }
+            if (sb.Length >= maxLength + 1) break;
+        }
+        return TruncateSafe(sb.ToString().Trim(), maxLength);
     }
 
     private static string? ReadOptionalNonEmptyString(JToken? token)

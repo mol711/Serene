@@ -17,6 +17,7 @@ public partial class MainWindow
     private ChatIndexStore? chatIndexStore;
     private ChatIndex chatIndex = new();
     private readonly Dictionary<string, ChatTurnController> sideControllers = new(StringComparer.Ordinal);
+    private readonly List<(ChatTurnController Controller, Action TurnFinished, Action StateChanged, Action<DialogueErrorPresentation> ErrorShown)> sideSubscriptions = new();
     private SideConversation? openSideConversation;
     private bool suppressSidebarSelection;
 
@@ -49,22 +50,48 @@ public partial class MainWindow
     // A turn ended somewhere: the first conversation with queued messages sends them (one at a time).
     private void DrainQueuedConversations(ChatTurnController? except)
     {
+        if (isClosed || lifetime.IsCancellationRequested) return;
         _ = Dispatcher.InvokeAsync(async () =>
         {
-            IEnumerable<ChatTurnController> candidates = new[] { dialogueController! }.Concat(sideControllers.Values);
-            foreach (ChatTurnController candidate in candidates)
+            if (isClosed || lifetime.IsCancellationRequested) return;
+            try
             {
-                if (ReferenceEquals(candidate, except) || candidate.QueuedCount == 0) continue;
-                await candidate.SendQueuedAsync(lifetime.Token);
-                return;
+                IEnumerable<ChatTurnController> candidates = new[] { dialogueController! }.Concat(sideControllers.Values);
+                foreach (ChatTurnController candidate in candidates)
+                {
+                    if (ReferenceEquals(candidate, except) || candidate.QueuedCount == 0) continue;
+                    await candidate.SendQueuedAsync(lifetime.Token);
+                    return;
+                }
+                TryApplyDeferredSidePersonaSwitch();
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                sessionLog.Append($"Queued conversation drain failed ({ex.GetType().Name}).");
             }
         }, DispatcherPriority.Background);
+    }
+
+    private void DiscardSideConversationQueues()
+    {
+        foreach (ChatTurnController controller in sideControllers.Values)
+            controller.DiscardQueue();
     }
 
     // Persona changed (or startup): side conversations belong to a persona, so the list and the open pane follow it.
     private void ReloadChatIndex()
     {
         if (chatIndexStore is null) return;
+        foreach (var sub in sideSubscriptions)
+        {
+            sub.Controller.TurnFinished -= sub.TurnFinished;
+            sub.Controller.StateChanged -= sub.StateChanged;
+            sub.Controller.ErrorShown -= sub.ErrorShown;
+        }
+        sideSubscriptions.Clear();
         foreach (ChatTurnController controller in sideControllers.Values) controller.DiscardQueue();
         sideControllers.Clear();
         CloseSideConversation();
@@ -195,9 +222,13 @@ public partial class MainWindow
             var viewState = new ChatPersonaViewState(personaStore, chatStrings, conversationId: conversationId,
                 log: message => sessionLog.Append("PersonaStore " + message));
             created.ApplyPersonaSnapshot(viewState.LoadPersona(activePersonaId));
-            created.TurnFinished += () => DrainQueuedConversations(except: null);
-            created.StateChanged += UpdateInputActionStates;
-            created.ErrorShown += presentation => RecordStatusError(presentation.Message);
+            Action onTurnFinished = () => DrainQueuedConversations(except: null);
+            Action onStateChanged = UpdateInputActionStates;
+            Action<DialogueErrorPresentation> onErrorShown = presentation => RecordStatusError(presentation.Message);
+            created.TurnFinished += onTurnFinished;
+            created.StateChanged += onStateChanged;
+            created.ErrorShown += onErrorShown;
+            sideSubscriptions.Add((created, onTurnFinished, onStateChanged, onErrorShown));
             sideControllers[conversationId] = created;
         }
 

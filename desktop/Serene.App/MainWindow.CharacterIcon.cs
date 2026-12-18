@@ -77,7 +77,7 @@ public partial class MainWindow
             frame.Freeze();
             return frame;
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException or ArgumentException or UnauthorizedAccessException or FormatException)
         {
             sessionLog.Append($"Could not load the character icon ({ex.GetType().Name}).");
             return null;

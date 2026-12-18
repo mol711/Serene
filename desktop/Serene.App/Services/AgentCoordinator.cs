@@ -622,10 +622,12 @@ internal sealed class AgentCoordinator : IDisposable
                 if (pending.IsToolCallActive)
                 {
                     Task idleTask = pending.WaitForToolIdleAsync();
+                    using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     Task finishedDuringTool = await Task.WhenAny(
                         pending.Completion.Task,
                         idleTask,
-                        Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)).ConfigureAwait(false);
+                        Task.Delay(Timeout.InfiniteTimeSpan, idleCts.Token)).ConfigureAwait(false);
+                    idleCts.Cancel();
                     if (finishedDuringTool == pending.Completion.Task)
                         break;
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1615,7 +1617,9 @@ internal sealed class AgentCoordinator : IDisposable
             activeSwitchTask = completion.Task;
         }
 
-        _ = RunPersonaSwitchLoopAsync(completion);
+        _ = RunPersonaSwitchLoopAsync(completion).ContinueWith(
+            t => log($"Persona switch loop failed: {t.Exception?.GetBaseException().Message}"),
+            TaskContinuationOptions.OnlyOnFaulted);
     }
 
     private async Task RunPersonaSwitchLoopAsync(TaskCompletionSource completion)
@@ -1769,7 +1773,12 @@ internal sealed class AgentCoordinator : IDisposable
         CancelAllActiveModelRequests();
         CancelAllActiveToolRequests();
         FailPendingDialogues("System Core is shutting down.");
-        Volatile.Read(ref activeChannel)?.DisposeAsync();
+        IMessageChannel? channelToDispose = Volatile.Read(ref activeChannel);
+        if (channelToDispose is not null)
+        {
+            _ = channelToDispose.DisposeAsync().AsTask().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
+        disposeCts.Dispose();
         ProviderLease? activeToRetire;
         ProviderLease? pendingToRetire;
         lock (providerGate)

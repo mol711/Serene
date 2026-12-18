@@ -100,9 +100,7 @@ internal sealed class SecretsStore
 
         lock (fileGate)
         {
-            JObject root = File.Exists(secretsPath)
-                ? (TryReadDecryptedObject(log) ?? new JObject())
-                : new JObject();
+            JObject root = ReadRootForWriteLocked(log);
 
             string? trimmed = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
             if (trimmed is null)
@@ -218,9 +216,7 @@ internal sealed class SecretsStore
 
         lock (fileGate)
         {
-            JObject root = File.Exists(secretsPath)
-                ? (TryReadDecryptedObject(log) ?? new JObject())
-                : new JObject();
+            JObject root = ReadRootForWriteLocked(log);
 
             string serverPrefix = $"{McpEnvPrefix}{serverId}.";
             if (keepEnvNames is not null)
@@ -271,7 +267,7 @@ internal sealed class SecretsStore
             if (!File.Exists(secretsPath))
                 return;
 
-            JObject? root = TryReadDecryptedObject(log);
+            JObject? root = TryReadDecryptedObject(log, rethrowIoErrors: true);
             if (root is null)
                 return;
 
@@ -343,7 +339,14 @@ internal sealed class SecretsStore
         }
     }
 
-    private JObject? TryReadDecryptedObject(Action<string>? log)
+    private JObject ReadRootForWriteLocked(Action<string>? log)
+    {
+        if (!File.Exists(secretsPath))
+            return new JObject();
+        return TryReadDecryptedObject(log, rethrowIoErrors: true) ?? new JObject();
+    }
+
+    private JObject? TryReadDecryptedObject(Action<string>? log, bool rethrowIoErrors = false)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -354,7 +357,7 @@ internal sealed class SecretsStore
         byte[]? plainBytes = null;
         try
         {
-            byte[] cipherBytes = File.ReadAllBytes(secretsPath);
+            byte[] cipherBytes = ReadAllBytesWithRetry(secretsPath);
             if (cipherBytes.Length == 0)
             {
                 log?.Invoke("SecretsStore secrets.dat is empty.");
@@ -370,6 +373,10 @@ internal sealed class SecretsStore
             log?.Invoke("SecretsStore decrypted payload is not a JSON object.");
             return null;
         }
+        catch (Exception ex) when (rethrowIoErrors && ex is IOException or UnauthorizedAccessException)
+        {
+            throw;
+        }
         catch (Exception ex) when (
             ex is CryptographicException or IOException or UnauthorizedAccessException or
                 JsonException or DecoderFallbackException or PlatformNotSupportedException)
@@ -381,6 +388,25 @@ internal sealed class SecretsStore
         {
             if (plainBytes is not null)
                 Array.Clear(plainBytes, 0, plainBytes.Length);
+        }
+    }
+
+    private static byte[] ReadAllBytesWithRetry(string path)
+    {
+        const int maxAttempts = 5;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch (IOException) when (attempt < maxAttempts && File.Exists(path))
+            {
+                Thread.Sleep(40);
+            }
         }
     }
 

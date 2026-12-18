@@ -252,6 +252,7 @@ internal sealed class AgentTaskRunner
                 {
                     log($"Task {taskId}: ACP did not finish within cancel grace period; killing process tree.");
                     transport.Kill();
+                    _ = promptTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 }
 
                 return new AgentTaskRunResult(
@@ -533,9 +534,11 @@ internal sealed class AgentTaskRunner
     {
         Directory.CreateDirectory(agentsDir);
 
-        string fullGateExe = Path.GetFullPath(gateExecutablePath);
-        string fullWorkspace = Path.GetFullPath(workspacePath);
+        string fullGateExe = Path.GetFullPath(gateExecutablePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullWorkspace = Path.GetFullPath(workspacePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string fullLogPath = Path.GetFullPath(gateLogPath);
+        if (TaskSettings.ContainsShellMetacharacters(fullGateExe) || TaskSettings.ContainsShellMetacharacters(fullWorkspace))
+            throw new InvalidDataException("TaskGate executable or workspace path contains characters not allowed in hook commands.");
         IReadOnlyList<string> effectiveAllowedTools = allowedTools ?? DefaultAllowedGateTools;
 
         var gateConfig = new JObject
@@ -665,11 +668,11 @@ internal sealed class AgentTaskRunner
 
                 if (Directory.Exists(entry))
                 {
-                    // Skip symlinked directories to avoid loops or escaping workspace.
+                    // Skip symlinked/reparse-point directories to avoid loops or escaping workspace.
                     try
                     {
                         var dirInfo = new DirectoryInfo(entry);
-                        if (dirInfo.LinkTarget is not null) continue;
+                        if (dirInfo.LinkTarget is not null || (dirInfo.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     }
                     catch { continue; }
                     stack.Push(entry);

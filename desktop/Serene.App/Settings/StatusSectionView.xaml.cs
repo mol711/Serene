@@ -84,6 +84,9 @@ public partial class StatusSectionView : UserControl
         {
             await host.RestartAgentAsync();
         }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+        }
         finally
         {
             Refresh();

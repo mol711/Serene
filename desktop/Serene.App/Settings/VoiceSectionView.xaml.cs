@@ -18,6 +18,7 @@ public partial class VoiceSectionView : UserControl
     private IReadOnlyList<VoicevoxVoice> voices = Array.Empty<VoicevoxVoice>();
     private bool voicevoxAvailable;
     private CancellationTokenSource? loading;
+    private CancellationTokenSource? testCts;
 
     internal VoiceSectionView(ISettingsHost host)
     {
@@ -25,7 +26,15 @@ public partial class VoiceSectionView : UserControl
         InitializeComponent();
         ApplyStrings();
         Refresh();
-        Unloaded += (_, _) => loading?.Cancel();
+        Unloaded += (_, _) =>
+        {
+            loading?.Cancel();
+            loading?.Dispose();
+            loading = null;
+            testCts?.Cancel();
+            testCts?.Dispose();
+            testCts = null;
+        };
     }
 
     // Shows the saved values at once, then asks VOICEVOX for its voices.
@@ -105,11 +114,20 @@ public partial class VoiceSectionView : UserControl
             return;
         }
         loading?.Cancel();
+        loading?.Dispose();
         var cts = new CancellationTokenSource();
         loading = cts;
         VoicevoxStatusText.Text = s.VoiceVoicevoxChecking;
         RecheckButton.IsEnabled = false;
-        VoicevoxVoicesResult result = await host.GetVoicevoxVoicesAsync(cts.Token);
+        VoicevoxVoicesResult result;
+        try
+        {
+            result = await host.GetVoicevoxVoicesAsync(cts.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
+        }
         if (cts.IsCancellationRequested) return;
         voicevoxAvailable = result.Available;
         voices = result.Voices;
@@ -197,17 +215,28 @@ public partial class VoiceSectionView : UserControl
         _ = LoadVoicesAsync();
     }
 
-    private async void Recheck_Click(object sender, RoutedEventArgs e) => await LoadVoicesAsync();
+    private async void Recheck_Click(object sender, RoutedEventArgs e)
+    {
+        try { await LoadVoicesAsync(); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+    }
 
     private async void Test_Click(object sender, RoutedEventArgs e)
     {
         if (testing || StyleComboBox.SelectedItem is not VoiceItem { StyleId: int styleId }) return;
         testing = true;
         TestButton.IsEnabled = false;
+        testCts?.Cancel();
+        testCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        testCts = cts;
         try
         {
-            bool ok = await host.TestVoiceAsync(styleId);
-            if (!ok) ShowResult(host.SettingsStrings.VoiceTestFailed);
+            bool ok = await host.TestVoiceAsync(styleId, cts.Token);
+            if (!cts.IsCancellationRequested && !ok) ShowResult(host.SettingsStrings.VoiceTestFailed);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
         }
         finally
         {

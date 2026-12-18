@@ -100,8 +100,11 @@ public partial class MainWindow
             TimeSpan shown = DateTime.UtcNow - started;
             if (shown < FarewellMinimum) await Task.Delay(FarewellMinimum - shown, lifetime.Token);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+        catch (OperationCanceledException)
+        {
+            if (isClosed || lifetime.IsCancellationRequested) return;
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or ObjectDisposedException)
         {
             sessionLog.Append($"Farewell wave skipped ({ex.GetType().Name}).");
         }
@@ -109,6 +112,7 @@ public partial class MainWindow
         {
             farewellInProgress = false;
         }
+        if (isClosed || lifetime.IsCancellationRequested) return;
         then();
     }
 

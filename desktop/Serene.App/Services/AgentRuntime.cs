@@ -209,7 +209,10 @@ internal sealed class AgentRuntime : IAsyncDisposable
             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(stop);
             connectCts.CancelAfter(ConnectTimeout);
 
-            Task<NamedPipeChannel> acceptTask = pipeServer.AcceptAsync(m => log("PipeA " + m), connectCts.Token);
+            Task<NamedPipeChannel> acceptTask = pipeServer.AcceptAsync(
+                m => log("PipeA " + m),
+                connectCts.Token,
+                expectedClientProcessId: process.Id);
             Task exitTask = process.WaitForExitAsync(stop);
             Task first = await Task.WhenAny(acceptTask, exitTask).ConfigureAwait(false);
             if (first != acceptTask)

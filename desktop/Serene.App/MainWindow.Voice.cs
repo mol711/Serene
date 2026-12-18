@@ -21,6 +21,7 @@ public partial class MainWindow
     private VoicevoxClient? voicevox;
     private SpeechQueue? speechQueue;
     private bool voiceBusy;
+    private bool voiceRecordingActive;
 
     private bool replyReadAloudHooked;
 
@@ -49,6 +50,7 @@ public partial class MainWindow
             previous.AsrExecutable == next.AsrExecutable && previous.AsrModel == next.AsrModel && previous.AsrThreads == next.AsrThreads;
         if (!asrUnchanged)
         {
+            voiceRecordingActive = false;
             micRecorder?.Dispose();
             micRecorder = null;
             if (asrServer is not null)
@@ -61,9 +63,9 @@ public partial class MainWindow
             {
                 asrServer = new AsrServer(next, message => sessionLog.Append("Voice " + message));
                 micRecorder = new MicRecorder();
-                micRecorder.MaxLengthReached += () => Dispatcher.InvokeAsync(() => _ = FinishRecordingAsync());
+                micRecorder.MaxLengthReached += () => Dispatcher.InvokeAsync(() => _ = FinishRecordingAsync(allowAlreadyStopped: true));
                 // Load the model now so the first utterance does not wait for it.
-                if (AsrServer.CheckFiles(next) == AsrStartStatus.Ready)
+                if (AsrServer.CheckFiles(next) == AsrStartStatus.Ready && !isClosed && !lifetime.IsCancellationRequested)
                     _ = asrServer.EnsureStartedAsync(lifetime.Token).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             }
             VoiceInputButton.Content = chatStrings.VoiceMicButton;
@@ -182,31 +184,42 @@ public partial class MainWindow
     // Fire and forget: a renderer that is closed or does not know speech.mouth only misses the mouth movement.
     private void SendMouth(float[] levels)
     {
-        if (!runtimeLink.IsConnected) return;
+        if (isClosed || lifetime.IsCancellationRequested || !runtimeLink.IsConnected) return;
         var args = new CharacterCommandArgs
         {
             MouthFrameMs = levels.Length > 0 ? MouthEnvelope.FrameMs : null,
             MouthLevels = new List<float>(levels)
         };
-        _ = runtimeLink.SendCommandAsync(CommandVerbs.SpeechMouth, args, cancellationToken: lifetime.Token)
-            .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        try
+        {
+            _ = runtimeLink.SendCommandAsync(CommandVerbs.SpeechMouth, args, cancellationToken: lifetime.Token)
+                .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        }
+        catch (ObjectDisposedException) { }
     }
 
     // Fire and forget (message-contract 5.12): pause ambient behavior when the user starts push-to-talk.
     private void SendAmbientPause()
     {
-        if (!runtimeLink.IsConnected) return;
+        if (isClosed || lifetime.IsCancellationRequested || !runtimeLink.IsConnected) return;
         var args = new CharacterCommandArgs { Seconds = AmbientPauseRules.DefaultPauseSeconds };
-        _ = runtimeLink.SendCommandAsync(CommandVerbs.AmbientPause, args, cancellationToken: lifetime.Token)
-            .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        try
+        {
+            _ = runtimeLink.SendCommandAsync(CommandVerbs.AmbientPause, args, cancellationToken: lifetime.Token)
+                .ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        }
+        catch (ObjectDisposedException) { }
     }
 
     private async void VoiceInput_Click(object sender, RoutedEventArgs e)
     {
+        if (isClosed || lifetime.IsCancellationRequested) return;
         if (micRecorder is null || asrServer is null) return;
-        if (micRecorder.IsRecording)
+        if (micRecorder.IsRecording || voiceRecordingActive)
         {
-            await FinishRecordingAsync();
+            try { await FinishRecordingAsync(); }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+            catch (Exception ex) { sessionLog.Append($"Voice finish failed ({ex.GetType().Name})."); }
             return;
         }
         if (voiceBusy) return;
@@ -227,9 +240,11 @@ public partial class MainWindow
         try
         {
             micRecorder.Start();
+            voiceRecordingActive = true;
         }
         catch (Exception ex)
         {
+            voiceRecordingActive = false;
             sessionLog.Append("Voice recording failed to start: " + ex.Message);
             ShowVoiceStatus(chatStrings.VoiceNoMicrophone);
             return;
@@ -241,25 +256,33 @@ public partial class MainWindow
             _ = asrServer.EnsureStartedAsync(lifetime.Token).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
     }
 
-    private async Task FinishRecordingAsync()
+    private async Task FinishRecordingAsync(bool allowAlreadyStopped = false)
     {
-        if (micRecorder is null || asrServer is null || !micRecorder.IsRecording || voiceBusy) return;
+        MicRecorder? recorder = micRecorder;
+        AsrServer? server = asrServer;
+        if (recorder is null || server is null || voiceBusy) return;
+        if (!allowAlreadyStopped && !recorder.IsRecording && !voiceRecordingActive) return;
+
+        voiceRecordingActive = false;
         voiceBusy = true;
         VoiceInputButton.Content = chatStrings.VoiceMicButton;
         VoiceInputButton.IsEnabled = false;
         try
         {
-            VoiceWav audio = await micRecorder.StopAsync();
+            VoiceWav audio = await recorder.StopAsync();
+            if (isClosed || lifetime.IsCancellationRequested || !ReferenceEquals(asrServer, server))
+                return;
+
             if (audio.Duration < TimeSpan.FromMilliseconds(300))
             {
                 ShowVoiceStatus(chatStrings.VoiceNoSpeech);
                 return;
             }
-            ShowVoiceStatus(asrServer.IsRunning ? chatStrings.VoiceTranscribing : chatStrings.VoiceStarting);
+            ShowVoiceStatus(server.IsRunning ? chatStrings.VoiceTranscribing : chatStrings.VoiceStarting);
             string text;
             try
             {
-                text = await asrServer.TranscribeAsync(audio, lifetime.Token);
+                text = await server.TranscribeAsync(audio, lifetime.Token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -278,7 +301,7 @@ public partial class MainWindow
             ChatSubmitOutcome outcome = await dialogueController.SubmitAsync(text, () => { }, _ => false, lifetime.Token);
             if (outcome == ChatSubmitOutcome.QueueFull) ShowVoiceStatus(chatStrings.QueueFullNotice);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
         }
         finally

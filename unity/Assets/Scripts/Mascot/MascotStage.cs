@@ -68,6 +68,7 @@ public sealed class MascotStage : MonoBehaviour
     private Quaternion roomRotation;
     private UniversalRenderPipelineAsset changedPipeline;
     private HDRColorBufferPrecision originalPrecision;
+    private VolumeProfile volumeProfile;
     private Light originalSun;
     private AmbientMode originalAmbientMode;
     private Color originalAmbientLight;
@@ -141,6 +142,7 @@ public sealed class MascotStage : MonoBehaviour
         volume.isGlobal = true;
         volume.priority = 1000f;
         VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        volumeProfile = profile;
         Tonemapping tonemapping = profile.Add<Tonemapping>(true);
         tonemapping.mode.Override(TonemappingMode.Neutral);
         profile.Add<Bloom>(true).intensity.Override(0f);
@@ -374,8 +376,9 @@ public sealed class MascotStage : MonoBehaviour
     // The character object is replaced when the model changes, and the room scene can reload: look again.
     private void Scan()
     {
-        if (actions == null)
+        if (actions == null || !actions.gameObject.activeInHierarchy)
         {
+            if (doze != null) doze.ExternalDrive = false;
             actions = FindFirstObjectByType<CharacterActionController>();
             animator = actions != null ? actions.GetComponentInChildren<Animator>() : null;
             expressions = null;
@@ -543,6 +546,19 @@ public sealed class MascotStage : MonoBehaviour
         RenderSettings.ambientLight = originalAmbientLight;
         RenderSettings.ambientIntensity = originalAmbientIntensity;
         if (changedPipeline != null) changedPipeline.hdrColorBufferPrecision = originalPrecision;
+        if (volumeProfile != null)
+        {
+            if (volumeProfile.components != null)
+            {
+                for (int i = 0; i < volumeProfile.components.Count; i++)
+                {
+                    if (volumeProfile.components[i] != null)
+                        Destroy(volumeProfile.components[i]);
+                }
+            }
+            Destroy(volumeProfile);
+            volumeProfile = null;
+        }
         Debug.Log("[Mascot] room restored");
     }
 

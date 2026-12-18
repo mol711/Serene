@@ -26,6 +26,7 @@ public partial class MainWindow
     private DispatcherTimer? taskElapsedTimer;
     private DispatcherTimer? taskBarHideTimer;
     private CancellationTokenSource? activeDialogueCts;
+    private string? deferredSidePersonaId;
 
     private bool isWaitingForReply => dialogueController?.IsWaitingForReply ?? false;
 
@@ -113,8 +114,25 @@ public partial class MainWindow
     {
         if (string.IsNullOrWhiteSpace(personaId)) return;
         if (dialogueController is not null && dialogueController.TryDeferPersonaSwitch(personaId))
+        {
+            deferredSidePersonaId = null;
             return;
+        }
+        if (IsAnySideTurnBusy())
+        {
+            deferredSidePersonaId = personaId;
+            return;
+        }
+        deferredSidePersonaId = null;
         SwitchUiPersona(personaId);
+    }
+
+    private void TryApplyDeferredSidePersonaSwitch()
+    {
+        if (deferredSidePersonaId is not string next || IsAnySideTurnBusy()) return;
+        if (dialogueController is not null && dialogueController.IsWaitingForReply) return;
+        deferredSidePersonaId = null;
+        HandlePersonaChanged(next);
     }
 
     private void HandleDeferredPersonaSwitch(string nextPersonaId, bool appendedReplyForPreviousPersona)
@@ -398,6 +416,12 @@ public partial class MainWindow
 
     private void StopTaskBarHideTimer() => taskBarHideTimer?.Stop();
 
+    private void StopTaskTimers()
+    {
+        taskElapsedTimer?.Stop();
+        taskBarHideTimer?.Stop();
+    }
+
     private void HandleTaskReportReceived(DialogueReplyPayload reply, string personaId)
     {
         dialogueController?.AppendAssistantMessage(reply.Text, reply.Emotion?.Dominant, personaId);
@@ -437,23 +461,33 @@ public partial class MainWindow
         }
     }
 
-    private async void SendDialogue_Click(object sender, RoutedEventArgs e) => await SendDialogueAsync();
+    private async void SendDialogue_Click(object sender, RoutedEventArgs e)
+    {
+        try { await SendDialogueAsync(); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { sessionLog.Append($"Send dialogue failed ({ex.GetType().Name})."); }
+    }
 
     private async void RetryDialogue_Click(object sender, RoutedEventArgs e)
     {
-        if (dialogueController is null) return;
-        ChatSubmitOutcome outcome = await dialogueController.RetryAsync(
-            DialogueInput.Text,
-            ClearDialogueInput,
-            TryRestoreFailedInputIfEmpty,
-            lifetime.Token);
-        if (outcome is ChatSubmitOutcome.Sent or ChatSubmitOutcome.Queued)
-            FocusDialogueInputIfSafe();
+        if (dialogueController is null || isClosed || lifetime.IsCancellationRequested) return;
+        try
+        {
+            ChatSubmitOutcome outcome = await dialogueController.RetryAsync(
+                DialogueInput.Text,
+                ClearDialogueInput,
+                TryRestoreFailedInputIfEmpty,
+                lifetime.Token);
+            if (outcome is ChatSubmitOutcome.Sent or ChatSubmitOutcome.Queued)
+                FocusDialogueInputIfSafe();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { sessionLog.Append($"Retry dialogue failed ({ex.GetType().Name})."); }
     }
 
     private async Task SendDialogueAsync()
     {
-        if (dialogueController is null) return;
+        if (dialogueController is null || isClosed || lifetime.IsCancellationRequested) return;
         idleSearchScheduler.RecordUserInput();
         ChatSubmitOutcome outcome = await dialogueController.SubmitAsync(
             DialogueInput.Text,
@@ -582,6 +616,7 @@ public partial class MainWindow
             RetryDialogueButton.IsEnabled = false;
             QueueLimitNoticeText.Visibility = Visibility.Collapsed;
         }
+        SidePane.SyncState();
     }
 
     private void UpdateEmptyHistoryVisibility()

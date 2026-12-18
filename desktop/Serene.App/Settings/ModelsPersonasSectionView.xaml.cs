@@ -148,7 +148,12 @@ public partial class ModelsPersonasSectionView : UserControl
                 deleteBtn.Style = secondaryStyle;
             if (TryFindResource("SettingsButtonGapMargin") is Thickness deleteMargin)
                 deleteBtn.Margin = deleteMargin;
-            deleteBtn.Click += async (_, _) => await DeleteModelWithConfirmAsync(row);
+            deleteBtn.Click += async (_, _) =>
+            {
+                try { await DeleteModelWithConfirmAsync(row); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError(ex.Message); }
+            };
 
             // Added VRMs may have their own app icon (bundled ones use their persona's icon).
             var iconBtn = new Button
@@ -203,7 +208,9 @@ public partial class ModelsPersonasSectionView : UserControl
                 _ = Dispatcher.BeginInvoke(new Action(() => Refresh(force: true)));
                 return;
             }
-            await SelectModelAsync(capturedModelId);
+            try { await SelectModelAsync(capturedModelId); }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+            catch (Exception ex) { ShowActionError(ex.Message); }
         };
         dock.Children.Add(startupRadio);
 
@@ -327,6 +334,17 @@ public partial class ModelsPersonasSectionView : UserControl
             ModelOperationResult result = await host.AddVrmModelAsync(sourcePath, nameDialog.DisplayNameResult);
             if (!result.Succeeded)
                 ShowActionError(s.FormatModelOperationError(result));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError($"AddVrm_Click failed: {ex}");
+            ShowActionError(ex.Message);
         }
         finally
         {

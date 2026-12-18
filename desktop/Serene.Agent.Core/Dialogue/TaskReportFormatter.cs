@@ -22,26 +22,33 @@ public static class TaskReportFormatter
     public const string TimeoutText = "時間内に作業が終わらなかったよ。";
     public const string CancelledText = "作業を中断したよ。";
 
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
+
     // Matches [label](url) and ![label](url), allowing one level of balanced parentheses in the URL.
     private static readonly Regex MarkdownLinkRegex = new(
-        @"!?\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)",
-        RegexOptions.Compiled);
+        @"!?\[([^\]\[\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)",
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     private static readonly Regex BoldAsteriskRegex = new(
         @"\*\*([^\n]+?)\*\*",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     private static readonly Regex BoldUnderscoreRegex = new(
         @"(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     private static readonly Regex HeadingMarkerRegex = new(
         @"^[ \t]*#{1,6}(?:[ \t]+|$)",
-        RegexOptions.Compiled | RegexOptions.Multiline);
+        RegexOptions.Compiled | RegexOptions.Multiline,
+        RegexTimeout);
 
     private static readonly Regex ExcessiveBlankLinesRegex = new(
         @"\n{3,}",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     public static TaskReportMessage Build(TaskFinishedPayload? payload)
     {
@@ -126,11 +133,18 @@ public static class TaskReportFormatter
         string text = raw.Replace("\r\n", "\n", StringComparison.Ordinal)
             .Replace("\r", "\n", StringComparison.Ordinal);
 
-        text = MarkdownLinkRegex.Replace(text, "$1");
-        text = BoldAsteriskRegex.Replace(text, "$1");
-        text = BoldUnderscoreRegex.Replace(text, "$1");
-        text = HeadingMarkerRegex.Replace(text, string.Empty);
-        text = ExcessiveBlankLinesRegex.Replace(text, "\n\n");
+        try
+        {
+            text = MarkdownLinkRegex.Replace(text, "$1");
+            text = BoldAsteriskRegex.Replace(text, "$1");
+            text = BoldUnderscoreRegex.Replace(text, "$1");
+            text = HeadingMarkerRegex.Replace(text, string.Empty);
+            text = ExcessiveBlankLinesRegex.Replace(text, "\n\n");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Keep partially stripped text safely on pathological input.
+        }
 
         return text.Trim();
     }

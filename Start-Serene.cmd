@@ -55,7 +55,7 @@ echo If you cannot see the Serene window, click Serene on the taskbar.
 goto :finish
 
 :bad_arg
-echo [ERROR] Unknown option: %~1
+echo [ERROR] Unknown option.
 echo Available options: dummy, nobuild
 set "EXIT_CODE=1"
 goto :finish

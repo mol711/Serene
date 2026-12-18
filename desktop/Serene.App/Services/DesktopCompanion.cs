@@ -52,14 +52,82 @@ internal static class TextEditorLauncher
         return (text, "");
     }
 
-    // Shell execute: URIs go to the app registered for them, documents to their app. Null when it started, else
-    // the reason (no app for obsidian://, file not found).
+    private static readonly HashSet<string> AllowedUriSchemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "obsidian", "vscode", "notion", "https"
+    };
+
+    private static readonly HashSet<string> BlockedProgramNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+        "wscript", "wscript.exe", "cscript", "cscript.exe", "mshta", "mshta.exe",
+        "rundll32", "rundll32.exe", "regsvr32", "regsvr32.exe"
+    };
+
+    private static readonly HashSet<string> BlockedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1", ".hta", ".scr", ".msi"
+    };
+
+    // Validates resident.textEditor before launching: blocks UNC paths, control chars, unsafe URI schemes,
+    // and script/shell interpreters. Returns (IsValid, IsUri, ErrorReason).
+    public static (bool IsValid, bool IsUri, string? Error) Validate(string? command)
+    {
+        (string file, string arguments) = Split(command);
+        if (string.IsNullOrWhiteSpace(file))
+            return (false, false, "Text editor command is empty.");
+
+        if (ContainsControlChars(file) || ContainsControlChars(arguments))
+            return (false, false, "Text editor command contains control characters.");
+
+        if (file.StartsWith(@"\\", StringComparison.Ordinal) || file.StartsWith("//", StringComparison.Ordinal))
+            return (false, false, "UNC paths are not allowed for text editor.");
+
+        if (file.Contains("://", StringComparison.Ordinal))
+        {
+            if (file.Any(char.IsWhiteSpace))
+                return (false, true, "Whitespace is not allowed in a text editor URI.");
+            if (!Uri.TryCreate(file, UriKind.Absolute, out Uri? uri) || !AllowedUriSchemes.Contains(uri.Scheme))
+                return (false, true, "Unsupported URI scheme for text editor.");
+            if (!string.IsNullOrEmpty(arguments))
+                return (false, true, "Arguments are not allowed with a text editor URI.");
+            return (true, true, null);
+        }
+
+        // Reject other schemes like ms-msdt:, file:, search-ms:
+        if (Uri.TryCreate(file, UriKind.Absolute, out Uri? otherUri) && !otherUri.IsFile)
+            return (false, true, "Unsupported URI scheme for text editor.");
+
+        string fileName = Path.GetFileName(file);
+        string ext = Path.GetExtension(file);
+        if (BlockedProgramNames.Contains(fileName) || BlockedExtensions.Contains(ext))
+            return (false, false, "Shell and script interpreters are not allowed for text editor.");
+
+        return (true, false, null);
+
+        static bool ContainsControlChars(string value)
+        {
+            foreach (char c in value)
+            {
+                if (c is '\r' or '\n' or '\0') return true;
+            }
+            return false;
+        }
+    }
+
+    // Shell execute for safe URIs; direct execution (UseShellExecute = false) for local programs.
     public static string? TryStart(string? command)
     {
+        (bool isValid, bool isUri, string? validationError) = Validate(command);
+        if (!isValid) return validationError;
+
         (string file, string arguments) = Split(command);
         try
         {
-            using Process? started = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true });
+            var startInfo = isUri
+                ? new ProcessStartInfo(file) { UseShellExecute = true }
+                : new ProcessStartInfo(file, arguments) { UseShellExecute = false };
+            using Process? started = Process.Start(startInfo);
             return null;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or ArgumentException)

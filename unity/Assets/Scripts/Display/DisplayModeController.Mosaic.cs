@@ -41,7 +41,7 @@ public sealed partial class DisplayModeController
             view = roomView != null ? roomView.RoomViewCamera : Camera.main;
         }
         if (view == null || !view.isActiveAndEnabled || view.cullingMask == 0) return;
-        if (subject == null)
+        if (subject == null || !subject.gameObject.activeInHierarchy)
         {
             subject = FindFirstObjectByType<CharacterActionController>();
             if (subject == null) return;

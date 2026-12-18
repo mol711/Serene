@@ -49,7 +49,7 @@ internal sealed class SpeechQueue : IDisposable
             var cts = new CancellationTokenSource();
             current = cts;
             Task previous = running;
-            running = RunAsync(sentences, previous, cts.Token);
+            running = RunAsync(sentences, previous, cts);
             return running;
         }
     }
@@ -58,14 +58,20 @@ internal sealed class SpeechQueue : IDisposable
     {
         lock (gate)
         {
-            current?.Cancel();
+            try { current?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
     }
 
-    private async Task RunAsync(IReadOnlyList<string> sentences, Task previous, CancellationToken cancellationToken)
+    private async Task RunAsync(IReadOnlyList<string> sentences, Task previous, CancellationTokenSource cts)
     {
+        CancellationToken cancellationToken = cts.Token;
         try { await previous.ConfigureAwait(false); } catch { /* the previous utterance reports its own failure */ }
-        if (cancellationToken.IsCancellationRequested) return;
+        if (cancellationToken.IsCancellationRequested)
+        {
+            DisposeRunCts(cts);
+            return;
+        }
 
         SetSpeaking(true);
         bool mouthOpened = false;
@@ -96,7 +102,18 @@ internal sealed class SpeechQueue : IDisposable
             if (next is not null) _ = next.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             if (mouthOpened) sendMouth(Array.Empty<float>());
             SetSpeaking(false);
+            DisposeRunCts(cts);
         }
+    }
+
+    private void DisposeRunCts(CancellationTokenSource cts)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(current, cts))
+                current = null;
+        }
+        cts.Dispose();
     }
 
     private void SetSpeaking(bool value)
@@ -110,9 +127,8 @@ internal sealed class SpeechQueue : IDisposable
     {
         lock (gate)
         {
-            current?.Cancel();
-            current?.Dispose();
-            current = null;
+            try { current?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
     }
 }

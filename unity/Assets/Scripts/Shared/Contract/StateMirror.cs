@@ -24,6 +24,7 @@ namespace Serene.Shared.Contract
             {
                 state = Copy(snapshot) ?? new StatePayload();
                 if (state.Furniture == null) state.Furniture = new List<FurnitureState>();
+                else state.Furniture.RemoveAll(item => item == null);
                 snapshotSeq = seq;
             }
         }
@@ -38,12 +39,13 @@ namespace Serene.Shared.Contract
                 change = Copy(change);
                 if (change.Character != null) state.Character = change.Character;
                 if (change.Room != null) state.Room = change.Room;
+                if (change.Models != null) state.Models = change.Models;
                 if (change.Furniture != null)
                 {
                     foreach (FurnitureState item in change.Furniture)
                     {
                         if (item?.FurnitureId == null) continue;
-                        int index = state.Furniture.FindIndex(existing => existing.FurnitureId == item.FurnitureId);
+                        int index = state.Furniture.FindIndex(existing => existing != null && existing.FurnitureId == item.FurnitureId);
                         if (index >= 0) state.Furniture[index] = item;
                         else state.Furniture.Add(item);
                     }

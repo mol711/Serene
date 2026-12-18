@@ -105,7 +105,30 @@ public static class MemoryPathGuard
         string target = Path.GetFullPath(Path.Combine(parts));
         if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || target.Length <= prefix.Length)
             throw new InvalidOperationException("Resolved path escapes memoryPath.");
+        EnsureNoReparsePointInside(target, root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         return target;
+    }
+
+    private static void EnsureNoReparsePointInside(string target, string normalizedRoot)
+    {
+        StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string? current = target;
+        while (!string.IsNullOrEmpty(current) && current.Length > normalizedRoot.Length)
+        {
+            try
+            {
+                FileAttributes attrs = File.GetAttributes(current);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    throw new UnauthorizedAccessException($"Refusing reparse point inside memoryPath: '{current}'.");
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Segment does not exist yet.
+            }
+            current = Path.GetDirectoryName(current);
+            if (string.Equals(current, normalizedRoot, cmp))
+                break;
+        }
     }
 
     public static bool TryResolveInsideRelativePath(string memoryPath, string? relativePath, out string fullPath)

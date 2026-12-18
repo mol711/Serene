@@ -35,9 +35,14 @@ internal sealed class UiStallWatchdog : IDisposable
         }
     }
 
+    private int disposed;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         beat.Stop();
         stop.Set();
+        try { checker.Join(TimeSpan.FromSeconds(2)); } catch { }
+        stop.Dispose();
     }
 }

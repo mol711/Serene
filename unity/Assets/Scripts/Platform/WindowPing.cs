@@ -69,7 +69,12 @@ public sealed class WindowPing : MonoBehaviour
     {
         float now = Time.realtimeSinceStartup;
         IntPtr hWnd = new IntPtr(Interlocked.Read(ref target));
-        if ((hWnd == IntPtr.Zero || !IsWindow(hWnd)) && now >= nextFind)
+        if (hWnd != IntPtr.Zero && !IsWindow(hWnd))
+        {
+            Interlocked.Exchange(ref target, 0);
+            hWnd = IntPtr.Zero;
+        }
+        if (hWnd == IntPtr.Zero && now >= nextFind)
         {
             nextFind = now + FindIntervalSeconds;
             hWnd = MascotWindowNative.FindOwnWindow();

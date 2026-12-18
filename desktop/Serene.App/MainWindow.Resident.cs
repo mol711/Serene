@@ -142,10 +142,21 @@ public partial class MainWindow
         NotifyDeveloperStateChanged();
         sessionLog.Append("Exit: waiting for the renderer to close.");
 
-        bool graceful = await renderer.StopAndWaitAsync(RendererGracefulExitTimeout, RendererKillTimeout);
-        sessionLog.Append(graceful ? "Exit: renderer closed." : "Exit: renderer did not close in time and was stopped.");
-        exitReady = true;
-        Close();
+        try
+        {
+            bool graceful = await renderer.StopAndWaitAsync(RendererGracefulExitTimeout, RendererKillTimeout);
+            sessionLog.Append(graceful ? "Exit: renderer closed." : "Exit: renderer did not close in time and was stopped.");
+        }
+        catch (Exception ex)
+        {
+            sessionLog.Append($"Exit: error stopping renderer ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            exitReady = true;
+            exitInProgress = false;
+            if (!isClosed) Close();
+        }
     }
 
     private void StartRendererFromTray()
@@ -209,6 +220,10 @@ public partial class MainWindow
 
     ResidentSaveResult ISettingsHost.SaveResidentSettings(ResidentSettings next)
     {
+        (bool textEditorValid, _, _) = TextEditorLauncher.Validate(next.TextEditor);
+        if (!textEditorValid)
+            return new ResidentSaveResult(false, settingsStrings.ResidentSaveFailed);
+
         try
         {
             settings.SaveResidentSettings(next);

@@ -1,5 +1,8 @@
 #nullable enable
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Serene.Desktop;
 
@@ -62,6 +65,8 @@ internal sealed record TaskSettings
         fullPath = null;
         if (string.IsNullOrWhiteSpace(path)) return WorkspaceCheck.IsDefault;
         string trimmed = path.Trim();
+        if (ContainsShellMetacharacters(trimmed) || trimmed.StartsWith(@"\\", StringComparison.Ordinal))
+            return WorkspaceCheck.ProtectedFolder;
         if (!Path.IsPathFullyQualified(trimmed)) return WorkspaceCheck.NotAbsolute;
 
         string full;
@@ -73,6 +78,37 @@ internal sealed record TaskSettings
 
         string dedicated = TrimSeparators(GetDefaultWorkspacePath(settingsDirectory));
         if (string.Equals(full, dedicated, StringComparison.OrdinalIgnoreCase)) return WorkspaceCheck.IsDefault;
+        if (IsProtectedPath(full, settingsDirectory) is WorkspaceCheck lexicalCheck && lexicalCheck != WorkspaceCheck.Ok)
+            return lexicalCheck;
+
+        if (!Directory.Exists(full)) return WorkspaceCheck.NotFound;
+
+        string? canonical = TryResolveFinalDirectoryPath(full);
+        if (canonical is null)
+            return WorkspaceCheck.ProtectedFolder;
+        if (ContainsShellMetacharacters(canonical))
+            return WorkspaceCheck.ProtectedFolder;
+        if (string.Equals(canonical, dedicated, StringComparison.OrdinalIgnoreCase)) return WorkspaceCheck.IsDefault;
+        if (IsProtectedPath(canonical, settingsDirectory) is WorkspaceCheck canonicalCheck && canonicalCheck != WorkspaceCheck.Ok)
+            return canonicalCheck;
+
+        if (Directory.Exists(Path.Combine(full, ".git")) || File.Exists(Path.Combine(full, ".git")) ||
+            Directory.Exists(Path.Combine(full, ".agents")) || File.Exists(Path.Combine(full, ".agents")))
+            return WorkspaceCheck.HasGitOrAgents;
+
+        fullPath = full;
+        return WorkspaceCheck.Ok;
+    }
+
+    internal static bool ContainsShellMetacharacters(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return false;
+        if (McpCommandValidator.ContainsForbiddenCharacters(value)) return true;
+        return value.IndexOfAny(new[] { ';', '$', '`' }) >= 0;
+    }
+
+    private static WorkspaceCheck IsProtectedPath(string full, string settingsDirectory)
+    {
         if (string.Equals(full, TrimSeparators(Path.GetPathRoot(full) ?? string.Empty), StringComparison.OrdinalIgnoreCase))
             return WorkspaceCheck.DriveRoot;
 
@@ -92,15 +128,71 @@ internal sealed record TaskSettings
             if (folder.Length > 0 && (IsSameOrInside(full, TrimSeparators(folder)) || IsSameOrInside(TrimSeparators(folder), full)))
                 return WorkspaceCheck.ProtectedFolder;
         }
-
-        if (!Directory.Exists(full)) return WorkspaceCheck.NotFound;
-        if (Directory.Exists(Path.Combine(full, ".git")) || File.Exists(Path.Combine(full, ".git")) ||
-            Directory.Exists(Path.Combine(full, ".agents")))
-            return WorkspaceCheck.HasGitOrAgents;
-
-        fullPath = full;
         return WorkspaceCheck.Ok;
     }
+
+    private static string? TryResolveFinalDirectoryPath(string full)
+    {
+        if (!OperatingSystem.IsWindows())
+            return full;
+
+        try
+        {
+            using SafeFileHandle handle = CreateFileW(
+                full,
+                dwDesiredAccess: 0,
+                dwShareMode: FileShare.ReadWrite | FileShare.Delete,
+                lpSecurityAttributes: IntPtr.Zero,
+                dwCreationDisposition: FileMode.Open,
+                dwFlagsAndAttributes: FileFlagBackupSemantics,
+                hTemplateFile: IntPtr.Zero);
+            if (handle.IsInvalid)
+                return null;
+
+            var sb = new StringBuilder(1024);
+            uint len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, FileNameNormalized);
+            if (len == 0)
+                return null;
+            if (len >= sb.Capacity)
+            {
+                sb.EnsureCapacity((int)len + 1);
+                len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, FileNameNormalized);
+                if (len == 0 || len >= sb.Capacity)
+                    return null;
+            }
+
+            string resolved = sb.ToString(0, (int)len);
+            if (resolved.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (resolved.StartsWith(@"\\?\", StringComparison.Ordinal))
+                resolved = resolved[4..];
+            return TrimSeparators(Path.GetFullPath(resolved));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileNameNormalized = 0x0;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        FileShare dwShareMode,
+        IntPtr lpSecurityAttributes,
+        FileMode dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern uint GetFinalPathNameByHandleW(
+        SafeFileHandle hFile,
+        StringBuilder lpszFilePath,
+        uint cchFilePath,
+        uint dwFlags);
 
     private static string TrimSeparators(string path) =>
         path.Length > 3 ? path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : path;

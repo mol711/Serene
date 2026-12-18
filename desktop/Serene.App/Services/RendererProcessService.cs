@@ -22,10 +22,10 @@ internal sealed class RendererProcessService
     {
         get
         {
-            Process? current = process;
+            Process? current = Volatile.Read(ref process);
             if (current is null) return null;
             try { return current.Id; }
-            catch (InvalidOperationException) { return null; }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return null; }
         }
     }
 
@@ -34,14 +34,14 @@ internal sealed class RendererProcessService
     {
         get
         {
-            Process? current = process;
+            Process? current = Volatile.Read(ref process);
             if (current is null) return IntPtr.Zero;
             try
             {
                 current.Refresh();
                 return current.HasExited ? IntPtr.Zero : current.MainWindowHandle;
             }
-            catch (InvalidOperationException) { return IntPtr.Zero; }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return IntPtr.Zero; }
         }
     }
 
@@ -53,10 +53,10 @@ internal sealed class RendererProcessService
         {
             IntPtr main = MainWindowHandle;
             if (main != IntPtr.Zero) return main;
-            Process? current = process;
+            Process? current = Volatile.Read(ref process);
             if (current is null) return IntPtr.Zero;
             try { return current.HasExited ? IntPtr.Zero : FindDesktopChildWindow((uint)current.Id); }
-            catch (InvalidOperationException) { return IntPtr.Zero; }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return IntPtr.Zero; }
         }
     }
 
@@ -143,20 +143,29 @@ internal sealed class RendererProcessService
 
     private async Task<RendererExit> SuperviseAsync(Process target, string executablePath, Action onStarted)
     {
-        process = target;
+        Volatile.Write(ref process, target);
         ExecutablePath = executablePath;
         try
         {
-            onStarted();
+            try
+            {
+                onStarted();
+            }
+            catch
+            {
+                try { if (!target.HasExited) target.Kill(entireProcessTree: true); }
+                catch { }
+                throw;
+            }
             await target.WaitForExitAsync();
             return new RendererExit(ReadExitCode(target), StopRequested);
         }
         finally
         {
-            target.Dispose();
-            process = null;
+            Interlocked.CompareExchange(ref process, null, target);
             ExecutablePath = null;
             StopRequested = false;
+            target.Dispose();
         }
     }
 
@@ -274,8 +283,17 @@ internal sealed class RendererProcessService
 
     public bool RequestStop()
     {
-        if (process is null || StopRequested || process.HasExited) return false;
-        StopRequested = TrySendClose(process);
-        return StopRequested;
+        Process? current = Volatile.Read(ref process);
+        if (current is null || StopRequested) return false;
+        try
+        {
+            if (current.HasExited) return false;
+            StopRequested = TrySendClose(current);
+            return StopRequested;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or Win32Exception)
+        {
+            return false;
+        }
     }
 }

@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Publish-SereneFilter.ps1')
 $distributionRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $OutputPath) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -26,10 +27,10 @@ foreach ($relative in $directories) {
         foreach ($entry in Get-ChildItem -LiteralPath $pending.Pop() -Force) {
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Cannot share linked path: $($entry.FullName)" }
             if ($entry.PSIsContainer) {
-                if ($entry.Name -in @('PrivateAssets', 'IKUSIA', '.git', 'node_modules', 'bin', 'obj')) { continue }
+                if ((Test-SereneExcludedDirectoryName -Name $entry.Name) -or
+                    ($entry.Name -in @('node_modules', 'bin', 'obj', '__pycache__'))) { continue }
                 $pending.Push($entry.FullName)
-            } elseif ($entry.Name -notmatch '^(\.env($|\.)|~\$)' -and $entry.Extension -notin @('.log', '.tmp', '.user') -and
-                      $entry.Name -notin @('PrivateAssets.meta', 'IKUSIA.meta')) {
+            } elseif (-not (Test-SereneExcludedFileName -Name $entry.Name) -and $entry.Extension -ne '.pyc') {
                 $files.Add($entry)
             }
         }
@@ -51,16 +52,24 @@ foreach ($file in $files) {
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath)) | Out-Null
-$archive = [IO.Compression.ZipFile]::Open($OutputPath, [IO.Compression.ZipArchiveMode]::Create)
+$tempOutput = "$OutputPath.tmp"
+if (Test-Path -LiteralPath $tempOutput) { Remove-Item -LiteralPath $tempOutput -Force }
 try {
-    foreach ($file in ($files | Sort-Object FullName)) {
-        $relative = $file.FullName.Substring($distributionRoot.Length + 1).Replace('\', '/')
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName,
-            "Serene/$relative", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
-    }
-    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $quickStart.FullName,
-        'Serene/README.md', [IO.Compression.CompressionLevel]::Optimal) | Out-Null
-} finally { $archive.Dispose() }
+    $archive = [IO.Compression.ZipFile]::Open($tempOutput, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in ($files | Sort-Object FullName)) {
+            $relative = $file.FullName.Substring($distributionRoot.Length + 1).Replace('\', '/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName,
+                "Serene/$relative", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $quickStart.FullName,
+            'Serene/README.md', [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    } finally { $archive.Dispose() }
+    Move-Item -LiteralPath $tempOutput -Destination $OutputPath
+} catch {
+    Remove-Item -LiteralPath $tempOutput -Force -ErrorAction SilentlyContinue
+    throw
+}
 $hash = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText(($OutputPath + '.sha256'), "$hash  $([IO.Path]::GetFileName($OutputPath))`n", [Text.UTF8Encoding]::new($false))
 Write-Output "UNITY_SHARE_OK: $OutputPath"

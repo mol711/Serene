@@ -34,6 +34,7 @@ internal sealed class GeminiModelProvider : IModelProvider
     public const string ApiKeyEnvironmentVariable = "SERENE_GEMINI_API_KEY";
     public const string ModelEnvironmentVariable = "SERENE_GEMINI_MODEL";
     public const string DefaultModel = "gemini-3.5-flash-lite";
+    public const int MaxResponseBytes = 16 * 1024 * 1024;
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -57,7 +58,7 @@ internal sealed class GeminiModelProvider : IModelProvider
         Action<string>? log = null)
     {
         httpClient = messageHandler is null
-            ? new HttpClient()
+            ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }, disposeHandler: true)
             : new HttpClient(messageHandler, disposeHandler: false);
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
         ownsHttpClient = true;
@@ -104,6 +105,14 @@ internal sealed class GeminiModelProvider : IModelProvider
                 "missing_api_key",
                 "Gemini API key is not configured.");
         }
+        if (ContainsHeaderControlChars(apiKey))
+        {
+            log("Gemini generate skipped: auth_failed (invalid_api_key).");
+            return ErrorResult(
+                ModelErrorCodes.AuthFailed,
+                "invalid_api_key",
+                "Gemini API key contains invalid characters.");
+        }
 
         string? configuredModel = modelProvider();
         string model = string.IsNullOrWhiteSpace(configuredModel) ? DefaultModel : configuredModel.Trim();
@@ -133,11 +142,10 @@ internal sealed class GeminiModelProvider : IModelProvider
         {
             log($"Gemini request start: model={model} timeoutMs={timeoutMs}");
             using HttpResponseMessage response = await httpClient
-                .SendAsync(httpRequest, HttpCompletionOption.ResponseContentRead, timeoutCts.Token)
+                .SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
 
-            string responseBody = await response.Content
-                .ReadAsStringAsync(timeoutCts.Token)
+            string responseBody = await ReadBoundedStringAsync(response.Content, MaxResponseBytes, timeoutCts.Token)
                 .ConfigureAwait(false);
 
             int statusCode = (int)response.StatusCode;
@@ -149,6 +157,11 @@ internal sealed class GeminiModelProvider : IModelProvider
             }
 
             return ParseSuccessResponse(statusCode, responseBody, apiKey);
+        }
+        catch (InvalidDataException ex) when (string.Equals(ex.Message, "response_too_large", StringComparison.Ordinal))
+        {
+            log($"Gemini response exceeded {MaxResponseBytes} bytes: model={model}");
+            return ErrorResult(ModelErrorCodes.ProviderError, "response_too_large", "API response exceeded the maximum allowed size.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -475,6 +488,50 @@ internal sealed class GeminiModelProvider : IModelProvider
         token is JValue val && val.Type == JTokenType.String
             ? (((string?)val) ?? string.Empty).Trim().ToLowerInvariant()
             : string.Empty;
+
+    internal static bool ContainsHeaderControlChars(string value)
+    {
+        foreach (char ch in value)
+        {
+            if (ch == '\r' || ch == '\n' || ch == '\0')
+                return true;
+        }
+        return false;
+    }
+
+    internal static async Task<string> ReadBoundedStringAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)
+    {
+        byte[] bytes = await ReadBoundedBytesAsync(content, maxBytes, cancellationToken).ConfigureAwait(false);
+        Encoding encoding = Encoding.UTF8;
+        string? charset = content.Headers.ContentType?.CharSet;
+        if (!string.IsNullOrWhiteSpace(charset))
+        {
+            try { encoding = Encoding.GetEncoding(charset.Trim().Trim('"')); }
+            catch (ArgumentException) { encoding = Encoding.UTF8; }
+        }
+        return encoding.GetString(bytes);
+    }
+
+    internal static async Task<byte[]> ReadBoundedBytesAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength is long declared && declared > maxBytes)
+            throw new InvalidDataException("response_too_large");
+
+        using Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[16384];
+        int total = 0;
+        while (true)
+        {
+            int read = await stream.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false);
+            if (read == 0) break;
+            total += read;
+            if (total > maxBytes)
+                throw new InvalidDataException("response_too_large");
+            ms.Write(buffer, 0, read);
+        }
+        return ms.ToArray();
+    }
 
     private int ResolveDefaultTimeoutMs()
     {

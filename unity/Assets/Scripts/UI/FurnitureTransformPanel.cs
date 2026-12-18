@@ -278,7 +278,7 @@ internal sealed class FurnitureTransformPanel : IDisposable
         if (!apply(target, name, new Vector3(values[0], values[1], values[2]),
             new Vector3(values[3], values[4], values[5]), new Vector3(values[6], values[7], values[8]))) return false;
         Refresh();
-        EventSystem.current?.SetSelectedGameObject(null);
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         return true;
     }
 
@@ -341,8 +341,14 @@ internal sealed class FurnitureTransformPanel : IDisposable
         if (root != null) UnityEngine.Object.Destroy(root);
         if (nameFont != null)
         {
-            foreach (Texture2D atlas in nameFont.atlasTextures) UnityEngine.Object.Destroy(atlas);
-            UnityEngine.Object.Destroy(nameFont.material);
+            if (nameFont.atlasTextures != null)
+            {
+                foreach (Texture2D atlas in nameFont.atlasTextures)
+                {
+                    if (atlas != null) UnityEngine.Object.Destroy(atlas);
+                }
+            }
+            if (nameFont.material != null) UnityEngine.Object.Destroy(nameFont.material);
             UnityEngine.Object.Destroy(nameFont);
         }
     }

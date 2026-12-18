@@ -11,6 +11,7 @@ public partial class SideConversationPane : UserControl
 {
     private ChatTurnController? controller;
     private ChatStrings strings = ChatStrings.Default;
+    private readonly Dictionary<string, string> draftsByConversationId = new(StringComparer.Ordinal);
 
     public SideConversationPane()
     {
@@ -43,6 +44,8 @@ public partial class SideConversationPane : UserControl
         QueueNoticeText.Text = strings.QueueFullNotice;
         RetryButton.Content = strings.RetryButton;
         InputBox.Tag = strings.InputPlaceholder;
+        InputBox.Text = draftsByConversationId.TryGetValue(conversation.Id, out string? savedDraft) ? savedDraft : string.Empty;
+        InputBox.CaretIndex = InputBox.Text.Length;
         SetName(SendButton, strings.SendButton);
         SetName(ClosePaneButton, strings.CloseSideConversationButton);
         Sync();
@@ -51,6 +54,14 @@ public partial class SideConversationPane : UserControl
 
     internal void Detach()
     {
+        if (ConversationId is string prevId)
+        {
+            if (string.IsNullOrEmpty(InputBox.Text))
+                draftsByConversationId.Remove(prevId);
+            else
+                draftsByConversationId[prevId] = InputBox.Text;
+        }
+        InputBox.Clear();
         if (controller is not null)
         {
             controller.StateChanged -= Sync;
@@ -60,6 +71,8 @@ public partial class SideConversationPane : UserControl
         ConversationId = null;
         MessagesList.ItemsSource = null;
     }
+
+    internal void SyncState() => Sync();
 
     internal void FocusInput() => InputBox.Focus();
 
@@ -86,30 +99,65 @@ public partial class SideConversationPane : UserControl
     private void ScrollToBottom() =>
         _ = Dispatcher.InvokeAsync(() => HistoryScroll.ScrollToEnd(), DispatcherPriority.Background);
 
-    private async void Send_Click(object sender, RoutedEventArgs e) => await SendAsync();
+    private async void Send_Click(object sender, RoutedEventArgs e)
+    {
+        try { await SendAsync(); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+    }
 
     private async void InputBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         // Same as the big conversation: Enter sends, Shift+Enter is a new line (IME confirmation is not Key.Enter).
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
         e.Handled = true;
-        await SendAsync();
+        try { await SendAsync(); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
     }
 
     private async Task SendAsync()
     {
-        if (controller is null) return;
-        await controller.SubmitAsync(InputBox.Text, () => InputBox.Clear(), RestoreIfEmpty, Lifetime);
+        ChatTurnController? target = controller;
+        string? targetConversationId = ConversationId;
+        if (target is null || Lifetime.IsCancellationRequested) return;
+        await target.SubmitAsync(
+            InputBox.Text,
+            () =>
+            {
+                if (ReferenceEquals(controller, target)) InputBox.Clear();
+                if (targetConversationId is not null) draftsByConversationId.Remove(targetConversationId);
+            },
+            failedText => RestoreIfEmptyFor(target, targetConversationId, failedText),
+            Lifetime);
     }
 
     private async void Retry_Click(object sender, RoutedEventArgs e)
     {
-        if (controller is null) return;
-        await controller.RetryAsync(InputBox.Text, () => InputBox.Clear(), RestoreIfEmpty, Lifetime);
+        ChatTurnController? target = controller;
+        string? targetConversationId = ConversationId;
+        if (target is null || Lifetime.IsCancellationRequested) return;
+        try
+        {
+            await target.RetryAsync(
+                InputBox.Text,
+                () =>
+                {
+                    if (ReferenceEquals(controller, target)) InputBox.Clear();
+                    if (targetConversationId is not null) draftsByConversationId.Remove(targetConversationId);
+                },
+                failedText => RestoreIfEmptyFor(target, targetConversationId, failedText),
+                Lifetime);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
     }
 
-    private bool RestoreIfEmpty(string failedText)
+    private bool RestoreIfEmptyFor(ChatTurnController target, string? targetConversationId, string failedText)
     {
+        if (!ReferenceEquals(controller, target))
+        {
+            if (targetConversationId is not null && !draftsByConversationId.ContainsKey(targetConversationId))
+                draftsByConversationId[targetConversationId] = failedText;
+            return false;
+        }
         if (!string.IsNullOrWhiteSpace(InputBox.Text)) return false;
         InputBox.Text = failedText;
         InputBox.CaretIndex = failedText.Length;

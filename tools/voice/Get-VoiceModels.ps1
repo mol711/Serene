@@ -20,6 +20,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $items = @(
     @{
@@ -44,11 +45,12 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 try {
     foreach ($item in $items) {
         $target = Join-Path $Destination $item.Target
-        if ($item.Kind -eq 'file' -and (Test-Path $target) -and (Get-FileHash $target -Algorithm SHA256).Hash -eq $item.Sha256) {
+        if ($item.Kind -eq 'file' -and (Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq $item.Sha256) {
             Write-Host "[済] $($item.Name) は取得済み: $target"
             continue
         }
-        if ($item.Kind -eq 'zip' -and (Test-Path (Join-Path $target 'crispasr.exe'))) {
+        $archiveMarker = Join-Path $target '.archive.sha256'
+        if ($item.Kind -eq 'zip' -and (Test-Path -LiteralPath (Join-Path $target 'crispasr.exe')) -and (Test-Path -LiteralPath $archiveMarker) -and ([IO.File]::ReadAllText($archiveMarker).Trim() -eq $item.Sha256)) {
             Write-Host "[済] $($item.Name) は取得済み: $target"
             continue
         }
@@ -56,7 +58,7 @@ try {
         $download = Join-Path $work ([IO.Path]::GetFileName(([uri]$item.Url).AbsolutePath))
         Write-Host "[取得] $($item.Name) ..."
         Invoke-WebRequest -UseBasicParsing -Uri $item.Url -OutFile $download
-        $hash = (Get-FileHash $download -Algorithm SHA256).Hash
+        $hash = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash
         if ($hash -ne $item.Sha256) {
             throw "$($item.Name) の SHA256 が合いません（期待 $($item.Sha256)、実際 $hash）。置かずに止めます。"
         }
@@ -64,21 +66,24 @@ try {
 
         if ($item.Kind -eq 'zip') {
             $unpacked = Join-Path $work 'unpacked'
-            Expand-Archive -Path $download -DestinationPath $unpacked -Force
-            $exe = Get-ChildItem -Path $unpacked -Recurse -Filter 'crispasr.exe' | Select-Object -First 1
+            Expand-Archive -LiteralPath $download -DestinationPath $unpacked -Force
+            $exe = Get-ChildItem -LiteralPath $unpacked -Recurse -Filter 'crispasr.exe' | Select-Object -First 1
             if ($null -eq $exe) { throw 'zip の中に crispasr.exe がありません。' }
             New-Item -ItemType Directory -Force -Path $target | Out-Null
-            Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $target -Recurse -Force
+            Get-ChildItem -LiteralPath $exe.DirectoryName -Force | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination $target -Recurse -Force
+            }
+            [IO.File]::WriteAllText($archiveMarker, $item.Sha256, [Text.UTF8Encoding]::new($false))
         }
         else {
             New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-            Move-Item -Path $download -Destination $target -Force
+            Move-Item -LiteralPath $download -Destination $target -Force
         }
         Write-Host "      置き場所: $target"
     }
 }
 finally {
-    Remove-Item -Recurse -Force -Path $work -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }
 
 Write-Host ''

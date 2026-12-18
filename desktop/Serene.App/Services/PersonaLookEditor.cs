@@ -334,7 +334,8 @@ internal sealed class PersonaLookStore
     {
         if (path is null) return new PersonaPictureState(PersonaPictureSource.None, null);
         string full = Path.GetFullPath(path);
-        bool user = full.StartsWith(userPersonasDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        string prefix = userPersonasDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        bool user = full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         return new PersonaPictureState(user ? PersonaPictureSource.User : PersonaPictureSource.Bundled, full);
     }
 

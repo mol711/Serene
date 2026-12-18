@@ -18,6 +18,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
     private const string PreferenceKey = "Serene.Character.ModelId";
     private const string StartupPreferenceKey = "Serene.Character.StartupModelId";
     private const long MaxVrmBytes = 200L * 1024 * 1024;
+    private const int MaxRuntimeModels = 32;
     private const uint GlbMagic = 0x46546C67;
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(10);
 
@@ -279,7 +280,40 @@ internal sealed class CharacterModelSwitcher : IDisposable
                         continue;
                     }
 
-                    if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                    if (nextRuntimeById.Count >= MaxRuntimeModels)
+                    {
+                        results.Add(new RosterEntryResult
+                        {
+                            ModelId = modelId,
+                            Status = RosterResultStatus.Failed,
+                            Reason = RosterFailureReasons.TooLarge
+                        });
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(path))
+                    {
+                        results.Add(new RosterEntryResult
+                        {
+                            ModelId = modelId,
+                            Status = RosterResultStatus.Failed,
+                            Reason = RosterFailureReasons.FileNotFound
+                        });
+                        continue;
+                    }
+
+                    if (!IsSafeRuntimeVrmPath(path))
+                    {
+                        results.Add(new RosterEntryResult
+                        {
+                            ModelId = modelId,
+                            Status = RosterResultStatus.Failed,
+                            Reason = RosterFailureReasons.InvalidVrm
+                        });
+                        continue;
+                    }
+
+                    if (!File.Exists(path))
                     {
                         results.Add(new RosterEntryResult
                         {
@@ -302,6 +336,17 @@ internal sealed class CharacterModelSwitcher : IDisposable
                             ModelId = modelId,
                             Status = RosterResultStatus.Failed,
                             Reason = RosterFailureReasons.FileNotFound
+                        });
+                        continue;
+                    }
+
+                    if ((fileInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        results.Add(new RosterEntryResult
+                        {
+                            ModelId = modelId,
+                            Status = RosterResultStatus.Failed,
+                            Reason = RosterFailureReasons.InvalidVrm
                         });
                         continue;
                     }
@@ -415,6 +460,7 @@ internal sealed class CharacterModelSwitcher : IDisposable
             }
 
             // If the currently displayed added model is removed (or replaced), switch to mogana first before disposing it (U3).
+            bool switchedFallback = false;
             if ((currentWasRemoved || currentWasReplaced) && bundledSlots.Count > 0)
             {
                 int fallbackIndex = FindIndexByModelId(orderedSlots, CharacterRoster.DefaultModelId);
@@ -422,9 +468,32 @@ internal sealed class CharacterModelSwitcher : IDisposable
                     fallbackIndex = FindIndexByModelId(orderedSlots, bundledSlots[0].ModelId);
                 if (fallbackIndex >= 0)
                 {
-                    TrySwitchToIndex(fallbackIndex, saveSelection: false, allowNonIdle: true, notifyModelChanged: false);
-                    currentModelId = GetCurrentModelId();
+                    switchedFallback = TrySwitchToIndex(fallbackIndex, saveSelection: false, allowNonIdle: true, notifyModelChanged: false);
+                    if (switchedFallback)
+                        currentModelId = GetCurrentModelId();
                 }
+            }
+
+            if ((currentWasRemoved || currentWasReplaced) && !switchedFallback && !string.IsNullOrEmpty(currentModelId) &&
+                runtimeById.TryGetValue(currentModelId, out RosterSlot preservedSlot))
+            {
+                // Fallback switch failed (for example while an action is active); keep the displayed slot alive.
+                for (int i = removedSlots.Count - 1; i >= 0; i--)
+                {
+                    if (ReferenceEquals(removedSlots[i], preservedSlot))
+                        removedSlots.RemoveAt(i);
+                }
+                for (int i = replacedOldSlots.Count - 1; i >= 0; i--)
+                {
+                    if (ReferenceEquals(replacedOldSlots[i], preservedSlot))
+                        replacedOldSlots.RemoveAt(i);
+                }
+                if (nextRuntimeById.TryGetValue(currentModelId, out RosterSlot unusedReplacement) &&
+                    !ReferenceEquals(unusedReplacement, preservedSlot))
+                {
+                    DisposeRuntimeSlot(unusedReplacement);
+                }
+                nextRuntimeById[currentModelId] = preservedSlot;
             }
 
             // Dispose removed and replaced runtime VRMs via RuntimeGltfInstance.Dispose().
@@ -498,13 +567,50 @@ internal sealed class CharacterModelSwitcher : IDisposable
         Vrm10Instance vrmInstance = null;
         RuntimeGltfInstance gltfInstance = null;
 
+        byte[] bytes;
+        try
+        {
+            if (!IsSafeRuntimeVrmPath(path))
+                return (null, RosterFailureReasons.InvalidVrm);
+            FileAttributes attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReparsePoint) != 0)
+                return (null, RosterFailureReasons.InvalidVrm);
+
+            bytes = GlbFileValidator.Read(path, (int)MaxVrmBytes);
+            using (GltfData data = new GlbBinaryParser(bytes, path).Parse())
+            {
+                if (!HasOnlyDataUris(data))
+                    return (null, RosterFailureReasons.InvalidVrm);
+            }
+        }
+        catch (FileNotFoundException)
+        {
+            return (null, RosterFailureReasons.FileNotFound);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return (null, RosterFailureReasons.FileNotFound);
+        }
+        catch (InvalidDataException ex)
+        {
+            string reason = ex.Message.IndexOf("上限", StringComparison.Ordinal) >= 0
+                ? RosterFailureReasons.TooLarge
+                : RosterFailureReasons.InvalidVrm;
+            return (null, reason);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"VRM '{modelId}' の検証に失敗しました: {ex.Message}");
+            return (null, RosterFailureReasons.InvalidVrm);
+        }
+
         using (var loadCts = CancellationTokenSource.CreateLinkedTokenSource(lifetimeCts.Token))
         {
             loadCts.CancelAfter(LoadTimeout);
             try
             {
-                vrmInstance = await Vrm10.LoadPathAsync(
-                    path,
+                vrmInstance = await Vrm10.LoadBytesAsync(
+                    bytes,
                     canLoadVrm0X: true,
                     controlRigGenerationOption: ControlRigGenerationOption.None,
                     showMeshes: true,
@@ -822,6 +928,44 @@ internal sealed class CharacterModelSwitcher : IDisposable
                 return i;
         }
         return -1;
+    }
+
+    private static bool IsSafeRuntimeVrmPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) ||
+            path.StartsWith("//", StringComparison.Ordinal) ||
+            path.StartsWith(@"\??\", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!Path.IsPathRooted(path)) return false;
+        if (path.Length < 3 || !char.IsLetter(path[0]) || path[1] != ':' || (path[2] != '\\' && path[2] != '/'))
+            return false;
+        if (!path.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static bool HasOnlyDataUris(GltfData data)
+    {
+        if (data?.GLTF == null) return false;
+        if (data.GLTF.buffers != null)
+        {
+            for (int i = 0; i < data.GLTF.buffers.Count; i++)
+            {
+                string uri = data.GLTF.buffers[i]?.uri;
+                if (!string.IsNullOrEmpty(uri) && !uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+        if (data.GLTF.images != null)
+        {
+            for (int i = 0; i < data.GLTF.images.Count; i++)
+            {
+                string uri = data.GLTF.images[i]?.uri;
+                if (!string.IsNullOrEmpty(uri) && !uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static string LoadSavedModelId()

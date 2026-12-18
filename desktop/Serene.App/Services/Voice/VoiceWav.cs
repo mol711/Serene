@@ -59,7 +59,7 @@ internal sealed class VoiceWav
             ReadOnlySpan<byte> id = bytes.Slice(position, 4);
             int size = BinaryPrimitives.ReadInt32LittleEndian(bytes[(position + 4)..]);
             int body = position + 8;
-            if (size < 0 || body + size > bytes.Length)
+            if (size < 0 || size > bytes.Length - body)
             {
                 // Streams sometimes leave the data size unset; take what is there.
                 if (id.SequenceEqual("data"u8)) size = bytes.Length - body;
@@ -85,7 +85,9 @@ internal sealed class VoiceWav
                     samples[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(body + i * 2)..]);
                 return new VoiceWav(sampleRate, channels, samples);
             }
-            position = body + size + (size & 1);
+            long next = (long)body + size + (size & 1);
+            if (next > bytes.Length) break;
+            position = (int)next;
         }
         throw new InvalidDataException("WAV has no data chunk.");
     }

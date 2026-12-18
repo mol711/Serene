@@ -116,9 +116,11 @@ public sealed class MascotWindow : MonoBehaviour
         MascotRect target = monitors[next];
         MascotWindowNative.MonitorAt(box.CenterX, box.Y + box.Height / 2, out _, out MascotRect fromArea);
         MascotWindowNative.MonitorAt(target.CenterX, target.Y + target.Height / 2, out MascotRect toMonitor, out MascotRect toArea);
+        LeaveSeat();
         monitor = toMonitor;
         window = MascotWindowLayout.WindowFor(monitor);
         box = MascotWindowLayout.MoveToArea(box, fromArea, toArea);
+        boxWidth = box.Width;
         MascotWindowNative.Place(hWnd, window, true);
         ApplyBox();
         SaveLayout();
@@ -278,6 +280,7 @@ public sealed class MascotWindow : MonoBehaviour
         if (wheel != 0 && !dragging)
         {
             box = MascotWindowLayout.ResizeByWheel(box, wheel, window);
+            boxWidth = box.Width;
             if (seated) seatedAt = Time.unscaledTime; // the hips moved in the box: put them on the edge again
             ApplyBox();
             SaveLayout();

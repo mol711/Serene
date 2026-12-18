@@ -49,7 +49,7 @@ internal sealed record VoiceSettings
         if (!File.Exists(path)) return defaults;
         try
         {
-            return Parse(File.ReadAllText(path), defaults, log);
+            return Parse(SettingsStore.ReadFileTextWithRetry(path), defaults, log);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -68,9 +68,16 @@ internal sealed record VoiceSettings
         int? styleId = defaults.VoicevoxStyleId;
         if (voice["voicevoxStyleId"] is JToken styleToken && styleToken.Type == JTokenType.Integer)
         {
-            long value = (long)styleToken;
-            if (value is >= 0 and <= int.MaxValue) styleId = (int)value;
-            else log?.Invoke("voice.voicevoxStyleId is out of range; ignoring.");
+            try
+            {
+                long value = styleToken.Value<long>();
+                if (value is >= 0 and <= int.MaxValue) styleId = (int)value;
+                else log?.Invoke("voice.voicevoxStyleId is out of range; ignoring.");
+            }
+            catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException)
+            {
+                log?.Invoke("voice.voicevoxStyleId is out of range; ignoring.");
+            }
         }
 
         string url = ReadString(voice, "voicevoxUrl") ?? defaults.VoicevoxUrl;
@@ -82,7 +89,16 @@ internal sealed record VoiceSettings
 
         int threads = defaults.AsrThreads;
         if (voice["asrThreads"] is JToken threadToken && threadToken.Type == JTokenType.Integer)
-            threads = Math.Clamp((int)(long)threadToken, 1, 16);
+        {
+            try
+            {
+                threads = (int)Math.Clamp(threadToken.Value<long>(), 1L, 16L);
+            }
+            catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException)
+            {
+                log?.Invoke("voice.asrThreads is out of range; using default.");
+            }
+        }
 
         return defaults with
         {

@@ -28,6 +28,7 @@ public partial class MainWindow
     // From FollowShownDisplayMode (every room state of the mascot) and EndDisplay.
     private void UpdateDesktopIcons()
     {
+        if (isClosed) return;
         RoomState? room = runtimeLink.IsConnected ? runtimeLink.State?.Room : null;
         switch (DesktopIconPolicy.For(renderer.IsRunning, room))
         {

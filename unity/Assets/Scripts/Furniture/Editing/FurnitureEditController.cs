@@ -49,6 +49,11 @@ public sealed partial class FurnitureEditController : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (MascotRuntime.IsActive)
+        {
+            selectionHighlight.SetSelection(null);
+            return;
+        }
         bool showEditor = isEditMode && !isLoadingLayout && !isImportingFurniture;
         selectionHighlight.SetSelection(isEditMode ? selectedFurniture : null);
         transformPanel?.UpdateEditor(showEditor, activeFurniture, selectedFurniture);

@@ -28,9 +28,58 @@ internal sealed class DesktopWallpaperService
 
     public bool HasRestorePoint => File.Exists(restorePath);
 
+    public const long MaxImageBytes = 50L * 1024 * 1024;
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp"
+    };
+
+    public static bool IsSafeImagePath(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath)) return false;
+        string trimmed = imagePath.Trim();
+        foreach (char c in trimmed)
+        {
+            if (c is '\r' or '\n' or '\0') return false;
+        }
+        if (trimmed.StartsWith(@"\\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal) ||
+            trimmed.StartsWith(@"\??\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string full;
+        try { full = Path.GetFullPath(trimmed); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+
+        if (full.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        if (!AllowedExtensions.Contains(Path.GetExtension(full))) return false;
+        try
+        {
+            var info = new FileInfo(full);
+            if (!info.Exists || info.Length == 0 || info.Length > MaxImageBytes) return false;
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            DirectoryInfo? dir = info.Directory;
+            while (dir is not null)
+            {
+                if (dir.Parent is not null && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                    return false;
+                dir = dir.Parent;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        return true;
+    }
+
     // imagePath: a PNG the renderer wrote. The same path twice does nothing.
     public bool Apply(string imagePath)
     {
+        if (!IsSafeImagePath(imagePath))
+        {
+            log.Append("Wallpaper: refused invalid still image path.");
+            return false;
+        }
         if (string.Equals(appliedPath, imagePath, StringComparison.OrdinalIgnoreCase)) return true;
         try
         {

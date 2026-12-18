@@ -23,13 +23,15 @@ internal sealed class AsrServer : IAsyncDisposable
 {
     public static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
+    public const int MaxResponseBytes = 4 * 1024 * 1024;
 
     private readonly VoiceSettings settings;
     private readonly Action<string>? log;
-    private readonly HttpClient http = new() { Timeout = RequestTimeout };
+    private readonly HttpClient http = new(new SocketsHttpHandler { AllowAutoRedirect = false }, disposeHandler: true) { Timeout = RequestTimeout };
     private readonly SemaphoreSlim startLock = new(1, 1);
     private Process? process;
     private Uri? baseUri;
+    private int disposed;
 
     public AsrServer(VoiceSettings settings, Action<string>? log = null)
     {
@@ -38,7 +40,17 @@ internal sealed class AsrServer : IAsyncDisposable
     }
 
     // True only after /health answered and the warmup ran, so a request never reaches a server that is still loading.
-    public bool IsRunning => ready && process is { HasExited: false } && baseUri is not null;
+    public bool IsRunning
+    {
+        get
+        {
+            if (!ready || baseUri is null || Volatile.Read(ref disposed) != 0) return false;
+            Process? current = process;
+            if (current is null) return false;
+            try { return !current.HasExited; }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
+        }
+    }
     private volatile bool ready;
 
     public static AsrStartStatus CheckFiles(VoiceSettings settings)
@@ -53,27 +65,43 @@ internal sealed class AsrServer : IAsyncDisposable
     public static string BuildArguments(VoiceSettings settings, int port) =>
         $"--server --host 127.0.0.1 --port {port} -m \"{settings.AsrModel}\" -l ja -t {settings.AsrThreads} -ng";
 
+    public static string[] BuildArgumentList(VoiceSettings settings, int port) => new[]
+    {
+        "--server",
+        "--host", "127.0.0.1",
+        "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "-m", settings.AsrModel,
+        "-l", "ja",
+        "-t", settings.AsrThreads.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "-ng"
+    };
+
     public async Task<AsrStartStatus> EnsureStartedAsync(CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref disposed) != 0) return AsrStartStatus.Failed;
         AsrStartStatus files = CheckFiles(settings);
         if (files != AsrStartStatus.Ready) return files;
 
         await startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (Volatile.Read(ref disposed) != 0) return AsrStartStatus.Failed;
             if (IsRunning) return AsrStartStatus.Ready;
             ready = false;
             StopProcess();
 
             int port = FindFreePort();
-            var info = new ProcessStartInfo(settings.AsrExecutable, BuildArguments(settings, port))
+            var info = new ProcessStartInfo
             {
+                FileName = settings.AsrExecutable,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 WorkingDirectory = Path.GetDirectoryName(settings.AsrExecutable) ?? string.Empty
             };
+            foreach (string arg in BuildArgumentList(settings, port))
+                info.ArgumentList.Add(arg);
             var started = Process.Start(info);
             if (started is null) return AsrStartStatus.Failed;
             process = started;
@@ -87,10 +115,15 @@ internal sealed class AsrServer : IAsyncDisposable
             while (deadline.Elapsed < StartTimeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (Volatile.Read(ref disposed) != 0)
+                {
+                    StopProcess();
+                    return AsrStartStatus.Failed;
+                }
                 if (started.HasExited)
                 {
                     log?.Invoke($"asr server exited during start (code {started.ExitCode}).");
-                    baseUri = null;
+                    StopProcess();
                     return AsrStartStatus.Failed;
                 }
                 try
@@ -112,9 +145,19 @@ internal sealed class AsrServer : IAsyncDisposable
             var warmup = Stopwatch.StartNew();
             try { await PostAsync(new VoiceWav(16000, 1, new short[8000]), cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException) { log?.Invoke("asr warmup failed: " + ex.Message); }
+            if (Volatile.Read(ref disposed) != 0 || started.HasExited)
+            {
+                StopProcess();
+                return AsrStartStatus.Failed;
+            }
             log?.Invoke($"asr server ready on {baseUri} (warmup {warmup.ElapsedMilliseconds} ms).");
             ready = true;
             return AsrStartStatus.Ready;
+        }
+        catch
+        {
+            StopProcess();
+            throw;
         }
         finally
         {
@@ -141,8 +184,9 @@ internal sealed class AsrServer : IAsyncDisposable
         form.Add(file, "file", "speech.wav");
         form.Add(new StringContent("ja"), "language");
         form.Add(new StringContent("json"), "response_format");
-        using HttpResponseMessage response = await http.PostAsync(new Uri(root, "v1/audio/transcriptions"), form, cancellationToken).ConfigureAwait(false);
-        string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(root, "v1/audio/transcriptions")) { Content = form };
+        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string body = await GeminiModelProvider.ReadBoundedStringAsync(response.Content, MaxResponseBytes, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"ASR returned {(int)response.StatusCode}.", null, response.StatusCode);
         return ParseTranscription(body);
@@ -180,11 +224,18 @@ internal sealed class AsrServer : IAsyncDisposable
         current.Dispose();
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         StopProcess();
         http.Dispose();
-        startLock.Dispose();
-        return ValueTask.CompletedTask;
+        bool locked = false;
+        try { locked = await startLock.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch { }
+        finally
+        {
+            if (locked) startLock.Release();
+            startLock.Dispose();
+        }
     }
 }

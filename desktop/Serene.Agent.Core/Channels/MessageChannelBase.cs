@@ -52,7 +52,7 @@ public abstract class MessageChannelBase : IMessageChannel
             envelope.SentAt = UnixTime.NowMilliseconds();
             byte[] encoded = ContractJson.Encode(envelope);
             if (encoded.Length > MessageFraming.MaxBodyBytes) throw new FrameTooLargeException(encoded.Length);
-            await WriteBodyAsync(encoded, cancellationToken).ConfigureAwait(false);
+            await WriteBodyAsync(encoded, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -100,6 +100,7 @@ public abstract class MessageChannelBase : IMessageChannel
             timer.Cancel();
             if (finished != reply.Task)
             {
+                _ = reply.Task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new TimeoutException($"No response to {request.Type} within {timeout.TotalSeconds:0.#} s.");
             }
@@ -164,8 +165,7 @@ public abstract class MessageChannelBase : IMessageChannel
             }
             finally
             {
-                FailPending();
-                NotifyDisconnected(disconnectReason);
+                CloseInternal(disconnectReason ?? "closed");
             }
         }
     }

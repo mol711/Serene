@@ -14,6 +14,9 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class RuntimePipeClient : MonoBehaviour
 {
+    private const int MaxIncomingMessages = 512;
+    private const int MaxMessagesPerFrame = 64;
+
     private sealed class PipeConnectionState : IDisposable
     {
         public readonly RuntimeLinkClient Link;
@@ -41,7 +44,11 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
         private void MarkConnected() => Interlocked.Exchange(ref connectedSignal, 1);
 
-        private void EnqueueMessage(Envelope message) => IncomingMessages.Enqueue(message);
+        private void EnqueueMessage(Envelope message)
+        {
+            while (IncomingMessages.Count >= MaxIncomingMessages && IncomingMessages.TryDequeue(out _)) { }
+            IncomingMessages.Enqueue(message);
+        }
 
         public void Dispose()
         {
@@ -150,6 +157,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         MascotWindow.HoverChanged -= OnDisplayChanged;
         WallpaperTouch.Touched -= OnRoomTouched;
         UnbindFurniture();
+        bodyCommands?.CancelActive(ResultReasons.Superseded);
         bodyCommands?.Reset();
         bodyCommands = null;
         gestureTable = null;
@@ -208,6 +216,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         MascotWindow.HoverChanged -= OnDisplayChanged;
         WallpaperTouch.Touched -= OnRoomTouched;
         UnbindFurniture();
+        bodyCommands?.CancelActive(ResultReasons.Superseded);
         bodyCommands?.Reset();
         bodyCommands = null;
         gestureTable = null;
@@ -226,7 +235,15 @@ public sealed class RuntimePipeClient : MonoBehaviour
             state.SnapshotPending = true;
             state.SnapshotSentOnConnection = false;
         }
-        while (state.IncomingMessages.TryDequeue(out Envelope message)) Handle(message);
+        int processed = 0;
+        while (processed < MaxMessagesPerFrame &&
+               connectionState == state &&
+               state.IncomingMessages.TryDequeue(out Envelope message))
+        {
+            Handle(message);
+            processed++;
+        }
+        if (connectionState != state) return;
         if (furniture == null)
         {
             FurnitureEditController found = FindFirstObjectByType<FurnitureEditController>();
@@ -739,6 +756,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
     {
         PipeConnectionState state = connectionState;
         if (state == null) return;
+        state.PendingRosterSets.Clear();
         state.PendingRosterSets.Enqueue(message);
         if (!state.RosterSetInFlight)
             _ = ProcessRosterSetQueueAsync(state, furniture);

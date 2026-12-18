@@ -30,10 +30,11 @@ namespace Serene.Shared.Contract
         // Openness at elapsedMs after receipt: straight line between neighbouring frames, 0 after the end.
         public static float LevelAt(IReadOnlyList<float> levels, int frameMs, double elapsedMs)
         {
-            if (levels == null || levels.Count == 0 || frameMs <= 0 || elapsedMs < 0) return 0f;
+            if (levels == null || levels.Count == 0 || frameMs <= 0 ||
+                double.IsNaN(elapsedMs) || double.IsInfinity(elapsedMs) || elapsedMs < 0) return 0f;
             double position = elapsedMs / frameMs;
+            if (position >= levels.Count) return 0f;
             int index = (int)position;
-            if (index >= levels.Count) return 0f;
             float from = levels[index];
             float to = index + 1 < levels.Count ? levels[index + 1] : 0f;
             float t = (float)(position - index);

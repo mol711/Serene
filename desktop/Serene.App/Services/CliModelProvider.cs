@@ -91,8 +91,8 @@ internal sealed class CliProcessRunner : ICliProcessRunner
             }
         });
 
-        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+        Task<string> stdoutTask = ReadBoundedAsync(process.StandardOutput, MaxProcessOutputChars);
+        Task<string> stderrTask = ReadBoundedAsync(process.StandardError, MaxProcessOutputChars);
         try
         {
             await process.StandardInput.WriteAsync(request.StandardInput).ConfigureAwait(false);
@@ -114,6 +114,23 @@ internal sealed class CliProcessRunner : ICliProcessRunner
 
         return new CliRunResult(process.ExitCode, stdout, stderr, lastMessage);
     }
+
+    private const int MaxProcessOutputChars = 4 * 1024 * 1024;
+
+    private static async Task<string> ReadBoundedAsync(StreamReader reader, int maxChars)
+    {
+        var sb = new StringBuilder();
+        var buffer = new char[8192];
+        while (true)
+        {
+            int read = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            if (read == 0) break;
+            int remaining = maxChars - sb.Length;
+            if (remaining > 0)
+                sb.Append(buffer, 0, Math.Min(read, remaining));
+        }
+        return sb.ToString();
+    }
 }
 
 // Model Provider that answers model.generate through a locally installed, logged-in coding CLI
@@ -133,7 +150,7 @@ internal sealed class CliModelProvider : IModelProvider
     private static readonly string[] CodexKeyVariables = { "OPENAI_API_KEY", "CODEX_API_KEY" };
     internal static readonly string[] AntigravityKeyVariables = { "GEMINI_API_KEY", "GOOGLE_API_KEY" };
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(15);
-    private static readonly Regex ModelNamePattern = new("^[A-Za-z0-9._:\\-\\[\\]/]{1,100}$", RegexOptions.CultureInvariant);
+    private static readonly Regex ModelNamePattern = new("^[A-Za-z0-9][A-Za-z0-9._:\\-\\[\\]/]{0,99}$", RegexOptions.CultureInvariant);
 
     private readonly CliAgentKind kind;
     private readonly Func<string?> modelProvider;

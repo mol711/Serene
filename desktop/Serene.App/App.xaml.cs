@@ -16,6 +16,7 @@ public partial class App : Application
     private readonly RestartPolicy unexpectedErrors = new(UnexpectedErrorLimit, UnexpectedErrorWindow, new[] { 0 });
     private SingleInstanceGuard? singleInstance;
     private SessionLog? crashLog;
+    private SecretsStore? secretsStore;
     private UiStallWatchdog? stallWatchdog;
     private bool fatalShutdownStarted;
 
@@ -23,6 +24,7 @@ public partial class App : Application
     {
         DesktopOptions options = DesktopOptions.FromEnvironment();
         crashLog = new SessionLog(options.SettingsDirectory, SessionLog.CrashFileName);
+        secretsStore = new SecretsStore(options.SettingsDirectory);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         SessionEnding += (_, _) => (MainWindow as MainWindow)?.PrepareForSessionEnd();
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
@@ -107,15 +109,14 @@ public partial class App : Application
     {
         if (crashLog is null) return;
         string text = exception.ToString();
-        try
+        text = SereneMainWindow.RedactEnvironmentSecrets(text);
+        if (secretsStore is not null)
         {
-            if (MainWindow is MainWindow window) text = window.RedactSecrets(text);
-            else text = SereneMainWindow.RedactEnvironmentSecrets(text);
-        }
-        catch (InvalidOperationException)
-        {
-            // MainWindow is owned by the UI thread; off-thread callers fall back to environment secrets only.
-            text = SereneMainWindow.RedactEnvironmentSecrets(text);
+            foreach (string secret in secretsStore.GetAllSecretValuesForRedaction())
+            {
+                if (!string.IsNullOrWhiteSpace(secret))
+                    text = GeminiModelProvider.RedactSecret(text, secret);
+            }
         }
         crashLog.Append($"[{source}] {text}");
     }

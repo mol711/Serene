@@ -95,7 +95,11 @@ internal sealed class ChatIndexStore
     public ChatIndex Load(string personaId, Action<string>? log = null)
     {
         var index = new ChatIndex();
-        JObject? root = ReadRoot(log);
+        JObject? root;
+        lock (gate)
+        {
+            root = ReadRoot(log);
+        }
         if (root?["personas"]?[personaId] is not JObject persona) return index;
 
         if (persona["projects"] is JArray projects)
@@ -121,11 +125,17 @@ internal sealed class ChatIndexStore
                     log?.Invoke($"{FileName}: skipped a conversation entry that is not valid.");
                     continue;
                 }
+                long createdAt = 0;
+                if (item["createdAt"] is JToken createdTok && createdTok.Type == JTokenType.Integer)
+                {
+                    try { createdAt = createdTok.Value<long>(); }
+                    catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException) { createdAt = 0; }
+                }
                 index.Conversations.Add(new SideConversation(
                     id,
                     string.IsNullOrWhiteSpace((string?)item["title"]) ? ChatIndex.DefaultTitle(null) : ((string)item["title"]!).Trim(),
                     projectId,
-                    item["createdAt"]?.Type == JTokenType.Integer ? (long)item["createdAt"]! : 0,
+                    createdAt,
                     (string?)item["quote"],
                     item["quoteSent"]?.Type == JTokenType.Boolean && (bool)item["quoteSent"]!));
             }
@@ -138,7 +148,7 @@ internal sealed class ChatIndexStore
     {
         lock (gate)
         {
-            JObject root = ReadRoot(log: null) ?? new JObject();
+            JObject root = ReadRoot(log: null, rethrowIoErrors: true) ?? new JObject();
             root["version"] = 1;
             JObject personas = root["personas"] as JObject ?? new JObject();
             personas[personaId] = new JObject
@@ -164,12 +174,16 @@ internal sealed class ChatIndexStore
         }
     }
 
-    private JObject? ReadRoot(Action<string>? log)
+    private JObject? ReadRoot(Action<string>? log, bool rethrowIoErrors = false)
     {
         if (!File.Exists(path)) return null;
         try
         {
-            return JToken.Parse(File.ReadAllText(path)) as JObject;
+            return JToken.Parse(SettingsStore.ReadFileTextWithRetry(path)) as JObject;
+        }
+        catch (Exception ex) when (rethrowIoErrors && ex is IOException or UnauthorizedAccessException)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

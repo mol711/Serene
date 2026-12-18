@@ -68,8 +68,8 @@ internal sealed class MascotBubbleWindow : Window
     {
         base.OnSourceInitialized(e);
         hwnd = new WindowInteropHelper(this).Handle;
-        long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));
+        if (TryGetWindowLong(hwnd, GWL_EXSTYLE, out long ex))
+            SetWindowLongValue(hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));
     }
 
     // duration null: stays until replaced or hidden (the "thinking" bubble).
@@ -172,8 +172,29 @@ internal sealed class MascotBubbleWindow : Window
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hWnd, string name);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+    private static bool TryGetWindowLong(IntPtr hWnd, int index, out long value)
+    {
+        Marshal.SetLastPInvokeError(0);
+        IntPtr raw = IntPtr.Size == 8 ? GetWindowLongPtrW(hWnd, index) : GetWindowLongW(hWnd, index);
+        if (raw == IntPtr.Zero && Marshal.GetLastPInvokeError() != 0)
+        {
+            value = 0;
+            return false;
+        }
+        value = raw.ToInt64();
+        return true;
+    }
+
+    private static void SetWindowLongValue(IntPtr hWnd, int index, IntPtr value)
+    {
+        if (IntPtr.Size == 8) SetWindowLongPtrW(hWnd, index, value);
+        else SetWindowLongW(hWnd, index, value);
+    }
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int index);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int index, IntPtr value);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr GetWindowLongW(IntPtr hWnd, int index);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowLongW(IntPtr hWnd, int index, IntPtr value);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
 }

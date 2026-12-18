@@ -453,6 +453,8 @@ public sealed class PersonaKnowledgeBase
         string todayStr)
     {
         string factText = NormalizeSingleLine(update.Text);
+        while (factText.StartsWith('#'))
+            factText = factText[1..].TrimStart();
         if (factText.Length == 0 ||
             factText.Length > KbFormat.MaxUserFactTextLength ||
             KnowledgeBaseValidator.ContainsSecretCandidate(factText))
@@ -694,7 +696,7 @@ public sealed class PersonaKnowledgeBase
         }
 
         string joined = string.Join('\n', cleanedLines).Trim();
-        return joined.Length <= 600 ? joined : joined[..600];
+        return LlmDialogueResponder.TruncateSafe(joined, 600);
     }
 
     private string AllocateUserFactNoteId(DateOnly today)
@@ -795,9 +797,7 @@ public sealed class PersonaKnowledgeBase
         string normalized = NormalizeSingleLine(userText);
         if (normalized.Length == 0 || KnowledgeBaseValidator.ContainsSecretCandidate(normalized))
             return "会話での発言";
-        return normalized.Length <= MaxSourceTitleLength
-            ? normalized
-            : normalized[..MaxSourceTitleLength];
+        return LlmDialogueResponder.TruncateSafe(normalized, MaxSourceTitleLength);
     }
 
     private static string NormalizeSingleLine(string? text)

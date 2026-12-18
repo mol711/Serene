@@ -78,14 +78,24 @@ public partial class McpServersSectionView : UserControl
 
             var editBtn = CreateSecondaryButton(s.McpServerEditButton);
             editBtn.IsEnabled = !isTesting;
-            editBtn.Click += async (_, _) => await OpenEditorAsync(srv);
+            editBtn.Click += async (_, _) =>
+            {
+                try { await OpenEditorAsync(srv); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorSaveFailed} ({ex.GetType().Name})"); }
+            };
             buttonsPanel.Children.Add(editBtn);
 
             var testBtn = CreateSecondaryButton(isTesting ? s.McpServerTestingButton : s.McpServerTestButton);
             if (TryFindResource("SettingsMcpInlineButtonMargin") is Thickness testMargin)
                 testBtn.Margin = testMargin;
             testBtn.IsEnabled = !isTesting && srv.RunState != McpServerRunState.Starting;
-            testBtn.Click += async (_, _) => await TestServerAsync(srv.Id);
+            testBtn.Click += async (_, _) =>
+            {
+                try { await TestServerAsync(srv.Id); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorStartFailed} ({ex.GetType().Name})"); }
+            };
             buttonsPanel.Children.Add(testBtn);
 
             var restartBtn = CreateSecondaryButton(s.McpServerRestartButton);
@@ -97,7 +107,10 @@ public partial class McpServersSectionView : UserControl
                 restartBtn.IsEnabled = false;
                 lastTestResults.Remove(srv.Id);
                 HideActionError();
-                await host.RestartMcpServerAsync(srv.Id);
+                try { await host.RestartMcpServerAsync(srv.Id); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorStartFailed} ({ex.GetType().Name})"); }
+                finally { Refresh(); }
             };
             buttonsPanel.Children.Add(restartBtn);
 
@@ -105,7 +118,12 @@ public partial class McpServersSectionView : UserControl
             if (TryFindResource("SettingsMcpInlineButtonMargin") is Thickness delMargin)
                 deleteBtn.Margin = delMargin;
             deleteBtn.IsEnabled = !isTesting;
-            deleteBtn.Click += async (_, _) => await DeleteServerWithConfirmAsync(srv);
+            deleteBtn.Click += async (_, _) =>
+            {
+                try { await DeleteServerWithConfirmAsync(srv); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorSaveFailed} ({ex.GetType().Name})"); }
+            };
             buttonsPanel.Children.Add(deleteBtn);
 
             headerDock.Children.Add(buttonsPanel);
@@ -120,13 +138,17 @@ public partial class McpServersSectionView : UserControl
             {
                 lastTestResults.Remove(srv.Id);
                 HideActionError();
-                await host.SetMcpServerEnabledAsync(srv.Id, true);
+                try { await host.SetMcpServerEnabledAsync(srv.Id, true); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorSaveFailed} ({ex.GetType().Name})"); }
             };
             enabledCheck.Unchecked += async (_, _) =>
             {
                 lastTestResults.Remove(srv.Id);
                 HideActionError();
-                await host.SetMcpServerEnabledAsync(srv.Id, false);
+                try { await host.SetMcpServerEnabledAsync(srv.Id, false); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+                catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorSaveFailed} ({ex.GetType().Name})"); }
             };
             leftPanel.Children.Add(enabledCheck);
 
@@ -372,7 +394,12 @@ public partial class McpServersSectionView : UserControl
         }
     }
 
-    private async void AddServer_Click(object sender, RoutedEventArgs e) => await OpenEditorAsync(existing: null);
+    private async void AddServer_Click(object sender, RoutedEventArgs e)
+    {
+        try { await OpenEditorAsync(existing: null); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { ShowActionError($"{host.SettingsStrings.McpErrorSaveFailed} ({ex.GetType().Name})"); }
+    }
 
     private async Task OpenEditorAsync(McpServerStatusSnapshot? existing)
     {

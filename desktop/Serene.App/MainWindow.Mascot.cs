@@ -95,5 +95,18 @@ internal sealed class MascotBubbleController
         Window().ShowText(text.Trim(), MascotBubblePlacement.DisplayDuration(text));
     }
 
+    public void Close()
+    {
+        thinking = false;
+        sayingUntil = default;
+        if (window is not null)
+        {
+            MascotBubbleWindow toClose = window;
+            window = null;
+            toClose.HideBubble();
+            toClose.Close();
+        }
+    }
+
     private MascotBubbleWindow Window() => window ??= new MascotBubbleWindow(mascotWindow);
 }

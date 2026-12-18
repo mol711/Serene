@@ -566,7 +566,23 @@ public sealed class CharacterActionController : MonoBehaviour
             if (footIK != null && footIK.IsHolding)
             {
                 footIK.BeginStepToClip();
-                while (footIK != null && footIK.IsStepping) yield return null;
+                float stepElapsed = 0f;
+                while (footIK != null && footIK.IsStepping)
+                {
+                    if (!ChairIsUnchanged())
+                    {
+                        footIK.ClearPins();
+                        Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+                        yield break;
+                    }
+                    stepElapsed += Time.deltaTime;
+                    if (stepElapsed >= 1.5f)
+                    {
+                        footIK.ClearPins();
+                        break;
+                    }
+                    yield return null;
+                }
             }
             bool turnedOk = true;
             yield return PlayTurnClip(seatTurn, animations.StateHash(seatedAction), () => turnedOk = ChairIsUnchanged());
@@ -770,6 +786,7 @@ public sealed class CharacterActionController : MonoBehaviour
     private IEnumerator StandUp()
     {
         standingUp = true;
+        settlingOnSeat = false;
 
         // Mirror of sitting down from a side: when the stand point is beside the chair (more than 30 degrees off
         // the way the body faces), first turn on the seat around the hips until the back is to the seat, then
@@ -805,7 +822,17 @@ public sealed class CharacterActionController : MonoBehaviour
         {
             turningOnSeat = true;   // keeps the foot IK weight up while still on the seat
             footIK.BeginStepToStand();
-            while (footIK != null && footIK.IsStepping) yield return null;
+            float stepElapsed = 0f;
+            while (footIK != null && footIK.IsStepping)
+            {
+                stepElapsed += Time.deltaTime;
+                if (stepElapsed >= 1.5f)
+                {
+                    footIK.ClearPins();
+                    break;
+                }
+                yield return null;
+            }
             turningOnSeat = false;
         }
 

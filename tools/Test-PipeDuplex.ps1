@@ -29,16 +29,23 @@ if ($LASTEXITCODE -ne 0) { throw "Probe build failed." }
 $exe = Join-Path $root "tests\PipeProbe\bin\Debug\net10.0\PipeProbe.exe"
 # Unity rewrites this file when it starts without a graphics device; put the previous bytes back afterwards.
 $liltoon = Join-Path $project "Packages\jp.lilxyzw.liltoon\Editor\CurrentRP.txt"
-$liltoonBefore = if (Test-Path $liltoon) { [IO.File]::ReadAllBytes($liltoon) } else { $null }
-$server = Start-Process -FilePath $exe -ArgumentList "server", $pipe -RedirectStandardOutput $serverLog -NoNewWindow -PassThru
+$liltoonBefore = if (Test-Path -LiteralPath $liltoon) { [IO.File]::ReadAllBytes($liltoon) } else { $null }
+$server = $null
+$unity = $null
+try {
+    $server = Start-Process -FilePath $exe -ArgumentList "server", $pipe -RedirectStandardOutput $serverLog -NoNewWindow -PassThru
 
-$unity = Start-Process -FilePath $UnityPath -PassThru -ArgumentList @(
-    "-batchmode", "-nographics", "-projectPath", "`"$project`"",
-    "-executeMethod", "PipeDuplexProbeRunner.Run", "-probePipe", $pipe, "-logFile", "`"$unityLog`"")
-if (-not $unity.WaitForExit(15 * 60 * 1000)) { $unity.Kill(); Write-Warning "Unity did not exit within 15 minutes." }
-if (-not $server.WaitForExit(90 * 1000)) { $server.Kill(); Write-Warning "Probe server did not exit." }
-
-if ($null -ne $liltoonBefore) { [IO.File]::WriteAllBytes($liltoon, $liltoonBefore) }
+    $unity = Start-Process -FilePath $UnityPath -PassThru -ArgumentList @(
+        "-batchmode", "-nographics", "-projectPath", "`"$project`"",
+        "-executeMethod", "PipeDuplexProbeRunner.Run", "-probePipe", $pipe, "-logFile", "`"$unityLog`"")
+    if (-not $unity.WaitForExit(15 * 60 * 1000)) { $unity.Kill(); Write-Warning "Unity did not exit within 15 minutes." }
+    if (-not $server.WaitForExit(90 * 1000)) { $server.Kill(); Write-Warning "Probe server did not exit." }
+}
+finally {
+    if ($null -ne $unity -and -not $unity.HasExited) { try { $unity.Kill() } catch { } }
+    if ($null -ne $server -and -not $server.HasExited) { try { $server.Kill() } catch { } }
+    if ($null -ne $liltoonBefore) { [IO.File]::WriteAllBytes($liltoon, $liltoonBefore) }
+}
 
 Write-Host "--- Unity client ($unityLog)"
 Select-String -Path $unityLog -Pattern "^PIPE_PROBE_(RUNTIME|RESULT|DONE)" | ForEach-Object { $_.Line }

@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -23,6 +24,7 @@ namespace Serene.Shared.Contract
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         MessageConnection current;
         Task loop;
+        int disposed;
 
         public RuntimeLinkClient(string pipeName, Action<string> log = null, int[] retryDelaysMs = null)
         {
@@ -84,17 +86,20 @@ namespace Serene.Shared.Contract
             while (!stop.IsCancellationRequested)
             {
                 bool connected = false;
-                var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Anonymous);
                 var connection = new MessageConnection(pipe, MessageSource.Unity, duplicates, log);
+                Task reading = null;
                 try
                 {
                     // Blocking connect on this background thread; Mono's ConnectAsync is not relied upon.
                     pipe.Connect(500);
-                    Task reading = connection.RunAsync(OnMessage, stop);
+                    reading = connection.RunAsync(OnMessage, stop);
                     Envelope reply = await connection.RequestAsync(MessageTypes.Hello,
                         new HelloPayload { Role = PeerRoles.Unity, ContractVersion = ContractVersion.Current },
                         HelloTimeout, null, stop).ConfigureAwait(false);
                     if (reply.Type == MessageTypes.Error) throw new ContractErrorException(reply.ReadPayload<ErrorPayload>());
+                    if (reply.Type != MessageTypes.HelloAck)
+                        throw new InvalidDataException($"Expected hello.ack, got '{reply.Type}'.");
                     HelloPayload ack = reply.ReadPayload<HelloPayload>();
                     if (!ContractVersion.CanConnect(ack.ContractVersion))
                         throw new InvalidDataException($"System Core speaks contract {ack.ContractVersion}; this build speaks {ContractVersion.Current}.");
@@ -116,6 +121,11 @@ namespace Serene.Shared.Contract
                 {
                     Interlocked.CompareExchange(ref current, null, connection);
                     connection.Dispose();
+                    if (reading != null)
+                    {
+                        try { await reading.ConfigureAwait(false); }
+                        catch (Exception) { }
+                    }
                     if (connected)
                     {
                         log("Disconnected from System Core.");
@@ -139,8 +149,8 @@ namespace Serene.Shared.Contract
 
         public void Dispose()
         {
-            if (lifetime.IsCancellationRequested) return;
-            lifetime.Cancel();
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            try { lifetime.Cancel(); } catch (ObjectDisposedException) { }
             Volatile.Read(ref current)?.Dispose();
         }
     }

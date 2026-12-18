@@ -99,7 +99,12 @@ internal static class PersonaLookParser
     }
 
     public static bool IsColor(string? value) => value is not null && ColorPattern.IsMatch(value);
-    public static bool IsIconPath(string? value) => value is not null && PathPattern.IsMatch(value) && char.IsLetter(value.TrimStart()[0]);
+    public static bool IsIconPath(string? value)
+    {
+        if (value is null || !PathPattern.IsMatch(value)) return false;
+        string trimmed = value.TrimStart();
+        return trimmed.Length > 0 && char.IsLetter(trimmed[0]);
+    }
 
     private static bool IsPlainFileName(string fileName) =>
         !string.IsNullOrWhiteSpace(fileName) &&

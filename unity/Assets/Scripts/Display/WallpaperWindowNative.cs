@@ -1,6 +1,7 @@
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Serene.Mascot;
@@ -218,11 +219,18 @@ namespace Serene.Display
         }
 
         private const string SereneAppExe = "Serene.App.exe";
-        private static readonly Dictionary<uint, bool> sereneApp = new Dictionary<uint, bool>();
+        private static readonly long SereneAppCacheTtlTicks = Stopwatch.Frequency * 5L;
+        private static readonly Dictionary<uint, (bool IsSerene, long Timestamp)> sereneApp =
+            new Dictionary<uint, (bool, long)>();
 
         private static bool IsSereneApp(uint pid)
         {
-            if (sereneApp.TryGetValue(pid, out bool cached)) return cached;
+            long now = Stopwatch.GetTimestamp();
+            if (sereneApp.TryGetValue(pid, out (bool IsSerene, long Timestamp) cached) &&
+                now - cached.Timestamp < SereneAppCacheTtlTicks)
+            {
+                return cached.IsSerene;
+            }
             bool result = false;
             IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
             if (process != IntPtr.Zero)
@@ -235,7 +243,7 @@ namespace Serene.Display
             }
             // Process ids are reused; the cache only lives for a while.
             if (sereneApp.Count > 256) sereneApp.Clear();
-            sereneApp[pid] = result;
+            sereneApp[pid] = (result, now);
             return result;
         }
 

@@ -27,8 +27,8 @@ public static class KnowledgeBaseValidator
         new(@"(?<![A-Za-z0-9_\-])(?:ghp_|gho_|github_pat_|AKIA|xox[baprs]-)[A-Za-z0-9_\-]{16,}(?![A-Za-z0-9_\-])", RegexOptions.CultureInvariant | RegexOptions.Compiled),
         // Assignment like api_key=..., secret_key=..., access_token=..., password=...
         new(@"(?<![A-Za-z0-9_])(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd)\s*=\s*\S+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
-        // Header/colon style like api_key: <token>
-        new(@"(?<![A-Za-z0-9_])(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)\s*:\s*[A-Za-z0-9_\-\.\/\+]{8,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
+        // Header/colon style like api_key: <token> or password: <token>
+        new(@"(?<![A-Za-z0-9_])(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd)\s*:\s*[A-Za-z0-9_\-\.\/\+]{8,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
         // Bearer token
         new(@"\bBearer\s+[A-Za-z0-9._\-]{16,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
         // PEM private key block
@@ -658,8 +658,11 @@ public static class KnowledgeBaseValidator
             return Array.Empty<KbUpdate>();
         }
 
+        const int MaxKbUpdatesPerTurn = 3;
+        const int MaxRawKbUpdates = 32;
         var updates = new List<KbUpdate>();
-        for (int i = 0; i < array.Count; i++)
+        int scanLimit = Math.Min(array.Count, MaxRawKbUpdates);
+        for (int i = 0; i < scanLimit && updates.Count < MaxKbUpdatesPerTurn; i++)
         {
             if (array[i] is not JObject obj)
             {

@@ -86,8 +86,12 @@ public partial class MainWindow
         {
             rendererStatusText = settingsStrings.DevRendererStartFailed;
             RecordStatusError(settingsStrings.ErrorRendererStartFailed);
-            Window owner = dialogOwner is { IsLoaded: true } ? dialogOwner : this;
-            MessageBox.Show(owner, settingsStrings.FormatRendererStartFailedDialog(ex.Message), options.DisplayName);
+            Window? owner = dialogOwner is { IsLoaded: true } ? dialogOwner : (IsLoaded ? this : null);
+            string dialogMessage = settingsStrings.FormatRendererStartFailedDialog(ex.Message);
+            if (owner is not null)
+                MessageBox.Show(owner, dialogMessage, options.DisplayName);
+            else
+                MessageBox.Show(dialogMessage, options.DisplayName);
         }
         finally
         {

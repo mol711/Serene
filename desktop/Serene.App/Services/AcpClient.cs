@@ -406,7 +406,12 @@ internal sealed class AcpClient : IAsyncDisposable
             JObject response = await tcs.Task.ConfigureAwait(false);
             if (response["error"] is JObject errObj)
             {
-                int code = errObj["code"]?.Type == JTokenType.Integer ? errObj["code"]!.Value<int>() : -32000;
+                int code = -32000;
+                if (errObj["code"]?.Type == JTokenType.Integer)
+                {
+                    try { code = errObj["code"]!.Value<int>(); }
+                    catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException) { code = -32000; }
+                }
                 string message = (string?)errObj["message"] ?? "ACP RPC error";
                 string? detail = errObj["data"]?.ToString(Formatting.None);
                 throw new AcpRpcException(code, message, detail);
@@ -420,10 +425,20 @@ internal sealed class AcpClient : IAsyncDisposable
         }
     }
 
+    private const int MaxAgentTextChars = 512 * 1024;
+    private const int MaxLineChars = 2 * 1024 * 1024;
+
     private async Task SendJsonAsync(JObject message, CancellationToken cancellationToken)
     {
         string line = message.ToString(Formatting.None);
-        await writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new ObjectDisposedException(nameof(AcpClient));
+        }
         try
         {
             if (Volatile.Read(ref disposed) != 0)
@@ -433,7 +448,8 @@ internal sealed class AcpClient : IAsyncDisposable
         }
         finally
         {
-            writeGate.Release();
+            try { writeGate.Release(); }
+            catch (ObjectDisposedException) { }
         }
     }
 
@@ -445,7 +461,7 @@ internal sealed class AcpClient : IAsyncDisposable
             {
                 string? line = await transport.Output.ReadLineAsync().ConfigureAwait(false);
                 if (line is null) break;
-                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (string.IsNullOrWhiteSpace(line) || line.Length > MaxLineChars) continue;
 
                 JObject msg;
                 try
@@ -470,7 +486,9 @@ internal sealed class AcpClient : IAsyncDisposable
                 }
                 else if (hasId && msg["id"]!.Type == JTokenType.Integer)
                 {
-                    int id = msg["id"]!.Value<int>();
+                    int id;
+                    try { id = msg["id"]!.Value<int>(); }
+                    catch (Exception valueEx) when (valueEx is OverflowException or InvalidCastException or FormatException) { continue; }
                     if (pending.TryRemove(id, out TaskCompletionSource<JObject>? waiter))
                         waiter.TrySetResult(msg);
                 }
@@ -560,8 +578,16 @@ internal sealed class AcpClient : IAsyncDisposable
                 {
                     lock (promptStateGate)
                     {
-                        allAgentText.Append(chunk);
-                        latestAgentText.Append(chunk);
+                        if (allAgentText.Length < MaxAgentTextChars)
+                        {
+                            int take = Math.Min(chunk.Length, MaxAgentTextChars - allAgentText.Length);
+                            allAgentText.Append(chunk, 0, take);
+                        }
+                        if (latestAgentText.Length < MaxAgentTextChars)
+                        {
+                            int take = Math.Min(chunk.Length, MaxAgentTextChars - latestAgentText.Length);
+                            latestAgentText.Append(chunk, 0, take);
+                        }
                     }
                 }
             }

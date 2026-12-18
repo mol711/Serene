@@ -89,6 +89,7 @@ namespace Serene.Shared.Contract
                     timer.Cancel();
                     if (finished != reply.Task)
                     {
+                        _ = reply.Task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                         cancellationToken.ThrowIfCancellationRequested();
                         throw new TimeoutException($"No response to {type} within {timeout.TotalSeconds:0.#} s.");
                     }

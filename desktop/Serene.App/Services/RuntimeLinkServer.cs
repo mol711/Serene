@@ -31,6 +31,7 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
     private MessageConnection? connection;
     private string? peerContractVersion;
     private Task? acceptLoop;
+    private int disposed;
 
     public RuntimeLinkServer(string pipeName, Action<string>? log = null)
     {
@@ -346,7 +347,7 @@ internal sealed class RuntimeLinkServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (lifetime.IsCancellationRequested) return;
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         lifetime.Cancel();
         Volatile.Read(ref connection)?.Dispose();
         if (listening is not null) await listening.DisposeAsync();

@@ -223,12 +223,13 @@ internal sealed class TimerWindow : Window
 
     private void ToggleCountdown()
     {
-        DateTime now = DateTime.Now;
+        DateTime now = DateTime.UtcNow;
         if (countdownClock.IsRunning) countdownClock.Pause(now);
         else
         {
+            if (countdownClock.Elapsed(now) > TimeSpan.Zero && countdownClock.Remaining(countdownLength, now) <= TimeSpan.Zero)
+                countdownClock.Reset();
             if (countdownClock.Elapsed(now) == TimeSpan.Zero) ApplyCountdownInput();
-            if (countdownClock.Remaining(countdownLength, now) <= TimeSpan.Zero) countdownClock.Reset();
             if (countdownLength > TimeSpan.Zero) countdownClock.Start(now);
         }
         UpdateTicker();
@@ -241,16 +242,26 @@ internal sealed class TimerWindow : Window
         countdownLength = length;
         countdownMinutesBox.Text = ((int)length.TotalMinutes).ToString();
         countdownSecondsBox.Text = length.Seconds.ToString();
-        countdownClock.Start(DateTime.Now);
+        countdownClock.Start(DateTime.UtcNow);
         UpdateTicker();
         Refresh();
     }
 
     private void ApplyCountdownInput()
     {
-        if (countdownClock.IsRunning || countdownClock.Elapsed(DateTime.Now) > TimeSpan.Zero) return;
+        if (countdownClock.IsRunning) return;
+        DateTime now = DateTime.UtcNow;
+        if (countdownClock.Elapsed(now) > TimeSpan.Zero)
+        {
+            if (countdownClock.Remaining(countdownLength, now) <= TimeSpan.Zero)
+                countdownClock.Reset();
+            else
+                return;
+        }
         int minutes = Math.Clamp(ReadNumber(countdownMinutesBox, (int)countdownLength.TotalMinutes), 0, 999);
         int seconds = Math.Clamp(ReadNumber(countdownSecondsBox, countdownLength.Seconds), 0, 59);
+        countdownMinutesBox.Text = minutes.ToString();
+        countdownSecondsBox.Text = seconds.ToString();
         countdownLength = new TimeSpan(0, minutes, seconds);
         Refresh();
     }
@@ -266,7 +277,7 @@ internal sealed class TimerWindow : Window
 
     private void ToggleStopwatch()
     {
-        DateTime now = DateTime.Now;
+        DateTime now = DateTime.UtcNow;
         if (stopwatchClock.IsRunning) stopwatchClock.Pause(now);
         else stopwatchClock.Start(now);
         UpdateTicker();
@@ -275,7 +286,7 @@ internal sealed class TimerWindow : Window
 
     private void AddLap()
     {
-        TimeSpan at = stopwatchClock.Elapsed(DateTime.Now);
+        TimeSpan at = stopwatchClock.Elapsed(DateTime.UtcNow);
         if (at == TimeSpan.Zero) return;
         laps.Insert(0, s.TimerLapTemplate.Replace("{n}", (laps.Count + 1).ToString())
             .Replace("{time}", RunningClock.Format(at, roundUp: false) + "." + (at.Milliseconds / 100)));
@@ -300,7 +311,7 @@ internal sealed class TimerWindow : Window
 
     private void Refresh()
     {
-        DateTime now = DateTime.Now;
+        DateTime now = DateTime.UtcNow;
 
         if (pomodoroClock.IsRunning && pomodoroClock.Remaining(pomodoro.PhaseLength, now) <= TimeSpan.Zero)
         {

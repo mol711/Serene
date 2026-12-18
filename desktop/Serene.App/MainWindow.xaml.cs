@@ -142,6 +142,8 @@ public partial class MainWindow : Window, ISettingsHost
         ShowMascotWallpaper(settings.LoadMascotWallpaperPath(), save: false);
     }
 
+    private bool isClosed;
+
     SettingsStrings ISettingsHost.SettingsStrings => settingsStrings;
     bool ISettingsHost.IsAgentRestarting => isAgentRestarting;
 
@@ -515,6 +517,11 @@ public partial class MainWindow : Window, ISettingsHost
     private void ShowMascotWallpaper(string? path, bool save)
     {
         if (string.IsNullOrWhiteSpace(path) || string.Equals(path, wallpaperPreviewPath, StringComparison.OrdinalIgnoreCase)) return;
+        if (!DesktopWallpaperService.IsSafeImagePath(path))
+        {
+            sessionLog.Append("Mascot wallpaper preview: refused invalid still image path.");
+            return;
+        }
         try { wallpaperPreviewSource = LoadImage(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException)
         {
@@ -699,6 +706,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     protected override void OnClosed(EventArgs e)
     {
+        isClosed = true;
         if (settingsWindow is not null)
         {
             SettingsWindow toClose = settingsWindow;
@@ -711,19 +719,22 @@ public partial class MainWindow : Window, ISettingsHost
         EndDisplay();
         CloseDesktopIcons();
         CloseCompanions();
+        mascotBubble?.Close();
+        StopTaskTimers();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         resumeRendererPath = null;
         CancelPendingRendererRestart();
         DiscardPendingDialogueQueue();
-        StopVoice();
+        DiscardSideConversationQueues();
         lifetime.Cancel();
-        lifetime.Dispose();
+        StopVoice();
         idleSearchScheduler.Dispose();
         agentTaskManager.Shutdown(TimeSpan.FromSeconds(3));
         characterRosterManager.Dispose();
         mcpServerManager.Shutdown(TimeSpan.FromSeconds(3));
         agentRuntime.Shutdown(TimeSpan.FromSeconds(2));
         _ = runtimeLink.DisposeAsync().AsTask();
+        lifetime.Dispose();
         base.OnClosed(e);
     }
 }

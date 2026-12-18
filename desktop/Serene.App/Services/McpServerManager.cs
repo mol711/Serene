@@ -88,6 +88,17 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
     private static readonly TimeSpan DiscoverProbeTimeout = TimeSpan.FromSeconds(2);
     public const int MaxCapturedStderrLines = 10;
     private const int MaxServerErrorDetailLength = 400;
+    private static readonly string[] SensitiveAiEnvVariables =
+    {
+        GeminiModelProvider.ApiKeyEnvironmentVariable,
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "OPENAI_API_KEY",
+        "CODEX_API_KEY"
+    };
+
     private static readonly Regex ExitCodePattern = new(
         @"(?:exit\s*code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -363,7 +374,15 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             }
         }).ToArray();
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (ManagedServer server in snapshot)
+                server.LifecycleGate.Dispose();
+        }
     }
 
     // Synchronous shutdown safe to call from WPF Window.OnClosed without deadlocking the Dispatcher.
@@ -493,11 +512,18 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             nextConfigs = servers.Select(s => s.Config.Clone()).ToList();
         }
 
-        settingsStore.SaveMcpSettings(new McpSettings
+        try
         {
-            Servers = nextConfigs,
-            ToolPolicies = policyManager.ExportSavedPolicies()
-        });
+            settingsStore.SaveMcpSettings(new McpSettings
+            {
+                Servers = nextConfigs,
+                ToolPolicies = policyManager.ExportSavedPolicies()
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log($"Failed to save MCP enabled state for '{server.Config.Name}' ({ex.GetType().Name}).");
+        }
 
         NotifyChanged(toolsChanged: false);
 
@@ -523,12 +549,20 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         }
 
         policyManager.RemoveServerPolicies(serverName);
-        secretsStore.DeleteMcpServerSecrets(serverId, m => log("Secrets " + m));
-        settingsStore.SaveMcpSettings(new McpSettings
+        try
         {
-            Servers = nextConfigs,
-            ToolPolicies = policyManager.ExportSavedPolicies()
-        });
+            secretsStore.DeleteMcpServerSecrets(serverId, m => log("Secrets " + m));
+            settingsStore.SaveMcpSettings(new McpSettings
+            {
+                Servers = nextConfigs,
+                ToolPolicies = policyManager.ExportSavedPolicies()
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            log($"Failed to delete MCP server '{serverName}' cleanly ({ex.GetType().Name}).");
+        }
+        server.LifecycleGate.Dispose();
 
         NotifyChanged(toolsChanged: true);
     }
@@ -546,11 +580,18 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             List<McpServerConfig> currentConfigs;
             lock (stateGate) currentConfigs = servers.Select(s => s.Config.Clone()).ToList();
 
-            settingsStore.SaveMcpSettings(new McpSettings
+            try
             {
-                Servers = currentConfigs,
-                ToolPolicies = policyManager.ExportSavedPolicies()
-            });
+                settingsStore.SaveMcpSettings(new McpSettings
+                {
+                    Servers = currentConfigs,
+                    ToolPolicies = policyManager.ExportSavedPolicies()
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log($"Failed to save MCP tool policy ({ex.GetType().Name}).");
+            }
         }
 
         NotifyChanged(toolsChanged: true);
@@ -577,11 +618,13 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
         DiscoveredTool? targetTool;
         McpClient? client;
         string serverId;
+        int expectedGeneration;
         lock (stateGate)
         {
             targetTool = null;
             client = null;
             serverId = string.Empty;
+            expectedGeneration = 0;
             foreach (ManagedServer srv in servers)
             {
                 if (srv.RunState != McpServerRunState.Running || srv.Client is null)
@@ -593,6 +636,7 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                     targetTool = found;
                     client = srv.Client;
                     serverId = srv.Config.Id;
+                    expectedGeneration = srv.Generation;
                     break;
                 }
             }
@@ -653,12 +697,25 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             }
         }
 
-        // Re-verify the server client is still active after waiting for approval.
+        // Re-verify the server client, generation, and policy after waiting for approval.
+        McpToolPolicy recheckedPolicy = policyManager.ResolvePolicy(targetTool.QualifiedName, targetTool.ReadOnlyHint);
+        if (recheckedPolicy == McpToolPolicy.Deny)
+        {
+            log($"Denied MCP tool '{targetTool.QualifiedName}' by updated policy.");
+            return new ToolResultPayload
+            {
+                Status = ToolResultStatus.Denied,
+                Reason = "policy_denied"
+            };
+        }
+
         McpClient? liveClient;
         lock (stateGate)
         {
             ManagedServer? srv = servers.FirstOrDefault(s => string.Equals(s.Config.Id, serverId, StringComparison.Ordinal));
-            liveClient = srv is { RunState: McpServerRunState.Running } ? srv.Client : null;
+            liveClient = srv is { RunState: McpServerRunState.Running } && srv.Generation == expectedGeneration
+                ? srv.Client
+                : null;
         }
         if (liveClient is null)
         {
@@ -817,13 +874,18 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
             return RecordStartupError(server, config.Name, settingsStrings.ErrorSecretsDecryptionFailed);
         }
 
-        string[] secretsToRedact = secretEnvValues.Values.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
+        string[] secretsToRedact = secretsStore.GetAllSecretValuesForRedaction()
+            .Concat(secretEnvValues.Values)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         var envDict = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
-        // Do not leak Serene's Gemini API key into third-party MCP servers unless explicitly configured.
-        if (!config.EnvNames.Any(n => string.Equals(n, GeminiModelProvider.ApiKeyEnvironmentVariable, StringComparison.OrdinalIgnoreCase)))
+        // Do not leak AI API keys into third-party MCP servers unless explicitly configured.
+        foreach (string envVar in SensitiveAiEnvVariables)
         {
-            envDict[GeminiModelProvider.ApiKeyEnvironmentVariable] = null;
+            if (!config.EnvNames.Any(n => string.Equals(n, envVar, StringComparison.OrdinalIgnoreCase)))
+                envDict[envVar] = null;
         }
 
         foreach (KeyValuePair<string, string> kv in secretEnvValues)
@@ -887,17 +949,19 @@ internal sealed class McpServerManager : IMcpToolHost, IAsyncDisposable
                 .ConfigureAwait(false);
 
             var discovered = new List<DiscoveredTool>();
+            var seenToolNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (McpClientTool tool in listedTools)
             {
-                if (string.IsNullOrWhiteSpace(tool.Name)) continue;
+                string trimmedToolName = (tool.Name ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmedToolName) || !seenToolNames.Add(trimmedToolName)) continue;
                 JObject? inputSchema = ParseSchemaElement(tool.JsonSchema);
                 ToolAnnotations? annotations = tool.ProtocolTool?.Annotations;
 
                 discovered.Add(new DiscoveredTool(
                     ServerId: config.Id,
                     ServerName: config.Name,
-                    OriginalName: tool.Name,
-                    QualifiedName: $"{config.Name}/{tool.Name}",
+                    OriginalName: trimmedToolName,
+                    QualifiedName: $"{config.Name}/{trimmedToolName}",
                     Description: tool.Description ?? string.Empty,
                     InputSchema: inputSchema,
                     ReadOnlyHint: annotations?.ReadOnlyHint,

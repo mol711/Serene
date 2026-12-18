@@ -6,7 +6,7 @@ namespace Serene.Agent.Core;
 
 // Agent Core engine (message-contract 3.3, 5.1, 5.4, 7.2, 8, 9).
 // Depends only on IMessageChannel and IDialogueResponder; works identically over NamedPipeChannel and InMemoryChannel.
-public sealed class AgentCoreHost
+public sealed class AgentCoreHost : IDisposable
 {
     public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
 
@@ -19,8 +19,11 @@ public sealed class AgentCoreHost
     private readonly Action<string> log;
     private readonly StateMirror state = new();
     private readonly SemaphoreSlim turnGate = new(1, 1);
+    private readonly object sessionGate = new();
     private readonly object toolsGate = new();
     private readonly object actionStateGate = new();
+    private readonly object backgroundTasksGate = new();
+    private readonly HashSet<Task> activeBackgroundTasks = new();
     private readonly Dictionary<string, string> sentIntentFurniture = new(StringComparer.Ordinal);
     private readonly Queue<string> sentIntentDecisionOrder = new();
     private ActionResultPayload? pendingActionFailure;
@@ -32,6 +35,7 @@ public sealed class AgentCoreHost
     private PersonaDocument? activePersona;
     private ConversationStore? conversationStore;
     private PersonaKnowledgeBase? activeKnowledgeBase;
+    private int disposed;
 
     public AgentCoreHost(
         IDialogueResponder? responder = null,
@@ -54,8 +58,8 @@ public sealed class AgentCoreHost
     public event Action<TaskFinishedPayload>? TaskFinishedReceived;
 
     public StatePayload? WorldState => state.Read();
-    public string? ActivePersonaId => activePersonaId;
-    public string? ActiveConversationId => activeConversationId;
+    public string? ActivePersonaId { get { lock (sessionGate) return activePersonaId; } }
+    public string? ActiveConversationId { get { lock (sessionGate) return activeConversationId; } }
     public bool HasActiveTask
     {
         get
@@ -63,7 +67,13 @@ public sealed class AgentCoreHost
             lock (actionStateGate) return !string.IsNullOrEmpty(activeTaskId);
         }
     }
-    public KbSnapshot ActiveKnowledgeBaseSnapshot => activeKnowledgeBase?.GetSnapshot() ?? KbSnapshot.Empty;
+    public KbSnapshot ActiveKnowledgeBaseSnapshot
+    {
+        get
+        {
+            lock (sessionGate) return activeKnowledgeBase?.GetSnapshot() ?? KbSnapshot.Empty;
+        }
+    }
     public IReadOnlyList<ToolDescriptor> AvailableTools
     {
         get
@@ -120,6 +130,7 @@ public sealed class AgentCoreHost
         finally
         {
             sessionCts.Cancel();
+            await WaitForBackgroundTasksAsync().ConfigureAwait(false);
         }
     }
 
@@ -181,31 +192,54 @@ public sealed class AgentCoreHost
             return;
         }
 
-        string memoryRoot = MemoryPathGuard.NormalizeRoot(payload.MemoryPath);
-        Directory.CreateDirectory(memoryRoot);
-        var store = new ConversationStore(memoryRoot, payload.PersonaId, log);
-        PersonaDocument? persona = PersonaDocument.TryLoad(memoryRoot, log);
-        PersonaKnowledgeBase kb = PersonaKnowledgeBase.Load(memoryRoot, localClock, log);
+        string memoryRoot;
+        ConversationStore store;
+        PersonaDocument? persona;
+        PersonaKnowledgeBase kb;
+        try
+        {
+            memoryRoot = MemoryPathGuard.NormalizeRoot(payload.MemoryPath);
+            Directory.CreateDirectory(memoryRoot);
+            store = new ConversationStore(memoryRoot, payload.PersonaId, log);
+            persona = PersonaDocument.TryLoad(memoryRoot, log);
+            kb = PersonaKnowledgeBase.Load(memoryRoot, localClock, log);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await channel.SendErrorAsync(ErrorCodes.InvalidMessage,
+                $"session.start failed to prepare memoryPath ({ex.GetType().Name}).", message.Id, cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
-        bool switchingSession = conversationStore is not null;
-        activePersonaId = payload.PersonaId;
-        activeConversationId = payload.ConversationId;
-        activePersona = persona;
-        conversationStore = store;
-        activeKnowledgeBase = kb;
+        string startedPersonaId;
+        string startedConversationId;
+        bool switchingSession;
+        lock (sessionGate)
+        {
+            switchingSession = conversationStore is not null;
+            activePersonaId = payload.PersonaId;
+            activeConversationId = payload.ConversationId;
+            activePersona = persona;
+            conversationStore = store;
+            activeKnowledgeBase = kb;
+            startedPersonaId = activePersonaId;
+            startedConversationId = activeConversationId;
+        }
         if (switchingSession)
         {
             lock (actionStateGate)
             {
                 pendingActionFailure = null;
+                activeTaskId = null;
+                autoTaskIds.Clear();
                 sentIntentFurniture.Clear();
                 sentIntentDecisionOrder.Clear();
             }
         }
 
-        log($"Session started: persona={activePersonaId} conversation={activeConversationId} history={store.Count}");
+        log($"Session started: persona={startedPersonaId} conversation={startedConversationId} history={store.Count}");
         await channel.RespondAsync(message, MessageTypes.SessionStartAck,
-            new SessionStartAckPayload { PersonaId = activePersonaId }, cancellationToken).ConfigureAwait(false);
+            new SessionStartAckPayload { PersonaId = startedPersonaId }, cancellationToken).ConfigureAwait(false);
     }
 
     private void HandleToolsChanged(ToolsChangedPayload payload)
@@ -232,7 +266,19 @@ public sealed class AgentCoreHost
 
     private async Task HandleUserMessageAsync(IMessageChannel channel, IModelClient modelClient, IToolClient toolClient, Envelope message, CancellationToken cancellationToken)
     {
-        if (conversationStore is null || string.IsNullOrEmpty(activePersonaId))
+        string? personaId;
+        PersonaDocument? persona;
+        ConversationStore? store;
+        PersonaKnowledgeBase? kb;
+        lock (sessionGate)
+        {
+            personaId = activePersonaId;
+            persona = activePersona;
+            store = conversationStore;
+            kb = activeKnowledgeBase;
+        }
+
+        if (store is null || string.IsNullOrEmpty(personaId))
         {
             await channel.SendErrorAsync(ErrorCodes.InvalidMessage,
                 "Send session.start before dialogue.user_message.", message.Id, cancellationToken).ConfigureAwait(false);
@@ -248,20 +294,15 @@ public sealed class AgentCoreHost
         }
 
         // message-contract 7.2 step 3: if this message id was already saved, replay the saved reply without regenerating.
-        if (conversationStore.TryGetReply(message.Id, out DialogueReplyPayload? savedReply) && savedReply is not null)
+        if (store.TryGetReply(message.Id, out DialogueReplyPayload? savedReply) && savedReply is not null)
         {
             log($"Replaying saved reply for resent message {message.Id}.");
             await channel.RespondAsync(message, MessageTypes.DialogueReply, savedReply, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        string personaId = activePersonaId;
-        PersonaDocument? persona = activePersona;
-        ConversationStore store = conversationStore;
-        PersonaKnowledgeBase? kb = activeKnowledgeBase;
-
         // Offload turn execution so the channel read loop stays free to receive model.generate.result, tool.result and state updates.
-        _ = ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, kb, cancellationToken);
+        TrackBackgroundTask(ProcessUserMessageAsync(channel, modelClient, toolClient, message, payload, personaId, persona, store, kb, cancellationToken));
     }
 
     private async Task ProcessUserMessageAsync(
@@ -446,14 +487,21 @@ public sealed class AgentCoreHost
         log($"task.finished taskId={payload.TaskId ?? "-"} status={payload.Status ?? "-"} reason={payload.Reason ?? "-"}");
         TaskFinishedReceived?.Invoke(payload);
 
-        if (conversationStore is null || string.IsNullOrEmpty(activePersonaId) || string.IsNullOrEmpty(activeConversationId))
+        string? personaId;
+        string? conversationId;
+        ConversationStore? store;
+        PersonaKnowledgeBase? kb;
+        lock (sessionGate)
+        {
+            personaId = activePersonaId;
+            conversationId = activeConversationId;
+            store = conversationStore;
+            kb = activeKnowledgeBase;
+        }
+        if (store is null || string.IsNullOrEmpty(personaId) || string.IsNullOrEmpty(conversationId))
             return;
 
-        string conversationId = activeConversationId;
-        ConversationStore store = conversationStore;
-        PersonaKnowledgeBase? kb = activeKnowledgeBase;
-
-        _ = ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, kb, isAuto, cancellationToken);
+        TrackBackgroundTask(ProcessTaskFinishedAsync(channel, message, payload, conversationId, store, kb, isAuto, cancellationToken));
     }
 
     private async Task ProcessTaskFinishedAsync(
@@ -581,6 +629,34 @@ public sealed class AgentCoreHost
             if (ResultStatus.IsFinal(result.Status) && !string.IsNullOrWhiteSpace(result.DecisionId))
                 sentIntentFurniture.Remove(result.DecisionId.Trim());
         }
+    }
+
+    private void TrackBackgroundTask(Task task)
+    {
+        lock (backgroundTasksGate)
+            activeBackgroundTasks.Add(task);
+        _ = task.ContinueWith(t =>
+        {
+            lock (backgroundTasksGate)
+                activeBackgroundTasks.Remove(t);
+            _ = t.Exception;
+        }, TaskScheduler.Default);
+    }
+
+    private async Task WaitForBackgroundTasksAsync()
+    {
+        Task[] snapshot;
+        lock (backgroundTasksGate)
+            snapshot = activeBackgroundTasks.ToArray();
+        if (snapshot.Length == 0) return;
+        try { await Task.WhenAll(snapshot).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        turnGate.Dispose();
     }
 
     private static ActionResultPayload? CopyActionResult(ActionResultPayload? value) =>

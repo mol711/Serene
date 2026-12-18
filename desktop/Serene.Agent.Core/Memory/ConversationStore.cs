@@ -102,6 +102,9 @@ public sealed class ConversationStore
             }
             else
             {
+                int index = entries.FindIndex(e => string.Equals(e.MessageId, messageId, StringComparison.Ordinal));
+                if (index >= 0) entries[index] = entry;
+                else entries.Add(entry);
                 byMessageId[messageId] = entry;
             }
 

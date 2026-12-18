@@ -59,15 +59,18 @@ internal sealed class MicRecorder : IDisposable
             device.DataAvailable += (_, e) =>
             {
                 bool reachedMax = false;
+                WaveInEvent? active = null;
                 lock (gate)
                 {
                     if (buffer is null) return;
                     buffer.Write(e.Buffer, 0, e.BytesRecorded);
                     reachedMax = buffer.Length >= (long)(MaxLength.TotalSeconds * SampleRate * 2);
+                    if (reachedMax) active = device;
                 }
                 if (reachedMax)
                 {
-                    device?.StopRecording();
+                    try { active?.StopRecording(); }
+                    catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
                     MaxLengthReached?.Invoke();
                 }
             };
@@ -79,6 +82,7 @@ internal sealed class MicRecorder : IDisposable
                 {
                     completion = stopped;
                     bytes = buffer?.ToArray() ?? Array.Empty<byte>();
+                    buffer?.Dispose();
                     buffer = null;
                     IsRecording = false;
                 }
@@ -96,22 +100,40 @@ internal sealed class MicRecorder : IDisposable
     public Task<VoiceWav> StopAsync()
     {
         Task<VoiceWav> result;
+        WaveInEvent? active;
         lock (gate)
         {
             if (stopped is null) return Task.FromResult(new VoiceWav(SampleRate, 1, Array.Empty<short>()));
             result = stopped.Task;
-            device?.StopRecording();
+            active = device;
         }
+        try { active?.StopRecording(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
         return result;
     }
 
     public void Dispose()
     {
+        WaveInEvent? toDispose;
+        TaskCompletionSource<VoiceWav>? pending;
+        MemoryStream? oldBuffer;
         lock (gate)
         {
-            device?.StopRecording();
-            device?.Dispose();
+            toDispose = device;
             device = null;
+            pending = stopped;
+            stopped = null;
+            oldBuffer = buffer;
+            buffer = null;
+            IsRecording = false;
         }
+        if (toDispose is not null)
+        {
+            try { toDispose.StopRecording(); }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
+            toDispose.Dispose();
+        }
+        oldBuffer?.Dispose();
+        pending?.TrySetCanceled();
     }
 }

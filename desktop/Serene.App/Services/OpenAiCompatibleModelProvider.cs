@@ -58,7 +58,7 @@ internal sealed class OpenAiCompatibleModelProvider : IModelProvider
         Action<string>? log = null)
     {
         httpClient = messageHandler is null
-            ? new HttpClient()
+            ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }, disposeHandler: true)
             : new HttpClient(messageHandler, disposeHandler: false);
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
         ownsHttpClient = true;
@@ -181,6 +181,14 @@ internal sealed class OpenAiCompatibleModelProvider : IModelProvider
 
         string? rawKey = apiKeyProvider();
         string? apiKey = string.IsNullOrWhiteSpace(rawKey) ? null : rawKey.Trim();
+        if (apiKey is not null && GeminiModelProvider.ContainsHeaderControlChars(apiKey))
+        {
+            log("OpenAI-compatible generate skipped: invalid API key control characters.");
+            return ErrorResult(
+                ModelErrorCodes.AuthFailed,
+                "invalid_api_key",
+                "API key contains invalid characters.");
+        }
         int timeoutMs = request.TimeoutMs is > 0 ? request.TimeoutMs.Value : ResolveDefaultTimeoutMs();
 
         Uri targetUri = BuildChatCompletionsUri(endpointValidation.Uri);
@@ -213,18 +221,29 @@ internal sealed class OpenAiCompatibleModelProvider : IModelProvider
             };
             if (apiKey is not null)
             {
-                httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                try
+                {
+                    httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                }
+                catch (FormatException)
+                {
+                    log("OpenAI-compatible generate skipped: malformed API key header value.");
+                    return ErrorResult(
+                        ModelErrorCodes.AuthFailed,
+                        "invalid_api_key",
+                        "API key contains invalid characters.");
+                }
             }
 
             try
             {
                 log($"OpenAI-compatible request start: endpoint={safeEndpointForLog} model={model} format={currentMode} timeoutMs={timeoutMs}");
                 using HttpResponseMessage response = await httpClient
-                    .SendAsync(httpRequest, HttpCompletionOption.ResponseContentRead, timeoutCts.Token)
+                    .SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                     .ConfigureAwait(false);
 
-                string responseBody = await response.Content
-                    .ReadAsStringAsync(timeoutCts.Token)
+                string responseBody = await GeminiModelProvider
+                    .ReadBoundedStringAsync(response.Content, GeminiModelProvider.MaxResponseBytes, timeoutCts.Token)
                     .ConfigureAwait(false);
 
                 int statusCode = (int)response.StatusCode;
@@ -249,6 +268,11 @@ internal sealed class OpenAiCompatibleModelProvider : IModelProvider
                     log($"OpenAI-compatible request succeeded: endpoint={safeEndpointForLog} model={model} format={currentMode}");
                 }
                 return parsed;
+            }
+            catch (InvalidDataException ex) when (string.Equals(ex.Message, "response_too_large", StringComparison.Ordinal))
+            {
+                log($"OpenAI-compatible response exceeded {GeminiModelProvider.MaxResponseBytes} bytes: model={model}");
+                return ErrorResult(ModelErrorCodes.ProviderError, "response_too_large", "API response exceeded the maximum allowed size.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
