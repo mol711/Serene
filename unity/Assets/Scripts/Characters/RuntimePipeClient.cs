@@ -402,6 +402,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
                     return;
                 }
                 expressionByAgent = !string.IsNullOrEmpty(command.DecisionId) && args.Expression != Expressions.Neutral;
+                if (!string.IsNullOrEmpty(command.DecisionId) || args.Expression != Expressions.Neutral)
+                    actions?.RequestFaceCamera();
                 // express completes as soon as the expression is set (message-contract 6.2).
                 Result(message, command, ResultStatus.Accepted, null);
                 Result(message, command, ResultStatus.Completed, null);
@@ -486,6 +488,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         }
         if (ambient == null) ambient = GetComponent<AmbientBehavior>();
         ambient?.Pause(seconds);
+        if (seconds > 0) actions?.RequestFaceCamera();
         Result(message, command, ResultStatus.Accepted, null);
         Result(message, command, ResultStatus.Completed, null);
     }

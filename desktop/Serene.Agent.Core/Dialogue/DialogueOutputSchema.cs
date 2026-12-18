@@ -25,7 +25,7 @@ public static class DialogueOutputSchema
             ["reply"] = new JObject
             {
                 ["type"] = "string",
-                ["description"] = "Natural conversational reply in character."
+                ["description"] = "Natural conversational reply in character, or only the exact requested line when the user specifies what to say."
             },
             ["emotion"] = new JObject
             {
@@ -103,7 +103,11 @@ public static class DialogueOutputSchema
                         ["type"] = "string",
                         ["enum"] = new JArray(
                             Gestures.Wave,
-                            Gestures.Nod)
+                            Gestures.Nod,
+                            Gestures.Stretch,
+                            Gestures.Sleepy,
+                            Gestures.Think,
+                            Gestures.Surprise)
                     },
                     ["summary"] = new JObject
                     {

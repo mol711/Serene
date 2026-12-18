@@ -199,14 +199,22 @@ public static class SereneRegressionChecks
         Require(upperLayer.stateMachine != null, "Upper Body layer has no state machine.");
 
         var stateNames = new HashSet<string>(StringComparer.Ordinal);
+        Motion waveUpperMotion = null;
         foreach (ChildAnimatorState child in upperLayer.stateMachine.states)
         {
-            if (child.state != null) stateNames.Add(child.state.name);
+            if (child.state != null)
+            {
+                stateNames.Add(child.state.name);
+                if (string.Equals(child.state.name, UpperBodyOverlay.WaveUpperStateName, StringComparison.Ordinal))
+                    waveUpperMotion = child.state.motion;
+            }
         }
         Require(stateNames.Contains(UpperBodyOverlay.EmptyStateName), "Upper Body layer is missing state 'Empty'.");
         Require(stateNames.Contains(UpperBodyOverlay.WorkingUpperStateName), "Upper Body layer is missing state 'Working_Upper'.");
         Require(stateNames.Contains(UpperBodyOverlay.SittingUpperStateName), "Upper Body layer is missing state 'Sitting_Upper'.");
         Require(stateNames.Contains(UpperBodyOverlay.ReadingUpperStateName), "Upper Body layer is missing state 'Reading_Upper'.");
+        Require(stateNames.Contains(UpperBodyOverlay.WaveUpperStateName), "Upper Body layer is missing state 'Wave_Upper'.");
+        Require(waveUpperMotion != null, "Upper Body layer state 'Wave_Upper' must have a Motion clip assigned.");
         Require(upperLayer.stateMachine.defaultState != null &&
                 string.Equals(upperLayer.stateMachine.defaultState.name, UpperBodyOverlay.EmptyStateName, StringComparison.Ordinal),
                 "Upper Body layer default state must be 'Empty'.");
@@ -382,6 +390,25 @@ public static class SereneRegressionChecks
             Require(other.StateName == null && Mathf.Approximately(other.TargetWeight, 0f),
                 "Non-seated Base Layer states must target weight 0 even when reading flag is true.");
         }
+
+        UpperBodyOverlay.Decision seatedWave = UpperBodyOverlay.Decide(
+            sittingHash, false, workingHash, sittingHash, true, true,
+            isReading: true, hasReadingMotion: true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(seatedWave.StateName == UpperBodyOverlay.WaveUpperStateName && Mathf.Approximately(seatedWave.TargetWeight, 1f),
+            "Sitting + Wave_Upper must override Reading_Upper with target weight 1.");
+
+        UpperBodyOverlay.Decision transitionWave = UpperBodyOverlay.Decide(
+            sittingHash, true, workingHash, sittingHash, true, true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(transitionWave.StateName == null && Mathf.Approximately(transitionWave.TargetWeight, 0f),
+            "Base Layer transition during Wave_Upper must target weight 0.");
+
+        UpperBodyOverlay.Decision idleWave = UpperBodyOverlay.Decide(
+            idleHash, false, workingHash, sittingHash, true, true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(idleWave.StateName == null && Mathf.Approximately(idleWave.TargetWeight, 0f),
+            "Non-seated Base Layer states must keep target weight 0 even with Wave_Upper active.");
     }
 
     private static void TestReadingPropAttachesAndHidesOnPause()

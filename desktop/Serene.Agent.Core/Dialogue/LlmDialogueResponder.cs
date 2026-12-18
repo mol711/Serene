@@ -316,10 +316,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 sb.AppendLine();
                 if (FormatAmbientActivityLine(ch.Activity) is string activityLine)
                     sb.AppendLine(activityLine);
-                if (!string.IsNullOrEmpty(ch.Action) &&
+                if (string.Equals(ch.Action, CharacterActions.Sitting, StringComparison.Ordinal))
+                {
+                    sb.AppendLine("- 注意: 現在の character.action は sitting（着席中）のため、このターンで実行できる gesture は \"wave\"（手を振る）だけです。wave 以外の gesture（nod / stretch / sleepy / think / surprise）は実行できません。");
+                }
+                else if (!string.IsNullOrEmpty(ch.Action) &&
                     !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
                 {
-                    sb.AppendLine("- 注意: 現在の character.action は idle ではないため、このターンでは gesture（wave / nod の両方）を実行できません。");
+                    sb.AppendLine("- 注意: 現在の character.action は idle でも sitting でもないため、このターンでは gesture を実行できません。");
                 }
             }
             if (worldState.Furniture is { Count: > 0 })
@@ -350,13 +354,21 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine();
         sb.AppendLine("応答は必ず指定スキーマの JSON オブジェクト1つだけを返してください:");
         sb.AppendLine("- reply: キャラクターらしい簡潔で自然な返事（空にしない）。");
+        sb.AppendLine("  - ただしユーザーから「〇〇と言って」「〇〇と読み上げて」のようにセリフを指定されたときは、「わかった」「はい」「了解」などの前置き・返事・補足は一切入れず、指定されたセリフそのものだけを reply に書くこと。");
         sb.AppendLine("- emotion: components (joy, sadness, anger, surprise, curiosity, boredom を各 0.0〜1.0)、dominant (最も強い成分名)、mood (valence: -1.0〜1.0, arousal: 0.0〜1.0)。");
         sb.AppendLine("- intent: キャラクターに行わせたい行動。name は \"express\" / \"idle\" / \"sit\" / \"work\" / \"gesture\" / \"move_display\" / \"none\" のいずれか。");
         sb.AppendLine("  - 座る依頼や休憩には \"sit\"、作業の依頼には \"work\"、立ち上がる/待機には \"idle\"。furnitureId には必ず「座れる」家具の ID を指定し（表示名から要望に合う空いた家具を選ぶ）、指定不要なら省略。");
         sb.AppendLine("  - 作業（\"work\"）は座れる家具（椅子）に座って作業する動作であり、机そのものや「作業の様子を表示する場所」（status_display）の家具ではなく、机の近くの椅子らしいもの（表示名から判断）の ID を指定すること。");
         sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
-        sb.AppendLine("  - 手を振る・うなずくときは \"gesture\" を使い、gestureName に \"wave\"（手を振る）または \"nod\"（うなずく）を指定する。");
-        sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
+        sb.AppendLine("  - 動作（ジェスチャー）をさせたいときは \"gesture\" を使い、gestureName に以下から1つ指定する:");
+        sb.AppendLine("    - \"wave\"（手を振る。挨拶のときや呼ばれたとき）");
+        sb.AppendLine("    - \"nod\"（うなずく）");
+        sb.AppendLine("    - \"stretch\"（背伸びをする）");
+        sb.AppendLine("    - \"sleepy\"（眠そうにする）");
+        sb.AppendLine("    - \"think\"（考える）");
+        sb.AppendLine("    - \"surprise\"（驚く）");
+        sb.AppendLine("  - 挨拶（「おはよう」「こんにちは」「こんばんは」「ただいま」「バイバイ」「またね」など）のときは、character.action が \"idle\" または \"sitting\" であれば \"gesture\"（gestureName: \"wave\"）で手を振ること。");
+        sb.AppendLine("  - gesture の実行条件: \"wave\"（手を振る）は character.action が \"idle\"（立って待機中）または \"sitting\"（着席中）のときに実行できる。\"wave\" 以外の gesture（nod・stretch・sleepy・think・surprise）は character.action が \"idle\" のときだけ実行できる。実行できない状態（sitting 中の wave 以外、または walking・working・gesturing 中のすべての gesture）のときは、決して \"gesture\" を出さず、reply の文章でもその動作をすると約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
         sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。マスコット表示ならキャラクターが、壁紙表示なら部屋の壁紙ごと次のモニターへ移る。ウィンドウ表示のときやモニターが1台のときは実行できない。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");

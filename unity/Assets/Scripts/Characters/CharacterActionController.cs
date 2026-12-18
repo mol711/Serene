@@ -59,6 +59,14 @@ public sealed class CharacterActionController : MonoBehaviour
     private string standUpController = ControlledBy.None;
     private PendingChairAction? pendingChair;
     private int nextGesturePreviewIndex;
+    private UpperBodyOverlay upperBodyOverlay;
+    private DozeEffect dozeEffect;
+    private AmbientBehavior ambientBehavior;
+    private FurnitureEditController furnitureController;
+    private Coroutine seatedGesture;
+    private Quaternion? desiredFacing;
+    private bool lookAtCameraWhileSeated;
+    private float cameraLookAtWeight;
     public CharacterAnimationSettings AnimationSettings => animations;
 
     // Reported to System Core as character.action, character.seatFurnitureId and character.controlledBy (message-contract 5.3).
@@ -67,7 +75,8 @@ public sealed class CharacterActionController : MonoBehaviour
     public string CurrentControlledBy { get; private set; } = ControlledBy.None;
     internal bool IsSeatedIdle => seated && !standingUp && CurrentAction == CharacterAction.Sitting;
     // Seated idle and done arriving: the turn to the front and the feet stepping in have finished.
-    internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat;
+    internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat && seatedGesture == null;
+    internal bool IsSeatedGesturing => seatedGesture != null;
     internal bool IsStandingIdle => !seated && !standingUp && movement == null && CurrentAction == CharacterAction.Idle;
     internal bool IsAmbientGesturing =>
         !seated && !standingUp && CurrentAction == CharacterAction.Gesturing &&
@@ -100,19 +109,81 @@ public sealed class CharacterActionController : MonoBehaviour
 
     private void EnsureUpperBodyOverlay()
     {
-        if (animator == null) return;
+        if (animator == null)
+        {
+            upperBodyOverlay = null;
+            return;
+        }
         UpperBodyOverlay overlay = animator.GetComponent<UpperBodyOverlay>();
         if (overlay == null) overlay = animator.gameObject.AddComponent<UpperBodyOverlay>();
         overlay.Configure(animator, animations);
+        upperBodyOverlay = overlay;
     }
 
-    private void EnsureAmbientBehavior() => AmbientBehavior.EnsureOn(gameObject);
+    private void EnsureAmbientBehavior()
+    {
+        ambientBehavior = AmbientBehavior.EnsureOn(gameObject);
+        dozeEffect = GetComponent<DozeEffect>();
+    }
 
     private void EnsureReadingProp() => ReadingProp.EnsureOn(gameObject);
+
+    // Turns the standing body toward the room camera, or enables seated upper-body/head look-at toward it.
+    public void RequestFaceCamera()
+    {
+        if (MascotRuntime.IsActive) return;
+        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat)
+        {
+            lookAtCameraWhileSeated = true;
+            return;
+        }
+        if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
+            return;
+
+        Camera cam = ResolveRoomCamera();
+        if (cam == null) return;
+        if (Serene.Characters.CameraFacingRules.TryComputeHorizontalDirection(
+            transform.position.x, transform.position.z,
+            cam.transform.position.x, cam.transform.position.z,
+            out float dx, out float dz))
+        {
+            desiredFacing = Quaternion.LookRotation(new Vector3(dx, 0f, dz), Vector3.up);
+        }
+    }
+
+    private Camera ResolveRoomCamera()
+    {
+        if (furnitureController == null)
+            furnitureController = FindFirstObjectByType<FurnitureEditController>();
+        return furnitureController != null && furnitureController.RoomViewCamera != null
+            ? furnitureController.RoomViewCamera
+            : Camera.main;
+    }
 
     // Feet on the floor while seated (including sitting down), released while standing up.
     private void Update()
     {
+        if (desiredFacing.HasValue)
+        {
+            if (MascotRuntime.IsActive || seated || standingUp ||
+                (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
+            {
+                desiredFacing = null;
+            }
+            else if (footIK == null || !footIK.IsHolding || footIK.Weight <= 0f)
+            {
+                transform.rotation = Quaternion.RotateTowards(
+                    transform.rotation,
+                    desiredFacing.Value,
+                    Serene.Characters.CameraFacingRules.StandingTurnSpeedDegreesPerSecond * Time.deltaTime);
+                if (Quaternion.Angle(transform.rotation, desiredFacing.Value) <= 0.1f)
+                {
+                    transform.rotation = desiredFacing.Value;
+                    desiredFacing = null;
+                }
+            }
+        }
+
         if (footIK == null) return;
         // With pinned feet (sat down through WalkAndSit) they stay pinned until standing up has finished.
         float target = clipDrivesFeet || turningAfterStand ? 0f
@@ -122,6 +193,51 @@ public sealed class CharacterActionController : MonoBehaviour
         footIK.Weight = Mathf.MoveTowards(footIK.Weight, target, footIKFadeSpeed * Time.deltaTime);
         footIK.FloorY = standPosition.y;
         if (target <= 0f && footIK.Weight <= 0f) footIK.ClearPins();
+    }
+
+    private void LateUpdate()
+    {
+        if (dozeEffect == null) dozeEffect = GetComponent<DozeEffect>();
+        if (ambientBehavior == null) ambientBehavior = GetComponent<AmbientBehavior>();
+
+        bool isDozing = dozeEffect != null && (dozeEffect.IsDozing || dozeEffect.Amount > 0.05f);
+        bool isReading = ambientBehavior != null &&
+            string.Equals(ambientBehavior.CurrentActivity, AmbientActivities.Read, System.StringComparison.Ordinal);
+        bool shouldLook = !MascotRuntime.IsActive &&
+            seated && !standingUp && !settlingOnSeat &&
+            CurrentAction == CharacterAction.Sitting &&
+            lookAtCameraWhileSeated && !isDozing && !isReading;
+
+        cameraLookAtWeight = Mathf.MoveTowards(
+            cameraLookAtWeight,
+            shouldLook ? 1f : 0f,
+            Time.deltaTime / Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds);
+
+        if (cameraLookAtWeight <= 0.001f || animator == null || !animator.isHuman)
+            return;
+
+        Camera cam = ResolveRoomCamera();
+        if (cam == null) return;
+
+        Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+        Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
+        Vector3 localDir = Quaternion.Inverse(transform.rotation) * (cam.transform.position - origin);
+        if (!Serene.Characters.CameraFacingRules.TryComputeSeatedLookAngles(
+            localDir.x, localDir.y, localDir.z, out float yawDeg, out float pitchDeg))
+            return;
+
+        float w = Mathf.SmoothStep(0f, 1f, cameraLookAtWeight);
+        RotateBone(HumanBodyBones.UpperChest, HumanBodyBones.Chest, yawDeg * 0.20f * w, 0f);
+        RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, yawDeg * 0.35f * w, pitchDeg * 0.40f * w);
+        RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, yawDeg * 0.45f * w, pitchDeg * 0.60f * w);
+
+        void RotateBone(HumanBodyBones bone, HumanBodyBones fallback, float yaw, float pitch)
+        {
+            Transform t = animator.GetBoneTransform(bone);
+            if (t == null && fallback != bone) t = animator.GetBoneTransform(fallback);
+            if (t != null)
+                t.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(pitch, transform.right) * t.rotation;
+        }
     }
 
     internal void CopyConfigurationFrom(CharacterActionController source)
@@ -169,6 +285,9 @@ public sealed class CharacterActionController : MonoBehaviour
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;
         CurrentControlledBy = ControlledBy.None;
+        desiredFacing = null;
+        lookAtCameraWhileSeated = false;
+        cameraLookAtWeight = 0f;
     }
 
     internal bool CanPlayAction(CharacterAction action) => CanPlayState(animations.StateHash(action));
@@ -240,6 +359,7 @@ public sealed class CharacterActionController : MonoBehaviour
         }
         PlayState(animations.StateHash(CharacterAction.Idle));
         UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+        RequestFaceCamera();
     }
 
     internal bool TryStartIdleCommand(string controller, System.Action<string, string> outcome) =>
@@ -284,6 +404,7 @@ public sealed class CharacterActionController : MonoBehaviour
         NotifyExternalAction(controller);
         UpdateReportedState(action, SeatFurnitureId, targetController, updateAction: true, updateSeat: false);
         outcome?.Invoke(ResultStatus.Completed, null);
+        if (action == CharacterAction.Idle) RequestFaceCamera();
         return true;
     }
 
@@ -291,7 +412,8 @@ public sealed class CharacterActionController : MonoBehaviour
         PlayGestureCore(stateName, ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: false);
 
     internal bool CanPlayGesture(string stateName) =>
-        IsStandingFree && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
+        (IsStandingFree && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash)) ||
+        CanPlaySeatedGesture(stateName);
 
     internal bool TryStartGestureCommand(string stateName, string controller, System.Action<string, string> outcome) =>
         PlayGestureCore(stateName, controller, ResultReasons.Superseded, outcome, allowInterruptGesture: false);
@@ -312,6 +434,9 @@ public sealed class CharacterActionController : MonoBehaviour
 
     public bool TryPlayNextGesture()
     {
+        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat)
+            return PlayGestureCore("Gesture_Wave", ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: true);
+
         if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
             return false;
 
@@ -389,6 +514,7 @@ public sealed class CharacterActionController : MonoBehaviour
 
         PlayState(animations.StateHash(CharacterAction.Idle));
         UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+        RequestFaceCamera();
     }
 
     private bool StartChairActionCore(EditableFurniture chair, CharacterAction seatedAction, Vector3[] corners,
@@ -625,6 +751,7 @@ public sealed class CharacterActionController : MonoBehaviour
         settlingOnSeat = false;
         if (seatedAction == CharacterAction.Working)
         {
+            lookAtCameraWhileSeated = false;
             if (workDisplay != null && workDisplay.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Working))
                 activeWorkDisplay = workDisplay;
             if (keepWorkingUntilInterrupted)
@@ -659,6 +786,7 @@ public sealed class CharacterActionController : MonoBehaviour
         else
         {
             FinishActive(ResultStatus.Completed);
+            RequestFaceCamera();
             while (ChairIsUnchanged())
             {
                 AlignHipsToSeat(hips, hipsPosition, 4f);
@@ -776,11 +904,21 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         if (movement != null) StopCoroutine(movement);
         movement = null;
+        StopSeatedGesture();
+        desiredFacing = null;
+        lookAtCameraWhileSeated = false;
         turningOnSeat = false;
         pinningFeet = false;
         clipDrivesFeet = false;
         turningAfterStand = false;
         settlingOnSeat = false;
+    }
+
+    private void StopSeatedGesture()
+    {
+        if (seatedGesture != null) StopCoroutine(seatedGesture);
+        seatedGesture = null;
+        upperBodyOverlay?.EndUpperGesture();
     }
 
     private void FinishWorkDisplay(StatusDisplayState state)
@@ -811,6 +949,8 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         standingUp = true;
         settlingOnSeat = false;
+        lookAtCameraWhileSeated = false;
+        StopSeatedGesture();
 
         // Mirror of sitting down from a side: when the stand point is beside the chair (more than 30 degrees off
         // the way the body faces), first turn on the seat around the hips until the back is to the seat, then
@@ -880,6 +1020,12 @@ public sealed class CharacterActionController : MonoBehaviour
             transform.position = Vector3.Lerp(start, standPosition, Mathf.SmoothStep(0f, 1f, progress));
         }
 
+        if (footIK != null)
+        {
+            footIK.Weight = 0f;
+            footIK.ClearPins();
+        }
+
         // Standing at the chair's side, the body faces away from the chair's side. Turn back to the chair's front,
         // as after standing up from the front. Walking on to another chair turns on its own path, so not then.
         if (standsAtSide && !pendingChair.HasValue) yield return TurnToSeatFront();
@@ -943,6 +1089,7 @@ public sealed class CharacterActionController : MonoBehaviour
         PlayState(animations.StateHash(nextAction));
         UpdateReportedState(nextAction, null, nextController, updateAction: true, updateSeat: true);
         FinishActive(ResultStatus.Completed);
+        if (nextAction == CharacterAction.Idle) RequestFaceCamera();
     }
 
     private void OnDisable()
@@ -954,6 +1101,11 @@ public sealed class CharacterActionController : MonoBehaviour
         if (seated) transform.position = standPosition;
         seated = false;
         standingUp = false;
+        if (footIK != null)
+        {
+            footIK.Weight = 0f;
+            footIK.ClearPins();
+        }
         UpdateReportedState(CurrentAction, null, ControlledBy.None, updateAction: false, updateSeat: true);
     }
 
@@ -1010,9 +1162,50 @@ public sealed class CharacterActionController : MonoBehaviour
         StateChanged?.Invoke();
     }
 
+    private static bool TryResolveSeatedUpperGesture(string stateName, out string upperStateName)
+    {
+        upperStateName = null;
+        if (string.IsNullOrWhiteSpace(stateName)) return false;
+        string trimmed = stateName.Trim();
+        if (string.Equals(trimmed, "Gesture_Wave", System.StringComparison.Ordinal) ||
+            string.Equals(trimmed, "Base Layer.Gesture_Wave", System.StringComparison.Ordinal))
+        {
+            upperStateName = UpperBodyOverlay.WaveUpperStateName;
+            return true;
+        }
+        return false;
+    }
+
+    private bool CanPlaySeatedGesture(string stateName, bool allowInterrupt = false) =>
+        CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat &&
+        (allowInterrupt || seatedGesture == null) &&
+        TryResolveSeatedUpperGesture(stateName, out string upperStateName) &&
+        upperBodyOverlay != null && upperBodyOverlay.CanPlayUpperGesture(upperStateName);
+
     private bool PlayGestureCore(string stateName, string controller, string interruptReason,
         System.Action<string, string> outcome, bool allowInterruptGesture)
     {
+        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat &&
+            TryResolveSeatedUpperGesture(stateName, out string upperStateName))
+        {
+            if (!CanPlaySeatedGesture(stateName, allowInterruptGesture))
+                return false;
+            if (seatedGesture != null)
+            {
+                FinishActive(ResultStatus.Cancelled, interruptReason);
+                StopSeatedGesture();
+            }
+            if (!upperBodyOverlay.TryBeginUpperGesture(upperStateName))
+                return false;
+
+            activeOutcome = outcome;
+            NotifyExternalAction(controller);
+            RequestFaceCamera();
+            UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            seatedGesture = StartCoroutine(WatchSeatedGesture(upperStateName));
+            return true;
+        }
+
         bool canInterruptAmbient = !string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal) &&
                                    IsAmbientGesturing;
         bool canInterruptCurrent = allowInterruptGesture || canInterruptAmbient;
@@ -1041,9 +1234,68 @@ public sealed class CharacterActionController : MonoBehaviour
 
         activeOutcome = outcome;
         NotifyExternalAction(controller);
+        if (!string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal))
+            RequestFaceCamera();
         UpdateReportedState(CharacterAction.Gesturing, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         movement = StartCoroutine(WatchGesture(stateHash));
         return true;
+    }
+
+    private IEnumerator WatchSeatedGesture(string upperStateName)
+    {
+        bool entered = false;
+        float entryElapsed = 0f;
+        const float entryTimeout = 1.5f;
+        float playElapsed = 0f;
+        const float maxPlayDuration = 15f;
+
+        while (true)
+        {
+            yield return null;
+            if (animator == null || !animator.isActiveAndEnabled || upperBodyOverlay == null ||
+                CurrentAction != CharacterAction.Sitting || standingUp)
+            {
+                upperBodyOverlay?.EndUpperGesture();
+                seatedGesture = null;
+                if (CurrentAction == CharacterAction.Sitting && !standingUp)
+                    UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+                FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                yield break;
+            }
+
+            if (!entered)
+            {
+                if (upperBodyOverlay.IsUpperGesturePlaying(upperStateName))
+                {
+                    entered = true;
+                    continue;
+                }
+                entryElapsed += Time.deltaTime;
+                if (entryElapsed > entryTimeout)
+                {
+                    upperBodyOverlay.EndUpperGesture();
+                    seatedGesture = null;
+                    UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+                    FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                    yield break;
+                }
+                continue;
+            }
+
+            playElapsed += Time.deltaTime;
+            if (upperBodyOverlay.IsUpperGestureFinished(upperStateName) ||
+                !upperBodyOverlay.IsUpperGesturePlaying(upperStateName) ||
+                playElapsed >= maxPlayDuration)
+            {
+                break;
+            }
+        }
+
+        upperBodyOverlay?.EndUpperGesture();
+        seatedGesture = null;
+        UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+        FinishActive(ResultStatus.Completed);
+        RequestFaceCamera();
     }
 
     private IEnumerator WatchGesture(int gestureStateHash)
@@ -1105,6 +1357,7 @@ public sealed class CharacterActionController : MonoBehaviour
         movement = null;
         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
         FinishActive(ResultStatus.Completed);
+        RequestFaceCamera();
     }
 
     private List<string> CollectGestureStateNames()

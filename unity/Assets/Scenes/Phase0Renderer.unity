@@ -6165,13 +6165,13 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.y
       value: -90
       objectReference: {fileID: 0}
-    - target: {fileID: 9212386567269265974, guid: dbc9ae1d45e960d45a0c94e7e329558b, type: 3}
+    - target: {fileID: 1525941271811427063, guid: dbc9ae1d45e960d45a0c94e7e329558b, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -2.971
+      value: -1.971
       objectReference: {fileID: 0}
-    - target: {fileID: 9212386567269265974, guid: dbc9ae1d45e960d45a0c94e7e329558b, type: 3}
+    - target: {fileID: 1525941271811427063, guid: dbc9ae1d45e960d45a0c94e7e329558b, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.156
+      value: 1.556
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

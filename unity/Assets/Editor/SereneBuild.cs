@@ -195,7 +195,7 @@ public static class SereneBuild
                 var states = new Dictionary<string, Motion>(StringComparer.Ordinal);
                 foreach (var layer in controller.layers) CollectStates(layer.stateMachine, layer.name, states);
 
-                foreach (string requiredGesture in new[] { Gestures.Wave, Gestures.Nod })
+                foreach (string requiredGesture in new[] { Gestures.Wave, Gestures.Nod, Gestures.Stretch, Gestures.Sleepy, Gestures.Think, Gestures.Surprise })
                 {
                     if (!gestureTable.TryGetStateName(requiredGesture, out _))
                     {
