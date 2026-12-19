@@ -199,14 +199,22 @@ public static class SereneRegressionChecks
         Require(upperLayer.stateMachine != null, "Upper Body layer has no state machine.");
 
         var stateNames = new HashSet<string>(StringComparer.Ordinal);
+        Motion waveUpperMotion = null;
         foreach (ChildAnimatorState child in upperLayer.stateMachine.states)
         {
-            if (child.state != null) stateNames.Add(child.state.name);
+            if (child.state != null)
+            {
+                stateNames.Add(child.state.name);
+                if (string.Equals(child.state.name, UpperBodyOverlay.WaveUpperStateName, StringComparison.Ordinal))
+                    waveUpperMotion = child.state.motion;
+            }
         }
         Require(stateNames.Contains(UpperBodyOverlay.EmptyStateName), "Upper Body layer is missing state 'Empty'.");
         Require(stateNames.Contains(UpperBodyOverlay.WorkingUpperStateName), "Upper Body layer is missing state 'Working_Upper'.");
         Require(stateNames.Contains(UpperBodyOverlay.SittingUpperStateName), "Upper Body layer is missing state 'Sitting_Upper'.");
         Require(stateNames.Contains(UpperBodyOverlay.ReadingUpperStateName), "Upper Body layer is missing state 'Reading_Upper'.");
+        Require(stateNames.Contains(UpperBodyOverlay.WaveUpperStateName), "Upper Body layer is missing state 'Wave_Upper'.");
+        Require(waveUpperMotion != null, "Upper Body layer state 'Wave_Upper' must have a Motion clip assigned.");
         Require(upperLayer.stateMachine.defaultState != null &&
                 string.Equals(upperLayer.stateMachine.defaultState.name, UpperBodyOverlay.EmptyStateName, StringComparison.Ordinal),
                 "Upper Body layer default state must be 'Empty'.");
@@ -256,6 +264,14 @@ public static class SereneRegressionChecks
         UpperBodyOverlay.Decision sitting = UpperBodyOverlay.Decide(sittingHash, false, workingHash, sittingHash, true, true);
         Require(sitting.StateName == UpperBodyOverlay.SittingUpperStateName && Mathf.Approximately(sitting.TargetWeight, 1f),
             "Sitting state must select Sitting_Upper with target weight 1.");
+
+        foreach (int seatedHash in new[] { sittingHash, workingHash })
+        {
+            var wave = UpperBodyOverlay.Decide(seatedHash, false, workingHash, sittingHash, true, true,
+                gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+            Require(wave.StateName == UpperBodyOverlay.WaveUpperStateName && wave.TargetWeight == 1f,
+                "Seated waving must override both sitting and working overlays.");
+        }
 
         UpperBodyOverlay.Decision workingTransition = UpperBodyOverlay.Decide(workingHash, true, workingHash, sittingHash, true, true);
         Require(workingTransition.StateName == null && Mathf.Approximately(workingTransition.TargetWeight, 0f),
@@ -382,6 +398,25 @@ public static class SereneRegressionChecks
             Require(other.StateName == null && Mathf.Approximately(other.TargetWeight, 0f),
                 "Non-seated Base Layer states must target weight 0 even when reading flag is true.");
         }
+
+        UpperBodyOverlay.Decision seatedWave = UpperBodyOverlay.Decide(
+            sittingHash, false, workingHash, sittingHash, true, true,
+            isReading: true, hasReadingMotion: true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(seatedWave.StateName == UpperBodyOverlay.WaveUpperStateName && Mathf.Approximately(seatedWave.TargetWeight, 1f),
+            "Sitting + Wave_Upper must override Reading_Upper with target weight 1.");
+
+        UpperBodyOverlay.Decision transitionWave = UpperBodyOverlay.Decide(
+            sittingHash, true, workingHash, sittingHash, true, true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(transitionWave.StateName == null && Mathf.Approximately(transitionWave.TargetWeight, 0f),
+            "Base Layer transition during Wave_Upper must target weight 0.");
+
+        UpperBodyOverlay.Decision idleWave = UpperBodyOverlay.Decide(
+            idleHash, false, workingHash, sittingHash, true, true,
+            gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+        Require(idleWave.StateName == null && Mathf.Approximately(idleWave.TargetWeight, 0f),
+            "Non-seated Base Layer states must keep target weight 0 even with Wave_Upper active.");
     }
 
     private static void TestReadingPropAttachesAndHidesOnPause()
@@ -437,7 +472,14 @@ public static class SereneRegressionChecks
                 Array.IndexOf(defaults, "Gesture_Sleepy") >= 0 &&
                 Array.IndexOf(defaults, "Gesture_Think") >= 0 &&
                 Array.IndexOf(defaults, "Gesture_Surprise") >= 0,
-            "DefaultGestureStates must contain the 4 ambient standing gestures.");
+            "The mascot must keep all four standing gestures.");
+        Require(!Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Surprise", true) &&
+                !Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Surprise", false) &&
+                !Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Sleepy", false) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Sleepy", true) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Think", false) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Stretch", false),
+            "Room gestures must be quiet, with sleepiness reserved for a planned rest.");
 
         var picker = new Serene.Characters.IdleGesturePicker(nextRandom: () => 0.0);
         string previous = null;
@@ -460,6 +502,8 @@ public static class SereneRegressionChecks
             "TryPick must return false on empty candidates.");
 
         double defaultDelay = picker.NextDelaySeconds();
+        Require(picker.NextDelaySeconds(inRoom: true) > Serene.Characters.IdleGesturePicker.DefaultMaxIntervalSeconds,
+            "Conspicuous room gestures should be less frequent than mascot gestures.");
         Require(defaultDelay >= Serene.Characters.IdleGesturePicker.DefaultMinIntervalSeconds &&
                 defaultDelay <= Serene.Characters.IdleGesturePicker.DefaultMaxIntervalSeconds,
             $"Default delay {defaultDelay} outside expected range.");

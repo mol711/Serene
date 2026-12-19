@@ -98,7 +98,11 @@ namespace Serene.Shared.Contract
     {
         public const string Wave = "wave";
         public const string Nod = "nod";
-        static readonly string[] All = { Wave, Nod };
+        public const string Stretch = "stretch";
+        public const string Sleepy = "sleepy";
+        public const string Think = "think";
+        public const string Surprise = "surprise";
+        static readonly string[] All = { Wave, Nod, Stretch, Sleepy, Think, Surprise };
         public static bool IsKnown(string value) => Vocabulary.Contains(All, value);
     }
 

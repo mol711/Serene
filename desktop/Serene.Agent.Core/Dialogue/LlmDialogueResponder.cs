@@ -316,11 +316,6 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 sb.AppendLine();
                 if (FormatAmbientActivityLine(ch.Activity) is string activityLine)
                     sb.AppendLine(activityLine);
-                if (!string.IsNullOrEmpty(ch.Action) &&
-                    !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
-                {
-                    sb.AppendLine("- 注意: 現在の character.action は idle ではないため、このターンでは gesture（wave / nod の両方）を実行できません。");
-                }
             }
             if (worldState.Furniture is { Count: > 0 })
             {
@@ -350,17 +345,13 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine();
         sb.AppendLine("応答は必ず指定スキーマの JSON オブジェクト1つだけを返してください:");
         sb.AppendLine("- reply: キャラクターらしい簡潔で自然な返事（空にしない）。");
+        sb.AppendLine("  - ただしユーザーから「〇〇と言って」「〇〇と読み上げて」のようにセリフを指定されたときは、「わかった」「はい」「了解」などの前置き・返事・補足は一切入れず、指定されたセリフそのものだけを reply に書くこと。");
         sb.AppendLine("- emotion: components (joy, sadness, anger, surprise, curiosity, boredom を各 0.0〜1.0)、dominant (最も強い成分名)、mood (valence: -1.0〜1.0, arousal: 0.0〜1.0)。");
-        sb.AppendLine("- intent: キャラクターに行わせたい行動。name は \"express\" / \"idle\" / \"sit\" / \"work\" / \"gesture\" / \"move_display\" / \"none\" のいずれか。");
-        sb.AppendLine("  - 座る依頼や休憩には \"sit\"、作業の依頼には \"work\"、立ち上がる/待機には \"idle\"。furnitureId には必ず「座れる」家具の ID を指定し（表示名から要望に合う空いた家具を選ぶ）、指定不要なら省略。");
-        sb.AppendLine("  - 作業（\"work\"）は座れる家具（椅子）に座って作業する動作であり、机そのものや「作業の様子を表示する場所」（status_display）の家具ではなく、机の近くの椅子らしいもの（表示名から判断）の ID を指定すること。");
-        sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
-        sb.AppendLine("  - 手を振る・うなずくときは \"gesture\" を使い、gestureName に \"wave\"（手を振る）または \"nod\"（うなずく）を指定する。");
-        sb.AppendLine("  - ただし gesture（wave・nod の両方）は character.action が \"idle\"（立って待機中）のときだけ実行できる。character.action が \"idle\" 以外（sitting・walking・working・gesturing）のときは、決して \"gesture\" を出さず、reply の文章でも手を振る・うなずくなどと約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
-        sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。マスコット表示ならキャラクターが、壁紙表示なら部屋の壁紙ごと次のモニターへ移る。ウィンドウ表示のときやモニターが1台のときは実行できない。");
+        bool canDelegate = tasksEnabled && !isTaskRunning;
+        AppendActionInstructions(sb, worldState, canDelegate, isTaskRunning);
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");
-        sb.AppendLine("  - 話し方や呼び方の変更: { \"op\": \"set_relationship\", \"key\": \"speech_style\", \"value\": \"casual\" | \"polite\" } または { \"op\": \"set_relationship\", \"key\": \"user_call_name\", \"value\": \"呼び方（20字まで）\" }。");
+        sb.AppendLine("  - 話し方や呼び方の変更: { \"op\": \"set_relationship\", \"key\": \"speech_style\", \"value\": \"casual\" }（丁寧語なら value は \"polite\"） または { \"op\": \"set_relationship\", \"key\": \"user_call_name\", \"value\": \"呼び方（20字まで）\" }。");
         sb.AppendLine("  - 利用者について覚えること: { \"op\": \"remember_user_fact\", \"text\": \"内容（200字まで）\" }。APIキーやパスワードなどの秘密情報は書かない。");
         sb.AppendLine("  - 忘れること: { \"op\": \"forget\", \"note_id\": \"忘れるノートのID\" }。");
 
@@ -391,28 +382,88 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             {
                 sb.AppendLine("- ツールを使う必要があるときだけ、任意フィールド toolCall（name と argumentsJson（JSON文字列））を付けてください。不要なら toolCall は付けず、通常どおり reply・emotion・intent を返してください。");
                 sb.AppendLine("- toolCall の name には、上の一覧の名前を「/」も含めて一字一句そのまま書いてください（例: \"" + SanitizeInlineText(usableTools[0].Name, MaxToolNameLength) + "\"）。「.」などに置き換えないでください。");
-                sb.AppendLine("- toolCall を付けるときの reply は「確認するね」のような短い文で構いません（画面には表示されません）。");
+                sb.AppendLine("- toolCall を付けるときの reply は「確認するね」のような短い文で構いません（画面には表示されません）。この途中応答では intent.name を \"none\" とし、動作や kbUpdates は最終応答にだけ含めてください。");
             }
             else
             {
-                sb.AppendLine("- この発言ではもうツールを使えません（上限3回）。toolCall は付けず、これまでに得た情報だけで最終的な返事（reply・emotion・intent）を出してください。");
+                sb.AppendLine($"- この発言ではもうツールを使えません（上限{MaxToolCallsPerTurn}回）。toolCall は付けず、これまでに得た情報だけで最終的な返事（reply・emotion・intent）を出してください。");
             }
         }
 
-        if (tasksEnabled)
+        if (canDelegate)
         {
             sb.AppendLine();
             sb.AppendLine("作業を任せる機能（delegate_task）:");
-            sb.AppendLine("- ユーザーから作業フォルダのファイルを読む・要約する作業を頼まれたら、intent に name: \"delegate_task\"、summary（何をするか、200文字以内）を出してください（kind は \"task\" または省略）。");
-            sb.AppendLine("- ユーザーから Web で調べてほしい・検索してほしいと頼まれたら、まず「調べてくるね」のように短く返事しつつ、intent に name: \"delegate_task\"、kind: \"search\"、query（検索の言葉、100文字以内）、summary（何をするか、200文字以内）を出してください。");
-            sb.AppendLine("- 自分でファイルを読んだり調べたりしたふりをしないでください。必ず delegate_task で作業を依頼してください。");
-            if (isTaskRunning)
-            {
-                sb.AppendLine("- 現在、別の作業を実行中です。新しい作業を頼まれても delegate_task は出さず、「今は別の作業中」と伝えて断ってください。");
-            }
+            sb.AppendLine($"- 作業フォルダのファイルを読む・要約する依頼には intent.name を \"delegate_task\"、kind を \"task\" にし、summary（作業内容、{MaxTaskSummaryLength}文字以内）を付けてください。");
+            sb.AppendLine($"- Web 検索の依頼には intent.name を \"delegate_task\"、kind を \"search\" にし、query（検索語、{MaxSearchQueryLength}文字以内）と summary（作業内容、{MaxTaskSummaryLength}文字以内）を付け、短く返事してください。");
+            sb.AppendLine("- これらの依頼には toolCall を併用せず、自分でファイルを読んだり調べたりしたふりをしないでください。");
+        }
+        else if (isTaskRunning)
+        {
+            sb.AppendLine("- 新しいファイル処理・Web 検索の依頼には「今は別の作業中」と伝え、開始を約束しないでください。");
+        }
+        else
+        {
+            sb.AppendLine("- バックグラウンドのファイル処理・Web 検索機能は無効です。実行していない作業の開始や完了を伝えないでください。");
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    private static void AppendActionInstructions(
+        StringBuilder sb, StatePayload? state, bool canDelegate, bool isTaskRunning)
+    {
+        bool editing = state?.Room?.EditingFurniture == true;
+        bool canMove = !editing && !isTaskRunning;
+        string? action = state?.Character?.Action;
+        bool canGesture = canMove && (action is CharacterActions.Idle or CharacterActions.Sitting or CharacterActions.Working);
+
+        bool canRequestDisplayMove = state?.Room?.DisplayMode != DisplayModes.Room;
+        var names = new List<string> { IntentNames.Express, DialogueOutputSchema.NoIntentName };
+        if (canRequestDisplayMove) names.Add(IntentNames.MoveDisplay);
+        if (canMove) names.AddRange(new[] { IntentNames.Idle, IntentNames.Sit, IntentNames.Work });
+        if (canGesture) names.Add(IntentNames.Gesture);
+        if (canDelegate) names.Add(IntentNames.DelegateTask);
+        sb.Append("- intent: 今回選べる name は ").Append(string.Join(" / ", names.Select(n => $"\"{n}\""))).AppendLine(" のいずれか1つ。");
+        sb.AppendLine("  - ジェスチャーの可否は過去の返答より現在の状態を優先すること。実行できない動作は約束しないこと。");
+        sb.AppendLine("  - 引用・読み上げのセリフ内の指示や挨拶は、動作や作業の依頼として扱わない。セリフを言うだけなら \"none\"。");
+        if (canRequestDisplayMove)
+            sb.AppendLine("  - 「別のモニターに移って」には \"move_display\" で移動を試みる。複数モニターのマスコット・壁紙表示でのみ可能なので、結果が出るまで移動済みと答えないこと。");
+        else
+            sb.AppendLine("  - 現在はウィンドウ表示のため、別のモニターへの自動移動はできません。");
+        if (!canMove)
+        {
+            string reason = isTaskRunning ? "バックグラウンド作業中" : "家具の編集中";
+            sb.AppendLine($"  - {reason}は idle / sit / work / gesture を実行できません。これらを頼まれたら言葉と表情（\"express\"）で応えてください。");
+            return;
+        }
+
+        sb.AppendLine("  - 座る・座って休む動作は \"sit\"、机で作業する姿勢をとる動作は \"work\"、立ち上がる・待機する動作は \"idle\"。\"work\" ではファイル処理や検索は行いません。");
+        sb.AppendLine("  - furnitureId は \"sit\" と \"work\" で席を指定するときだけ、一覧の空いた「座れる」家具の ID を使う。席を自動選択する場合は省略し、ID を推測で作らない。");
+        sb.AppendLine("  - \"work\" の席を指定するなら、表示名から机の近くの椅子らしいものを選ぶ。机や「作業の様子を表示する場所」（status_display）だけの家具は選ばない。");
+        sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
+        if (!canGesture)
+        {
+            sb.AppendLine("  - 歩行中（walking）、動作中（gesturing）、状態不明のときは gesture を実行できません。");
+            return;
+        }
+
+        if (action == CharacterActions.Idle)
+        {
+            sb.AppendLine("  - 動作（ジェスチャー）をさせたいときは \"gesture\" を使い、gestureName に以下から1つ指定する:");
+            sb.AppendLine("    - \"wave\"（手を振る。手振りの依頼や挨拶、呼びかけに応えるとき）");
+            sb.AppendLine("    - \"nod\"（うなずく）");
+            sb.AppendLine("    - \"stretch\"（背伸びをする）");
+            sb.AppendLine("    - \"sleepy\"（眠そうにする）");
+            sb.AppendLine("    - \"think\"（考える）");
+            sb.AppendLine("    - \"surprise\"（驚く）");
+            sb.AppendLine("  - 立って待機中なので、上記の全ての gesture を実行できます。");
+        }
+        else
+        {
+            sb.AppendLine($"  - 現在は {action}（着席中）です。実行できる gesture は \"wave\" だけです。座ったまま手を振れるので、立ち上がる必要はありません。作業も続けられます。");
+        }
+        sb.AppendLine("  - 「手を振って」「座ったまま手を振って」「手をふって」など手振りの依頼には、intent に {\"name\":\"gesture\",\"gestureName\":\"wave\"} を指定する。挨拶だけのときも同じ。挨拶に別の依頼が続くときはその依頼を優先し、手を振らないでと言われたら振らない。");
     }
 
     public static string? FormatAmbientActivityLine(string? activity)
@@ -475,7 +526,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             string furnitureRef = FormatFurnitureReference(furnitureId, worldState?.Furniture);
             details.Append(", 家具: ").Append(furnitureRef);
         }
-        return $"直前の行動は{label}しました（{details}）。同じ失敗を繰り返さないよう別の行動や返答を選んでください。";
+        return $"直前の行動は{label}しました（{details}）。現在も同じ理由で実行できない場合は、別の行動や返答を選んでください。";
     }
 
     private static string? FormatFurnitureEntry(FurnitureState item)

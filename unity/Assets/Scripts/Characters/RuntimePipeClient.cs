@@ -402,6 +402,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
                     return;
                 }
                 expressionByAgent = !string.IsNullOrEmpty(command.DecisionId) && args.Expression != Expressions.Neutral;
+                if (!string.IsNullOrEmpty(command.DecisionId) || args.Expression != Expressions.Neutral)
+                    actions?.RequestFaceCamera();
                 // express completes as soon as the expression is set (message-contract 6.2).
                 Result(message, command, ResultStatus.Accepted, null);
                 Result(message, command, ResultStatus.Completed, null);
@@ -486,6 +488,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
         }
         if (ambient == null) ambient = GetComponent<AmbientBehavior>();
         ambient?.Pause(seconds);
+        if (seconds > 0) actions?.RequestFaceCamera();
         Result(message, command, ResultStatus.Accepted, null);
         Result(message, command, ResultStatus.Completed, null);
     }
@@ -565,6 +568,15 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
         bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
+        // A wave over work must not supersede the outstanding work_at command.
+        if (actions.CurrentAction == CharacterAction.Working)
+        {
+            if (actions.TryStartGestureCommand(stateName, controller, (status, reason) => Result(message, command, status, reason)))
+                Result(message, command, ResultStatus.Accepted, null);
+            else
+                bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
+            return;
+        }
         int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, null);
         if (!actions.TryStartGestureCommand(stateName, controller, (status, reason) => CompleteBodyCommand(token, status, reason)))
             bodyCommands.Fail(token, ResultReasons.NotPossible);
@@ -581,8 +593,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
         }
 
         IReadOnlyList<EditableFurniture> activeFurniture = furniture.ActiveFurniture;
-        bool stayIfAlreadySeated = seatedAction == CharacterAction.Sitting && actions.IsSeatedIdle;
-        ResolvedSeatPlan plan = SeatPathResolver.Resolve(actions, activeFurniture, args.FurnitureId, stayIfAlreadySeated);
+        ResolvedSeatPlan plan = SeatPathResolver.Resolve(actions, activeFurniture, args.FurnitureId,
+            stayIfAlreadySeated: actions.CanChangeSeatActivity, preferDeskChair: seatedAction == CharacterAction.Working);
         if (!plan.Succeeded)
         {
             bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, plan.FailureReason);
@@ -591,7 +603,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
         bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
-        if (plan.AlreadySeated)
+        if (plan.AlreadySeated && seatedAction == CharacterAction.Sitting && actions.IsSettledOnSeat)
         {
             actions.AdoptSeatedCommand(controller);
             int stayToken = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, plan.FurnitureId);

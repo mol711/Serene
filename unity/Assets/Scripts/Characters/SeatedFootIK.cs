@@ -109,19 +109,39 @@ public sealed class SeatedFootIK : MonoBehaviour
 
     private void OnAnimatorIK(int layerIndex)
     {
-        if (animator == null || !animator.isHuman) return;
+        if (layerIndex != 0 || animator == null || !animator.isHuman) return;
         AvatarIKGoal[] goals = { AvatarIKGoal.LeftFoot, AvatarIKGoal.RightFoot };
         float[] ankle = { animator.leftFeetBottomHeight, animator.rightFeetBottomHeight };
+        Vector3 bodyForward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        bool hasBodyForward = bodyForward.sqrMagnitude > 0.0001f;
+        Quaternion bodyFlatRotation = hasBodyForward
+            ? Quaternion.LookRotation(bodyForward.normalized, Vector3.up)
+            : Quaternion.identity;
+
         var clip = new Vector3[2];
         var clipRotation = new Quaternion[2];
         for (int i = 0; i < 2; i++)
         {
             clip[i] = animator.GetIKPosition(goals[i]);
-            clipRotation[i] = Flat(animator.GetIKRotation(goals[i]));
+            clipRotation[i] = hasBodyForward ? bodyFlatRotation : Flat(animator.GetIKRotation(goals[i]));
         }
 
         if (capturePending)
         {
+            // Some retargeted clips report the same IK goal for both feet on the first pass.
+            // In that case use the animated stance instead of pinning both ankles to one point.
+            if (Vector3.Dot(clip[1] - clip[0], transform.right) < 0.08f)
+            {
+                Transform left = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform right = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Vector3 mid = left != null && right != null
+                    ? (left.position + right.position) * 0.5f : transform.position;
+                float half = left != null && right != null
+                    ? Mathf.Clamp(Vector3.Dot(right.position - left.position, transform.right) * 0.5f, 0.06f, 0.13f)
+                    : 0.075f;
+                clip[0] = mid - transform.right * half;
+                clip[1] = mid + transform.right * half;
+            }
             for (int i = 0; i < 2; i++)
             {
                 pin[i] = standSpot[i] = clip[i];
@@ -149,16 +169,18 @@ public sealed class SeatedFootIK : MonoBehaviour
 
         AvatarIKHint[] hints = { AvatarIKHint.LeftKnee, AvatarIKHint.RightKnee };
         HumanBodyBones[] upperLegs = { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg };
-        Vector3 flatForward = Vector3.ProjectOnPlane(SeatForward, Vector3.up);
-        bool hasForward = flatForward.sqrMagnitude > 0.0001f;
-        Vector3 forwardDir = hasForward ? flatForward.normalized : Vector3.zero;
+        Vector3 hintForward = hasBodyForward
+            ? bodyForward
+            : Vector3.ProjectOnPlane(SeatForward, Vector3.up);
+        bool hasHintForward = hintForward.sqrMagnitude > 0.0001f;
+        Vector3 forwardDir = hasHintForward ? hintForward.normalized : Vector3.zero;
 
         float weight = mode == Mode.None ? 0f : Mathf.Clamp01(Weight);
         for (int i = 0; i < 2; i++)
         {
             animator.SetIKPositionWeight(goals[i], weight);
             animator.SetIKRotationWeight(goals[i], weight);
-            Transform upperLeg = weight > 0f && hasForward ? animator.GetBoneTransform(upperLegs[i]) : null;
+            Transform upperLeg = weight > 0f && hasHintForward ? animator.GetBoneTransform(upperLegs[i]) : null;
             if (upperLeg != null)
             {
                 animator.SetIKHintPositionWeight(hints[i], weight);

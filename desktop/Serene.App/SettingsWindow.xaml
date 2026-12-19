@@ -6,7 +6,10 @@
         MinWidth="{StaticResource SettingsWindowMinWidth}"
         MinHeight="{StaticResource SettingsWindowMinHeight}"
         FontFamily="{StaticResource SettingsFontFamily}"
-        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="CanResize"
+        Background="#01000000"
         Foreground="{StaticResource SettingsValueTextBrush}"
         WindowStartupLocation="CenterScreen">
     <Grid>
@@ -17,8 +20,8 @@
 
         <!-- Left sidebar: frameless icon + label items with subtle background on hover/selection -->
         <Border Grid.Column="0"
-                Background="{StaticResource SettingsSidebarBackgroundBrush}"
-                BorderBrush="{StaticResource SettingsSidebarDividerBrush}"
+                Background="{DynamicResource SereneSidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource SereneGoldLineBrush}"
                 BorderThickness="0,0,1,0"
                 Padding="{StaticResource SettingsSidebarPadding}">
             <ListBox x:Name="NavigationList"
@@ -64,7 +67,7 @@
 
         <!-- Right content area -->
         <ScrollViewer Grid.Column="1"
-                      Background="{StaticResource SettingsContentBackgroundBrush}"
+                      Background="Transparent"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <ContentControl x:Name="SectionContentHost"

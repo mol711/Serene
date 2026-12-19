@@ -44,6 +44,11 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool turningAfterStand;
     // The way the body faces when seated on the current chair, kept for standing up.
     private Vector3 seatForward;
+    private Quaternion standFacing;
+    private bool stepIntoSeat;
+    private static readonly int WalkRate = Animator.StringToHash("WalkRate");
+    private bool hasWalkRate;
+    private readonly RoomLifeMotion roomMotion = new RoomLifeMotion();
     private CharacterNavigation navigation;
     private int SitDownState => Animator.StringToHash(animations.sitDown);
     private int StandUpState => Animator.StringToHash(animations.standUp);
@@ -59,6 +64,23 @@ public sealed class CharacterActionController : MonoBehaviour
     private string standUpController = ControlledBy.None;
     private PendingChairAction? pendingChair;
     private int nextGesturePreviewIndex;
+    private UpperBodyOverlay upperBodyOverlay;
+    private DozeEffect dozeEffect;
+    private AmbientBehavior ambientBehavior;
+    private FurnitureEditController furnitureController;
+    private Coroutine seatedGesture;
+    private System.Action<string, string> workWaveOutcome;
+    internal bool InSeatedPose => !standingUp && !settlingOnSeat &&
+        (CurrentAction == CharacterAction.Sitting || CurrentAction == CharacterAction.Working);
+    private Quaternion? desiredFacing;
+    private bool lookAtCameraWhileSeated;
+    private float cameraLookAtWeight;
+    private bool standingWaveActive;
+    private float seatedWaveLookBlend;
+    private float standingWaveLookWeight;
+    private UniVRM10.Vrm10Instance vrmInstance;
+    private bool drivingVrmLookAt;
+    private MascotStage mascotStage;
     public CharacterAnimationSettings AnimationSettings => animations;
 
     // Reported to System Core as character.action, character.seatFurnitureId and character.controlledBy (message-contract 5.3).
@@ -66,8 +88,11 @@ public sealed class CharacterActionController : MonoBehaviour
     public string SeatFurnitureId { get; private set; }
     public string CurrentControlledBy { get; private set; } = ControlledBy.None;
     internal bool IsSeatedIdle => seated && !standingUp && CurrentAction == CharacterAction.Sitting;
+    internal bool CanChangeSeatActivity => seated && !standingUp && !settlingOnSeat &&
+        (CurrentAction == CharacterAction.Sitting || CurrentAction == CharacterAction.Working);
     // Seated idle and done arriving: the turn to the front and the feet stepping in have finished.
-    internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat;
+    internal bool IsSettledOnSeat => IsSeatedIdle && !settlingOnSeat && seatedGesture == null;
+    internal bool IsSeatedGesturing => seatedGesture != null;
     internal bool IsStandingIdle => !seated && !standingUp && movement == null && CurrentAction == CharacterAction.Idle;
     internal bool IsAmbientGesturing =>
         !seated && !standingUp && CurrentAction == CharacterAction.Gesturing &&
@@ -83,6 +108,7 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
         animator = GetComponentInChildren<Animator>();
+        vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
@@ -93,26 +119,110 @@ public sealed class CharacterActionController : MonoBehaviour
     private void EnsureFootIK()
     {
         footIK = null;
+        hasWalkRate = false;
         if (animator == null) return;
+        if (animator.runtimeAnimatorController != null)
+            foreach (var parameter in animator.parameters)
+                if (parameter.nameHash == WalkRate && parameter.type == AnimatorControllerParameterType.Float)
+                    hasWalkRate = true;
         footIK = animator.GetComponent<SeatedFootIK>();
         if (footIK == null) footIK = animator.gameObject.AddComponent<SeatedFootIK>();
     }
 
     private void EnsureUpperBodyOverlay()
     {
-        if (animator == null) return;
+        if (animator == null)
+        {
+            upperBodyOverlay = null;
+            return;
+        }
         UpperBodyOverlay overlay = animator.GetComponent<UpperBodyOverlay>();
         if (overlay == null) overlay = animator.gameObject.AddComponent<UpperBodyOverlay>();
         overlay.Configure(animator, animations);
+        upperBodyOverlay = overlay;
     }
 
-    private void EnsureAmbientBehavior() => AmbientBehavior.EnsureOn(gameObject);
+    private void EnsureAmbientBehavior()
+    {
+        ambientBehavior = AmbientBehavior.EnsureOn(gameObject);
+        dozeEffect = GetComponent<DozeEffect>();
+    }
 
     private void EnsureReadingProp() => ReadingProp.EnsureOn(gameObject);
+
+    // Turns the standing body toward the room camera, or enables seated upper-body/head look-at toward it.
+    public void RequestFaceCamera()
+    {
+        if (MascotRuntime.IsActive) return;
+        roomMotion.Attend();
+        if (InSeatedPose)
+        {
+            lookAtCameraWhileSeated = true;
+            return;
+        }
+        if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
+            return;
+
+        Camera cam = ResolveRoomCamera();
+        if (cam == null) return;
+        if (Serene.Characters.CameraFacingRules.TryComputeHorizontalDirection(
+            transform.position.x, transform.position.z,
+            cam.transform.position.x, cam.transform.position.z,
+            out float dx, out float dz))
+        {
+            desiredFacing = Quaternion.LookRotation(new Vector3(dx, 0f, dz), Vector3.up);
+        }
+    }
+
+    private Camera ResolveRoomCamera()
+    {
+        if (furnitureController == null)
+            furnitureController = FindFirstObjectByType<FurnitureEditController>();
+        return furnitureController != null && furnitureController.RoomViewCamera != null
+            ? furnitureController.RoomViewCamera
+            : Camera.main;
+    }
 
     // Feet on the floor while seated (including sitting down), released while standing up.
     private void Update()
     {
+        if (!MascotRuntime.IsActive && standingWaveActive && !seated && !standingUp &&
+            CurrentAction == CharacterAction.Gesturing)
+        {
+            Camera cam = ResolveRoomCamera();
+            if (cam != null && Serene.Characters.CameraFacingRules.TryComputeHorizontalDirection(
+                transform.position.x, transform.position.z,
+                cam.transform.position.x, cam.transform.position.z,
+                out float dx, out float dz))
+            {
+                desiredFacing = Quaternion.LookRotation(new Vector3(dx, 0f, dz), Vector3.up);
+            }
+        }
+
+        if (desiredFacing.HasValue)
+        {
+            if (MascotRuntime.IsActive || seated || standingUp ||
+                (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
+            {
+                desiredFacing = null;
+            }
+            else if (footIK == null || !footIK.IsHolding || footIK.Weight <= 0f)
+            {
+                float turnSpeed = standingWaveActive
+                    ? Serene.Characters.CameraFacingRules.StandingWaveTurnSpeedDegreesPerSecond
+                    : Serene.Characters.CameraFacingRules.StandingTurnSpeedDegreesPerSecond;
+                transform.rotation = Quaternion.RotateTowards(
+                    transform.rotation,
+                    desiredFacing.Value,
+                    turnSpeed * Time.deltaTime);
+                if (Quaternion.Angle(transform.rotation, desiredFacing.Value) <= 0.1f)
+                {
+                    transform.rotation = desiredFacing.Value;
+                    desiredFacing = null;
+                }
+            }
+        }
+
         if (footIK == null) return;
         // With pinned feet (sat down through WalkAndSit) they stay pinned until standing up has finished.
         float target = clipDrivesFeet || turningAfterStand ? 0f
@@ -122,6 +232,228 @@ public sealed class CharacterActionController : MonoBehaviour
         footIK.Weight = Mathf.MoveTowards(footIK.Weight, target, footIKFadeSpeed * Time.deltaTime);
         footIK.FloorY = standPosition.y;
         if (target <= 0f && footIK.Weight <= 0f) footIK.ClearPins();
+    }
+
+    private void LateUpdate()
+    {
+        if (dozeEffect == null) dozeEffect = GetComponent<DozeEffect>();
+        if (ambientBehavior == null) ambientBehavior = GetComponent<AmbientBehavior>();
+
+        bool isDozing = dozeEffect != null && (dozeEffect.IsDozing || dozeEffect.Amount > 0.05f);
+        bool isReading = ambientBehavior != null &&
+            string.Equals(ambientBehavior.CurrentActivity, AmbientActivities.Read, System.StringComparison.Ordinal);
+        if (!roomMotion.Attending && seatedGesture == null) lookAtCameraWhileSeated = false;
+        roomMotion.Apply(this, animator, isDozing || isReading ||
+            (upperBodyOverlay != null && upperBodyOverlay.CurrentWeight > 0.01f));
+
+        bool isSeatedWaving = !MascotRuntime.IsActive &&
+            seated && InSeatedPose && seatedGesture != null;
+        bool shouldLookSeated = isSeatedWaving || (
+            !MascotRuntime.IsActive &&
+            seated && !standingUp && !settlingOnSeat &&
+            CurrentAction == CharacterAction.Sitting &&
+            lookAtCameraWhileSeated && !isDozing && !isReading);
+
+        float seatedFadeSeconds = isSeatedWaving && shouldLookSeated
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
+        cameraLookAtWeight = Mathf.MoveTowards(
+            cameraLookAtWeight,
+            shouldLookSeated ? 1f : 0f,
+            Time.deltaTime / seatedFadeSeconds);
+
+        float waveBlendFadeSeconds = isSeatedWaving
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
+        seatedWaveLookBlend = Mathf.MoveTowards(
+            seatedWaveLookBlend,
+            isSeatedWaving ? 1f : 0f,
+            Time.deltaTime / waveBlendFadeSeconds);
+
+        Camera waveCam = ResolveWaveCamera();
+        bool isStandingWaving = !seated && !standingUp &&
+            standingWaveActive && CurrentAction == CharacterAction.Gesturing &&
+            waveCam != null;
+        float standingFadeSeconds = isStandingWaving
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
+        standingWaveLookWeight = Mathf.MoveTowards(
+            standingWaveLookWeight,
+            isStandingWaving ? 1f : 0f,
+            Time.deltaTime / standingFadeSeconds);
+
+        if (animator == null || !animator.isHuman)
+        {
+            ResetVrmLookAtIfNeeded();
+            return;
+        }
+
+        if (cameraLookAtWeight > 0.001f)
+        {
+            Camera cam = ResolveRoomCamera();
+            if (cam == null)
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
+
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
+            Vector3 localDir = Quaternion.Inverse(transform.rotation) * (cam.transform.position - origin);
+            float maxYaw = Serene.Characters.CameraFacingRules.ComputeMaxSeatedLookYaw(seatedWaveLookBlend);
+            if (!Serene.Characters.CameraFacingRules.TryComputeLookAngles(
+                localDir.x, localDir.y, localDir.z,
+                maxYaw, Serene.Characters.CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float yawDeg, out float pitchDeg))
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
+
+            float w = Mathf.SmoothStep(0f, 1f, cameraLookAtWeight);
+            float waveT = Mathf.SmoothStep(0f, 1f, seatedWaveLookBlend);
+            Transform upperChest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            Serene.Characters.CameraFacingRules.UpperBodyLookWeights weights =
+                Serene.Characters.CameraFacingRules.ComputeUpperBodyLookWeights(waveT, upperChest != null);
+
+            RotateBone(HumanBodyBones.Spine, HumanBodyBones.Spine, yawDeg * weights.SpineYaw * w, 0f, transform.right);
+            RotateBone(HumanBodyBones.Chest, HumanBodyBones.Chest, yawDeg * weights.ChestYaw * w, 0f, transform.right);
+            if (upperChest != null)
+                RotateBone(HumanBodyBones.UpperChest, HumanBodyBones.UpperChest, yawDeg * weights.UpperChestYaw * w, 0f, transform.right);
+
+            Vector3 pitchAxis = Quaternion.AngleAxis(yawDeg * w, Vector3.up) * transform.right;
+            float neckYaw = yawDeg * weights.NeckYaw * w;
+            float headYaw = yawDeg * weights.HeadYaw * w;
+            float neckPitch = pitchDeg * weights.NeckPitch * w;
+            float headPitch = pitchDeg * weights.HeadPitch * w;
+
+            if (waveT > 0.001f && TryGetFaceForward(out Vector3 faceForward))
+            {
+                Vector3 localFace = Quaternion.Inverse(transform.rotation) * faceForward;
+                if (Serene.Characters.CameraFacingRules.TryComputeRawLookAngles(
+                    localFace.x, localFace.y, localFace.z, out float curYaw, out float curPitch))
+                {
+                    Serene.Characters.CameraFacingRules.ComputeHeadCorrection(
+                        curYaw, curPitch, yawDeg, pitchDeg, out float deltaYaw, out float deltaPitch);
+                    neckYaw = Mathf.Lerp(neckYaw, deltaYaw * 0.40f * w, waveT);
+                    headYaw = Mathf.Lerp(headYaw, deltaYaw * 0.60f * w, waveT);
+                    neckPitch = Mathf.Lerp(neckPitch, deltaPitch * 0.40f * w, waveT);
+                    headPitch = Mathf.Lerp(headPitch, deltaPitch * 0.60f * w, waveT);
+                }
+            }
+
+            RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, neckYaw, neckPitch, pitchAxis);
+            RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, headYaw, headPitch, pitchAxis);
+            ApplyVrmEyeLookAt(cam, w);
+        }
+        else if (standingWaveLookWeight > 0.001f && waveCam != null)
+        {
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
+            Vector3 localDir = Quaternion.Inverse(transform.rotation) * (waveCam.transform.position - origin);
+            if (!Serene.Characters.CameraFacingRules.TryComputeLookAngles(
+                localDir.x, localDir.y, localDir.z,
+                Serene.Characters.CameraFacingRules.MaxStandingWaveHeadYawDegrees,
+                Serene.Characters.CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float yawDeg, out float pitchDeg))
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
+
+            float w = Mathf.SmoothStep(0f, 1f, standingWaveLookWeight);
+            Vector3 pitchAxis = Quaternion.AngleAxis(yawDeg * w, Vector3.up) * transform.right;
+            float neckYaw = yawDeg * 0.40f * w;
+            float headYaw = yawDeg * 0.60f * w;
+            float neckPitch = pitchDeg * 0.40f * w;
+            float headPitch = pitchDeg * 0.60f * w;
+
+            if (TryGetFaceForward(out Vector3 faceForward))
+            {
+                Vector3 localFace = Quaternion.Inverse(transform.rotation) * faceForward;
+                if (Serene.Characters.CameraFacingRules.TryComputeRawLookAngles(
+                    localFace.x, localFace.y, localFace.z, out float curYaw, out float curPitch))
+                {
+                    Serene.Characters.CameraFacingRules.ComputeHeadCorrection(
+                        curYaw, curPitch, yawDeg, pitchDeg, out float deltaYaw, out float deltaPitch);
+                    neckYaw = deltaYaw * 0.40f * w;
+                    headYaw = deltaYaw * 0.60f * w;
+                    neckPitch = deltaPitch * 0.40f * w;
+                    headPitch = deltaPitch * 0.60f * w;
+                }
+            }
+
+            RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, neckYaw, neckPitch, pitchAxis);
+            RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, headYaw, headPitch, pitchAxis);
+            ApplyVrmEyeLookAt(waveCam, w);
+        }
+        else
+        {
+            ResetVrmLookAtIfNeeded();
+        }
+
+        void RotateBone(HumanBodyBones bone, HumanBodyBones fallback, float yaw, float pitch, Vector3 pitchAxis)
+        {
+            Transform t = animator.GetBoneTransform(bone);
+            if (t == null && fallback != bone) t = animator.GetBoneTransform(fallback);
+            if (t != null)
+                t.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(pitch, pitchAxis) * t.rotation;
+        }
+    }
+
+    private Camera ResolveWaveCamera()
+    {
+        if (!MascotRuntime.IsActive) return ResolveRoomCamera();
+        if (mascotStage == null) mascotStage = FindFirstObjectByType<MascotStage>();
+        if (mascotStage == null || mascotStage.Camera == null || mascotStage.IsGaming || mascotStage.IsSleeping)
+            return null;
+        return mascotStage.Camera;
+    }
+
+    private bool TryGetFaceForward(out Vector3 forward)
+    {
+        if (vrmInstance == null) vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
+        if (vrmInstance != null && vrmInstance.isActiveAndEnabled && vrmInstance.Vrm != null &&
+            vrmInstance.Runtime?.LookAt?.LookAtOriginTransform != null)
+        {
+            forward = vrmInstance.Runtime.LookAt.LookAtOriginTransform.forward;
+            return true;
+        }
+        forward = default;
+        return false;
+    }
+
+    private void ApplyVrmEyeLookAt(Camera cam, float weight)
+    {
+        if (vrmInstance == null) vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
+        if (vrmInstance == null || !vrmInstance.isActiveAndEnabled || vrmInstance.Vrm == null || cam == null)
+            return;
+        if (vrmInstance.LookAtTargetType == UniVRM10.VRM10ObjectLookAt.LookAtTargetTypes.SpecifiedTransform &&
+            vrmInstance.LookAtTarget != null)
+            return;
+
+        UniVRM10.Vrm10RuntimeLookAt lookAt = vrmInstance.Runtime?.LookAt;
+        if (lookAt == null || lookAt.LookAtOriginTransform == null)
+            return;
+
+        var (yaw, pitch) = lookAt.CalculateYawPitchFromLookAtPosition(cam.transform.position);
+        if (!float.IsFinite(yaw) || !float.IsFinite(pitch))
+            return;
+
+        lookAt.SetYawPitchManually(yaw * weight, pitch * weight);
+        drivingVrmLookAt = true;
+    }
+
+    private void ResetVrmLookAtIfNeeded()
+    {
+        if (!drivingVrmLookAt) return;
+        drivingVrmLookAt = false;
+        if (vrmInstance == null || !vrmInstance.isActiveAndEnabled || vrmInstance.Vrm == null)
+            return;
+        if (vrmInstance.LookAtTargetType == UniVRM10.VRM10ObjectLookAt.LookAtTargetTypes.SpecifiedTransform &&
+            vrmInstance.LookAtTarget != null)
+            return;
+        vrmInstance.Runtime?.LookAt?.SetYawPitchManually(0f, 0f);
     }
 
     internal void CopyConfigurationFrom(CharacterActionController source)
@@ -153,7 +485,9 @@ public sealed class CharacterActionController : MonoBehaviour
         roomGeometry = source.roomGeometry;
 
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
+        ResetVrmLookAtIfNeeded();
         animator = GetComponentInChildren<Animator>();
+        vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
@@ -169,6 +503,13 @@ public sealed class CharacterActionController : MonoBehaviour
         CurrentAction = CharacterAction.Idle;
         SeatFurnitureId = null;
         CurrentControlledBy = ControlledBy.None;
+        roomMotion.Reset();
+        desiredFacing = null;
+        lookAtCameraWhileSeated = false;
+        cameraLookAtWeight = 0f;
+        standingWaveActive = false;
+        seatedWaveLookBlend = 0f;
+        standingWaveLookWeight = 0f;
     }
 
     internal bool CanPlayAction(CharacterAction action) => CanPlayState(animations.StateHash(action));
@@ -184,8 +525,7 @@ public sealed class CharacterActionController : MonoBehaviour
     // Index of the approach the last seat path used: 0 = the seat's front, 1.. = its side approaches.
     internal int LastSeatApproachIndex { get; private set; } = -1;
 
-    // Checks the seat's standing points in order (front first, then the sides) and takes the first one with a
-    // path, so a chair is approached from the side only when its front is blocked (e.g. by a desk).
+    // Prefer the front when clear, otherwise take the shorter accessible side route.
     internal bool TryFindSeatApproachFromStart(FurnitureSeat seat, IReadOnlyList<EditableFurniture> furniture,
         out Vector3 approach, out Vector3[] corners) =>
         TryFindSeatApproach(PathStartPosition, seat, furniture, out approach, out corners);
@@ -193,18 +533,9 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool TryFindSeatApproach(Vector3 start, FurnitureSeat seat, IReadOnlyList<EditableFurniture> furniture,
         out Vector3 approach, out Vector3[] corners)
     {
-        LastSeatApproachIndex = -1;
-        for (int i = 0; seat != null && i < seat.ApproachCount; i++)
-        {
-            if (!seat.TryGetApproach(i, out approach)) continue;
-            if (!navigation.TryFindPath(start, approach, furniture, out corners)) continue;
-            LastSeatApproachIndex = i;
-            if (i > 0) Debug.Log($"椅子の正面に立てないため、横の位置 {i} から座ります。", seat);
-            return true;
-        }
-        approach = default;
-        corners = null;
-        return false;
+        bool found = navigation.TryFindSeatPath(start, seat, furniture, out corners, out approach, out int index);
+        LastSeatApproachIndex = index;
+        return found;
     }
 
     public bool TrySetAction(CharacterAction action) =>
@@ -240,6 +571,7 @@ public sealed class CharacterActionController : MonoBehaviour
         }
         PlayState(animations.StateHash(CharacterAction.Idle));
         UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+        RequestFaceCamera();
     }
 
     internal bool TryStartIdleCommand(string controller, System.Action<string, string> outcome) =>
@@ -284,6 +616,7 @@ public sealed class CharacterActionController : MonoBehaviour
         NotifyExternalAction(controller);
         UpdateReportedState(action, SeatFurnitureId, targetController, updateAction: true, updateSeat: false);
         outcome?.Invoke(ResultStatus.Completed, null);
+        if (action == CharacterAction.Idle) RequestFaceCamera();
         return true;
     }
 
@@ -291,7 +624,8 @@ public sealed class CharacterActionController : MonoBehaviour
         PlayGestureCore(stateName, ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: false);
 
     internal bool CanPlayGesture(string stateName) =>
-        IsStandingFree && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash);
+        (IsStandingFree && TryResolveGestureHash(stateName, out int stateHash) && CanPlayState(stateHash)) ||
+        CanPlaySeatedGesture(stateName);
 
     internal bool TryStartGestureCommand(string stateName, string controller, System.Action<string, string> outcome) =>
         PlayGestureCore(stateName, controller, ResultReasons.Superseded, outcome, allowInterruptGesture: false);
@@ -312,6 +646,9 @@ public sealed class CharacterActionController : MonoBehaviour
 
     public bool TryPlayNextGesture()
     {
+        if (InSeatedPose)
+            return PlayGestureCore("Gesture_Wave", ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: true);
+
         if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
             return false;
 
@@ -335,12 +672,14 @@ public sealed class CharacterActionController : MonoBehaviour
         IReadOnlyList<EditableFurniture> furniture, System.Func<bool> isDraggingFurniture,
         FurnitureStatusDisplay workDisplay = null)
     {
-        if (movement != null && CurrentAction != CharacterAction.Gesturing && CurrentControlledBy == ControlledBy.User) return true;
+        if (movement != null && !CanChangeSeatActivity &&
+            CurrentAction != CharacterAction.Gesturing && CurrentControlledBy == ControlledBy.User) return true;
         if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
             !chair.TryGetComponent(out FurnitureSeat seat) ||
             !seat.TryGetPose(out Vector3 hipsPosition, out Vector3 approach, out Vector3 forward)) return false;
 
-        if (!TryFindSeatApproachFromStart(seat, furniture, out approach, out Vector3[] corners)) return false;
+        Vector3[] corners = null;
+        if (!CanStayOn(chair) && !TryFindSeatApproachFromStart(seat, furniture, out approach, out corners)) return false;
 
         return StartChairActionCore(chair, seatedAction, corners, hipsPosition, approach, forward,
             furniture, isDraggingFurniture, workDisplay, ControlledBy.User, ResultReasons.UserOverride, null);
@@ -352,7 +691,7 @@ public sealed class CharacterActionController : MonoBehaviour
         System.Action<string, string> outcome, bool keepWorkingUntilInterrupted = false)
     {
         if (!CanStartChairActions(seatedAction) || chair == null || !chair.isActiveAndEnabled ||
-            precomputedCorners == null || precomputedCorners.Length == 0) return false;
+            (!CanStayOn(chair) && (precomputedCorners == null || precomputedCorners.Length == 0))) return false;
 
         return StartChairActionCore(chair, seatedAction, precomputedCorners, hipsPosition, approach, forward,
             furniture, isDraggingFurniture, workDisplay, controller, ResultReasons.Superseded, outcome,
@@ -389,13 +728,35 @@ public sealed class CharacterActionController : MonoBehaviour
 
         PlayState(animations.StateHash(CharacterAction.Idle));
         UpdateReportedState(CharacterAction.Idle, null, ControlledBy.None, updateAction: true, updateSeat: true);
+        RequestFaceCamera();
     }
+
+    private bool CanStayOn(EditableFurniture chair) =>
+        CanChangeSeatActivity && !string.IsNullOrEmpty(SeatFurnitureId) && chair.FurnitureId == SeatFurnitureId;
 
     private bool StartChairActionCore(EditableFurniture chair, CharacterAction seatedAction, Vector3[] corners,
         Vector3 hipsPosition, Vector3 approach, Vector3 forward, IReadOnlyList<EditableFurniture> furniture,
         System.Func<bool> isDraggingFurniture, FurnitureStatusDisplay workDisplay, string controller,
         string interruptReason, System.Action<string, string> outcome, bool keepWorkingUntilInterrupted = false)
     {
+        // A change of purpose at the same seat needs no path, stand-up or second sit-down.
+        // Keep the original stand spot and foot pins for the eventual departure.
+        if (CanStayOn(chair))
+        {
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips == null) return false;
+            NotifyExternalAction(controller);
+            FinishActive(ResultStatus.Cancelled, interruptReason);
+            StopMovement();
+            FinishWorkDisplay(StatusDisplayState.Ready);
+            if (CurrentAction != seatedAction) PlayState(animations.StateHash(seatedAction));
+            activeOutcome = outcome;
+            UpdateReportedState(seatedAction, chair.FurnitureId, controller, updateAction: true, updateSeat: true);
+            roomMotion.BindSeat(chair, furniture, hipsPosition, forward);
+            movement = StartCoroutine(HoldSeat(chair, hips, hipsPosition, workDisplay, keepWorkingUntilInterrupted));
+            return true;
+        }
+
         if (standingUp || seated)
         {
             NotifyExternalAction(controller);
@@ -418,6 +779,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 Controller = controller,
                 KeepWorkingUntilInterrupted = keepWorkingUntilInterrupted
             };
+            roomMotion.Preview(hipsPosition + Vector3.up * 0.15f);
             standUpNextAction = CharacterAction.Idle;
             standUpController = ControlledBy.None;
             activeOutcome = outcome;
@@ -429,7 +791,7 @@ public sealed class CharacterActionController : MonoBehaviour
         FinishActive(ResultStatus.Cancelled, interruptReason);
         StopMovement();
         FinishWorkDisplay(StatusDisplayState.Ready);
-        if (!PlayState(animations.StateHash(CharacterAction.Walking)))
+        if (!CanPlayAction(CharacterAction.Walking))
         {
             PlayState(animations.StateHash(CharacterAction.Idle));
             UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
@@ -459,7 +821,20 @@ public sealed class CharacterActionController : MonoBehaviour
         CaptureObstacles();
         int waypoint = 0;
         bool waitingForDrag = false;
-        yield return null;
+        // Look first. Starting the stride here (rather than at command acceptance) avoids walking in place.
+        roomMotion.Preview(hipsPosition + Vector3.up * 0.15f);
+        for (float lead = 0f; lead < 0.27f; lead += Time.deltaTime)
+        {
+            if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
+            yield return null;
+        }
+        if (!PlayState(animations.StateHash(CharacterAction.Walking)))
+        {
+            Cancel(ResultStatus.Failed, ResultReasons.NotPossible);
+            yield break;
+        }
+        float speed = 0f;
+        const float acceleration = 3.6f;
         while (waypoint < corners.Length)
         {
             if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
@@ -472,6 +847,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 }
                 if (!waitingForDrag) PlayAction(CharacterAction.Idle);
                 waitingForDrag = true;
+                speed = 0f;
                 yield return null;
                 continue;
             }
@@ -500,20 +876,31 @@ public sealed class CharacterActionController : MonoBehaviour
 
             direction.y = 0f;
             if (direction.sqrMagnitude > 0.0001f)
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(direction), turningSpeed * Time.deltaTime);
-            transform.position = Vector3.MoveTowards(transform.position, corner, movementSpeed * Time.deltaTime);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(direction),
+                    Mathf.Min(turningSpeed, 340f) * Time.deltaTime);
+
+            float distance = Vector3.Distance(transform.position, corners[corners.Length - 1]);
+            float brakeSpeed = Mathf.Sqrt(2f * acceleration * distance);
+            float alignment = Mathf.Clamp01(Vector3.Dot(transform.forward, direction.normalized) * 1.35f);
+            speed = Mathf.MoveTowards(speed, Mathf.Min(movementSpeed, brakeSpeed) * (direction.sqrMagnitude < 0.0001f ? 1f : alignment),
+                acceleration * Time.deltaTime);
+            if (hasWalkRate) animator.SetFloat(WalkRate, Mathf.Lerp(0.34f, 1f, speed / movementSpeed));
+            transform.position = Vector3.MoveTowards(transform.position, corner, speed * Time.deltaTime);
             yield return null;
         }
 
         if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
         if (!PlayAction(CharacterAction.Idle)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
-        // From the front: face the chair front and sit. From a side (the approach is more than 30 degrees off the
-        // front): turn the back to the seat, sit down backwards onto it, then turn on the seat to the front.
+        // Keep authored turns intact. Without one, start diagonally and turn into the desk during the descent.
+        roomMotion.Preview(hipsPosition);
         Vector3 awayFromSeat = approach - hipsPosition;
         awayFromSeat.y = 0f;
         bool fromSide = awayFromSeat.sqrMagnitude > 0.0001f && Vector3.Angle(awayFromSeat, forward) > 30f;
         Quaternion frontRotation = Quaternion.LookRotation(forward);
         Quaternion seatRotation = fromSide ? Quaternion.LookRotation(awayFromSeat) : frontRotation;
+        int seatTurn = fromSide ? PickTurnState(Vector3.SignedAngle(awayFromSeat, forward, Vector3.up), seated: true) : 0;
+        stepIntoSeat = fromSide && seatTurn == 0;
+        if (stepIntoSeat) seatRotation = Quaternion.Slerp(seatRotation, frontRotation, 0.30f);
         int standTurn = PickTurnState(Vector3.SignedAngle(transform.forward, seatRotation * Vector3.forward, Vector3.up), seated: false);
         if (standTurn != 0)
         {
@@ -521,12 +908,15 @@ public sealed class CharacterActionController : MonoBehaviour
             yield return PlayTurnClip(standTurn, animations.StateHash(CharacterAction.Idle), () => turnedOk = ChairIsUnchanged());
             if (!turnedOk) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
         }
-        while (Quaternion.Angle(transform.rotation, seatRotation) > 0.1f)
+        Quaternion arrival = transform.rotation;
+        float turnSeconds = Quaternion.Angle(arrival, seatRotation) / Mathf.Min(turningSpeed, 265f);
+        for (float t = 0f; t < turnSeconds; t += Time.deltaTime)
         {
             if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, seatRotation, turningSpeed * Time.deltaTime);
+            transform.rotation = Quaternion.Slerp(arrival, seatRotation, Mathf.SmoothStep(0f, 1f, t / turnSeconds));
             yield return null;
         }
+        transform.rotation = seatRotation;
 
         if (!ChairIsUnchanged()) { Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged); yield break; }
         Transform hips = animator != null ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
@@ -545,6 +935,7 @@ public sealed class CharacterActionController : MonoBehaviour
         }
         if (hips == null || !PlayState(SitDownState)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         standPosition = transform.position;
+        standFacing = transform.rotation;
         seatForward = forward;
         settlingOnSeat = true;
         seated = true;
@@ -561,7 +952,15 @@ public sealed class CharacterActionController : MonoBehaviour
             AnimatorStateInfo state = animator.GetCurrentAnimatorStateInfo(0);
             if (state.fullPathHash != SitDownState) state = animator.GetNextAnimatorStateInfo(0);
             if (state.fullPathHash != SitDownState) continue;
+            float previous = progress;
             progress = Mathf.Clamp01(state.normalizedTime);
+            if (stepIntoSeat)
+            {
+                float pivot = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.44f, 1f, progress));
+                transform.rotation = Quaternion.Slerp(standFacing, frontRotation, pivot);
+                if (previous < 0.66f && progress >= 0.66f && footIK != null)
+                    footIK.BeginStepToClip();
+            }
 
             Vector3 animatedHips = hips.position - (transform.position - standPosition);
             transform.position = standPosition + (hipsPosition - animatedHips) * Mathf.SmoothStep(0f, 1f, progress);
@@ -569,9 +968,6 @@ public sealed class CharacterActionController : MonoBehaviour
 
         if (!PlayAction(seatedAction)) { Cancel(ResultStatus.Failed, ResultReasons.NotPossible); yield break; }
         // With a seat-turn motion: settle on the seat, step the feet in, then let the motion turn to the front.
-        int seatTurn = fromSide
-            ? PickTurnState(Vector3.SignedAngle(transform.forward, forward, Vector3.up), seated: true)
-            : 0;
         if (seatTurn != 0)
         {
             for (float settle = 0f; settle < 0.2f; settle += Time.deltaTime)
@@ -623,49 +1019,8 @@ public sealed class CharacterActionController : MonoBehaviour
         // Front-approach sitting keeps feet planted in place (Mode.Pinned) so the legs stay neatly closed.
 
         settlingOnSeat = false;
-        if (seatedAction == CharacterAction.Working)
-        {
-            if (workDisplay != null && workDisplay.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Working))
-                activeWorkDisplay = workDisplay;
-            if (keepWorkingUntilInterrupted)
-            {
-                // Task-backed work (message-contract 5.10, version 1.5): keep working until superseded by action.idle, user override or layout change.
-                while (ChairIsUnchanged())
-                {
-                    AlignHipsToSeat(hips, hipsPosition, 4f);
-                    yield return null;
-                }
-                Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
-                yield break;
-            }
-            float remaining = 5f;
-            while (remaining > 0f && ChairIsUnchanged())
-            {
-                AlignHipsToSeat(hips, hipsPosition, 4f);
-                yield return null;
-                remaining -= Time.deltaTime;
-            }
-            if (ChairIsUnchanged())
-            {
-                FinishWorkDisplay(StatusDisplayState.Done);
-                FinishActive(ResultStatus.Completed);
-            }
-            else
-            {
-                Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
-                yield break;
-            }
-        }
-        else
-        {
-            FinishActive(ResultStatus.Completed);
-            while (ChairIsUnchanged())
-            {
-                AlignHipsToSeat(hips, hipsPosition, 4f);
-                yield return null;
-            }
-        }
-        Cancel(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+        roomMotion.BindSeat(chair, furniture, hipsPosition, forward);
+        yield return HoldSeat(chair, hips, hipsPosition, workDisplay, keepWorkingUntilInterrupted);
 
         bool ChairIsUnchanged() => chair != null && chair.isActiveAndEnabled && chair.transform.position == chairPosition &&
             chair.transform.rotation == chairRotation && chair.transform.lossyScale == chairScale;
@@ -700,6 +1055,39 @@ public sealed class CharacterActionController : MonoBehaviour
             movement = null;
             ReturnToIdlePreservingController();
         }
+    }
+
+    private IEnumerator HoldSeat(EditableFurniture chair, Transform hips, Vector3 hipsPosition,
+        FurnitureStatusDisplay workDisplay, bool keepWorkingUntilInterrupted)
+    {
+        var seat = new PendingChairAction
+        {
+            Chair = chair, ChairPosition = chair.transform.position,
+            ChairRotation = chair.transform.rotation, ChairScale = chair.transform.lossyScale
+        };
+        bool working = CurrentAction == CharacterAction.Working;
+        if (!working)
+            FinishActive(ResultStatus.Completed);
+        else if (workDisplay != null && workDisplay.TrySetState(StatusDisplayInput.CharacterScenario, StatusDisplayState.Working))
+            activeWorkDisplay = workDisplay;
+
+        // A short work preview exits after five seconds. Task-backed work waits for the real stop command.
+        float remaining = working && !keepWorkingUntilInterrupted ? 5f : float.PositiveInfinity;
+        while (seat.IsChairUnchanged() && hips != null)
+        {
+            if (remaining <= 0f)
+            {
+                FinishWorkDisplay(StatusDisplayState.Done);
+                FinishActive(ResultStatus.Completed);
+                break;
+            }
+            AlignHipsToSeat(hips, hipsPosition, 4f);
+            yield return null;
+            if (seatedGesture == null) remaining -= Time.deltaTime;
+        }
+        if (remaining > 0f) FinishActive(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
+        movement = null;
+        ReturnToIdlePreservingController();
     }
 
     private void ReturnToIdlePreservingController()
@@ -774,13 +1162,34 @@ public sealed class CharacterActionController : MonoBehaviour
 
     private void StopMovement()
     {
+        if (hasWalkRate && animator != null && animator.isActiveAndEnabled) animator.SetFloat(WalkRate, 1f);
+        roomMotion.CancelPreview();
         if (movement != null) StopCoroutine(movement);
         movement = null;
+        StopSeatedGesture();
+        standingWaveActive = false;
+        desiredFacing = null;
+        lookAtCameraWhileSeated = false;
         turningOnSeat = false;
         pinningFeet = false;
         clipDrivesFeet = false;
         turningAfterStand = false;
         settlingOnSeat = false;
+    }
+
+    private void FinishWorkWave(string status, string reason)
+    {
+        var outcome = workWaveOutcome;
+        workWaveOutcome = null;
+        outcome?.Invoke(status, reason);
+    }
+
+    private void StopSeatedGesture()
+    {
+        FinishWorkWave(ResultStatus.Cancelled, ResultReasons.Superseded);
+        if (seatedGesture != null) StopCoroutine(seatedGesture);
+        seatedGesture = null;
+        upperBodyOverlay?.EndUpperGesture();
     }
 
     private void FinishWorkDisplay(StatusDisplayState state)
@@ -811,6 +1220,11 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         standingUp = true;
         settlingOnSeat = false;
+        lookAtCameraWhileSeated = false;
+        StopSeatedGesture();
+
+        // Withdraw from the desktop, then shift the weight forward before leaving the seat.
+        for (float t = 0f; t < 0.34f; t += Time.deltaTime) yield return null;
 
         // Mirror of sitting down from a side: when the stand point is beside the chair (more than 30 degrees off
         // the way the body faces), first turn on the seat around the hips until the back is to the seat, then
@@ -821,19 +1235,27 @@ public sealed class CharacterActionController : MonoBehaviour
         bool standsAtSide = towardStand.sqrMagnitude > 0.0001f && Vector3.Angle(transform.forward, towardStand) > 30f;
         if (standsAtSide)
         {
-            int seatTurn = PickTurnState(Vector3.SignedAngle(transform.forward, towardStand, Vector3.up), seated: true);
+            int seatTurn = stepIntoSeat ? 0 : PickTurnState(Vector3.SignedAngle(transform.forward, towardStand, Vector3.up), seated: true);
             if (seatTurn != 0)
             {
                 AnimatorStateInfo current = animator.GetCurrentAnimatorStateInfo(0);
                 yield return PlayTurnClip(seatTurn, current.fullPathHash, () => true);
             }
             turningOnSeat = true;
-            Quaternion sideRotation = Quaternion.LookRotation(towardStand);
-            while (hips != null && Quaternion.Angle(transform.rotation, sideRotation) > 0.1f)
+            Quaternion sideRotation = stepIntoSeat ? standFacing : Quaternion.LookRotation(towardStand);
+            Quaternion startRotation = transform.rotation;
+            float duration = Quaternion.Angle(startRotation, sideRotation) / seatedTurningSpeed;
+            if (stepIntoSeat)
             {
-                Quaternion turned = Quaternion.RotateTowards(transform.rotation, sideRotation, seatedTurningSpeed * Time.deltaTime);
+                footIK?.BeginStepToStand();
+                duration = Mathf.Max(duration, 0.64f);
+            }
+            for (float t = 0f; hips != null && t < duration; )
+            {
+                t += Time.deltaTime;
+                Quaternion turned = Quaternion.Slerp(startRotation, sideRotation, Mathf.SmoothStep(0f, 1f, t / duration));
                 Vector3 pivot = hips.position;
-                if (footIK != null) footIK.RotatePins(pivot, turned * Quaternion.Inverse(transform.rotation));
+                if (footIK != null && !stepIntoSeat) footIK.RotatePins(pivot, turned * Quaternion.Inverse(transform.rotation));
                 transform.position = pivot + turned * Quaternion.Inverse(transform.rotation) * (transform.position - pivot);
                 transform.rotation = turned;
                 yield return null;
@@ -880,6 +1302,12 @@ public sealed class CharacterActionController : MonoBehaviour
             transform.position = Vector3.Lerp(start, standPosition, Mathf.SmoothStep(0f, 1f, progress));
         }
 
+        if (footIK != null)
+        {
+            footIK.Weight = 0f;
+            footIK.ClearPins();
+        }
+
         // Standing at the chair's side, the body faces away from the chair's side. Turn back to the chair's front,
         // as after standing up from the front. Walking on to another chair turns on its own path, so not then.
         if (standsAtSide && !pendingChair.HasValue) yield return TurnToSeatFront();
@@ -921,7 +1349,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 yield break;
             }
 
-            if (!PlayState(animations.StateHash(CharacterAction.Walking)))
+            if (!PlayState(animations.StateHash(CharacterAction.Idle)))
             {
                 movement = null;
                 PlayState(animations.StateHash(CharacterAction.Idle));
@@ -943,17 +1371,28 @@ public sealed class CharacterActionController : MonoBehaviour
         PlayState(animations.StateHash(nextAction));
         UpdateReportedState(nextAction, null, nextController, updateAction: true, updateSeat: true);
         FinishActive(ResultStatus.Completed);
+        if (nextAction == CharacterAction.Idle) RequestFaceCamera();
     }
 
     private void OnDisable()
     {
+        roomMotion.Reset();
         FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
         pendingChair = null;
         StopMovement();
+        standingWaveActive = false;
+        seatedWaveLookBlend = 0f;
+        standingWaveLookWeight = 0f;
+        ResetVrmLookAtIfNeeded();
         FinishWorkDisplay(StatusDisplayState.Ready);
         if (seated) transform.position = standPosition;
         seated = false;
         standingUp = false;
+        if (footIK != null)
+        {
+            footIK.Weight = 0f;
+            footIK.ClearPins();
+        }
         UpdateReportedState(CurrentAction, null, ControlledBy.None, updateAction: false, updateSeat: true);
     }
 
@@ -1010,9 +1449,52 @@ public sealed class CharacterActionController : MonoBehaviour
         StateChanged?.Invoke();
     }
 
+    private static bool TryResolveSeatedUpperGesture(string stateName, out string upperStateName)
+    {
+        upperStateName = null;
+        if (Serene.Characters.CameraFacingRules.IsWaveGestureState(stateName))
+        {
+            upperStateName = UpperBodyOverlay.WaveUpperStateName;
+            return true;
+        }
+        return false;
+    }
+
+    private bool CanPlaySeatedGesture(string stateName, bool allowInterrupt = false) =>
+        InSeatedPose &&
+        (allowInterrupt || seatedGesture == null) &&
+        TryResolveSeatedUpperGesture(stateName, out string upperStateName) &&
+        upperBodyOverlay != null && upperBodyOverlay.CanPlayUpperGesture(upperStateName);
+
     private bool PlayGestureCore(string stateName, string controller, string interruptReason,
         System.Action<string, string> outcome, bool allowInterruptGesture)
     {
+        if (InSeatedPose && TryResolveSeatedUpperGesture(stateName, out string upperStateName))
+        {
+            if (!CanPlaySeatedGesture(stateName, allowInterruptGesture))
+                return false;
+            if (seatedGesture != null)
+            {
+                if (CurrentAction != CharacterAction.Working) FinishActive(ResultStatus.Cancelled, interruptReason);
+                StopSeatedGesture();
+            }
+            if (!upperBodyOverlay.TryBeginUpperGesture(upperStateName))
+                return false;
+
+            // The wave owns the upper body only. Keep the current task, its owner and its completion callback.
+            if (CurrentAction == CharacterAction.Working)
+                workWaveOutcome = outcome;
+            else
+            {
+                activeOutcome = outcome;
+                NotifyExternalAction(controller);
+                UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            }
+            RequestFaceCamera();
+            seatedGesture = StartCoroutine(WatchSeatedGesture(upperStateName));
+            return true;
+        }
+
         bool canInterruptAmbient = !string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal) &&
                                    IsAmbientGesturing;
         bool canInterruptCurrent = allowInterruptGesture || canInterruptAmbient;
@@ -1037,13 +1519,80 @@ public sealed class CharacterActionController : MonoBehaviour
             StopMovement();
         }
 
+        bool isWave = Serene.Characters.CameraFacingRules.IsWaveGestureState(stateName);
         if (!PlayState(stateHash)) return false;
 
+        standingWaveActive = isWave;
         activeOutcome = outcome;
         NotifyExternalAction(controller);
+        if (isWave || !string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal))
+            RequestFaceCamera();
         UpdateReportedState(CharacterAction.Gesturing, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         movement = StartCoroutine(WatchGesture(stateHash));
         return true;
+    }
+
+    private IEnumerator WatchSeatedGesture(string upperStateName)
+    {
+        bool working = CurrentAction == CharacterAction.Working;
+        void FinishWave(string status, string reason = null)
+        {
+            if (working) FinishWorkWave(status, reason);
+            else FinishActive(status, reason);
+        }
+        bool entered = false;
+        float entryElapsed = 0f;
+        const float entryTimeout = 1.5f;
+        float playElapsed = 0f;
+        const float maxPlayDuration = 15f;
+
+        while (true)
+        {
+            yield return null;
+            if (animator == null || !animator.isActiveAndEnabled || upperBodyOverlay == null ||
+                !InSeatedPose)
+            {
+                upperBodyOverlay?.EndUpperGesture();
+                seatedGesture = null;
+                if (!working && InSeatedPose)
+                    UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+                FinishWave(ResultStatus.Failed, ResultReasons.NotPossible);
+                yield break;
+            }
+
+            if (!entered)
+            {
+                if (upperBodyOverlay.IsUpperGesturePlaying(upperStateName))
+                {
+                    entered = true;
+                    continue;
+                }
+                entryElapsed += Time.deltaTime;
+                if (entryElapsed > entryTimeout)
+                {
+                    upperBodyOverlay.EndUpperGesture();
+                    seatedGesture = null;
+                    if (!working) UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+                    FinishWave(ResultStatus.Failed, ResultReasons.NotPossible);
+                    yield break;
+                }
+                continue;
+            }
+
+            playElapsed += Time.deltaTime;
+            if (upperBodyOverlay.IsUpperGestureFinished(upperStateName) ||
+                !upperBodyOverlay.IsUpperGesturePlaying(upperStateName) ||
+                playElapsed >= maxPlayDuration)
+            {
+                break;
+            }
+        }
+
+        upperBodyOverlay?.EndUpperGesture();
+        seatedGesture = null;
+        if (!working) UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+        FinishWave(ResultStatus.Completed);
+        RequestFaceCamera();
     }
 
     private IEnumerator WatchGesture(int gestureStateHash)
@@ -1059,6 +1608,7 @@ public sealed class CharacterActionController : MonoBehaviour
             yield return null;
             if (animator == null || !animator.isActiveAndEnabled)
             {
+                standingWaveActive = false;
                 movement = null;
                 UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
                 FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
@@ -1088,6 +1638,7 @@ public sealed class CharacterActionController : MonoBehaviour
                     entryElapsed += Time.deltaTime;
                     if (entryElapsed > entryTimeout)
                     {
+                        standingWaveActive = false;
                         movement = null;
                         PlayState(idleStateHash);
                         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
@@ -1102,6 +1653,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 break;
         }
 
+        standingWaveActive = false;
         movement = null;
         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
         FinishActive(ResultStatus.Completed);
@@ -1164,6 +1716,7 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool PlayState(int state)
     {
         if (!CanPlayState(state)) return false;
+        if (hasWalkRate && state != animations.StateHash(CharacterAction.Walking)) animator.SetFloat(WalkRate, 1f);
 
         animator.CrossFadeInFixedTime(state, animations.crossFadeSeconds, 0);
         return true;

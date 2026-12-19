@@ -67,7 +67,11 @@ public sealed class GestureTable : ScriptableObject
         entries = new List<Entry>
         {
             new Entry { gestureName = Gestures.Wave, stateName = "Gesture_Wave" },
-            new Entry { gestureName = Gestures.Nod, stateName = "Gesture_Nod" }
+            new Entry { gestureName = Gestures.Nod, stateName = "Gesture_Nod" },
+            new Entry { gestureName = Gestures.Stretch, stateName = "Gesture_Stretch" },
+            new Entry { gestureName = Gestures.Sleepy, stateName = "Gesture_Sleepy" },
+            new Entry { gestureName = Gestures.Think, stateName = "Gesture_Think" },
+            new Entry { gestureName = Gestures.Surprise, stateName = "Gesture_Surprise" }
         };
     }
 }

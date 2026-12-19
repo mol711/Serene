@@ -97,8 +97,8 @@
          4. 余白・角丸・幅 (Spacing, CornerRadius & Layout)
          =================================================================== -->
 
-    <sys:Double x:Key="SettingsWindowWidth">740</sys:Double>
-    <sys:Double x:Key="SettingsWindowHeight">540</sys:Double>
+    <sys:Double x:Key="SettingsWindowWidth">764</sys:Double>
+    <sys:Double x:Key="SettingsWindowHeight">570</sys:Double>
     <sys:Double x:Key="SettingsWindowMinWidth">600</sys:Double>
     <sys:Double x:Key="SettingsWindowMinHeight">420</sys:Double>
     <GridLength x:Key="SettingsSidebarWidth">188</GridLength>
@@ -143,8 +143,8 @@
     <Thickness x:Key="SettingsMcpLogBorderPadding">8,6</Thickness>
     <Thickness x:Key="SettingsMcpLogBorderMargin">0,6,0,0</Thickness>
     <sys:Double x:Key="SettingsMcpLogMaxHeight">140</sys:Double>
-    <sys:Double x:Key="SettingsMcpDialogWidth">540</sys:Double>
-    <sys:Double x:Key="SettingsMcpDialogHeight">580</sys:Double>
+    <sys:Double x:Key="SettingsMcpDialogWidth">564</sys:Double>
+    <sys:Double x:Key="SettingsMcpDialogHeight">610</sys:Double>
     <sys:Double x:Key="SettingsMcpDialogMinWidth">460</sys:Double>
     <sys:Double x:Key="SettingsMcpDialogMinHeight">460</sys:Double>
     <sys:Double x:Key="SettingsMcpArgsMinHeight">76</sys:Double>
@@ -154,10 +154,10 @@
     <sys:Double x:Key="SettingsModelPersonaComboWidth">156</sys:Double>
     <sys:Double x:Key="SettingsModelRadioOuterSize">16</sys:Double>
     <sys:Double x:Key="SettingsModelRadioInnerSize">8</sys:Double>
-    <sys:Double x:Key="SettingsModelNameDialogWidth">420</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogWidth">444</sys:Double>
     <sys:Double x:Key="SettingsModelNameDialogHeight">230</sys:Double>
-    <sys:Double x:Key="SettingsModelNameDialogMinWidth">360</sys:Double>
-    <sys:Double x:Key="SettingsModelNameDialogMinHeight">210</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogMinWidth">384</sys:Double>
+    <sys:Double x:Key="SettingsModelNameDialogMinHeight">240</sys:Double>
     <Thickness x:Key="SettingsModelRadioMargin">0,0,10,0</Thickness>
     <Thickness x:Key="SettingsModelPersonaLabelMargin">0,0,8,0</Thickness>
     <Thickness x:Key="SettingsModelNoteMargin">0,4,0,0</Thickness>

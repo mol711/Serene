@@ -26,6 +26,7 @@ public partial class McpServerEditorDialog : Window
         this.host = host ?? throw new ArgumentNullException(nameof(host));
         this.existing = existing;
         InitializeComponent();
+        SereneWindowChrome.Apply(this, showMinimize: false);
 
         SettingsStrings s = host.SettingsStrings;
         Title = existing is null ? s.McpEditorAddTitle : s.McpEditorEditTitle;

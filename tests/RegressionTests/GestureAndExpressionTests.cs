@@ -19,9 +19,11 @@ static class GestureAndExpressionTests
         ("b3 permission manager allows wave/nod and rejects unknown/missing gesture names", Sync(PermissionManagerGestureRules)),
         ("b3 command translator converts gesture intent to action.gesture with args.name", Sync(CommandTranslatorGesture)),
         ("b3 agent structured output schema, prompt and parser handle valid and invalid gesture names", Sync(AgentStructuredOutputGestureParsing)),
-        ("b3 system prompt forbids gesture and gesture promises when character.action is not idle", Sync(SystemPromptForbidsGestureWhenNotIdle)),
+        ("chat action instructions match task, furniture and movement restrictions", Sync(ChatActionAvailability)),
+        ("b3 chat prompt offers wave according to live state despite previous refusal", Sync(ChatPromptUsesCurrentGestureAvailability)),
         ("b3 dummy responder prioritizes gesture keywords before existing sit/work/idle rules", DummyResponderGestureRules),
         ("b3 gesture lifecycle emits accepted then exactly one terminal result over Pipe A and tracker", GestureLifecycleSingleTerminal),
+        ("camera facing rules compute horizontal direction and clamped seated look angles", Sync(CameraFacingRulesBehavior)),
         ("b4 expression map resolver matches default presets, supports remapping/custom keys, warns once and falls back", Sync(ExpressionMapResolverRules)),
     };
 
@@ -57,7 +59,12 @@ static class GestureAndExpressionTests
         Check(ContractVersion.Major == 1 && ContractVersion.Minor >= 1);
         Check(IntentNames.IsKnown(IntentNames.Gesture));
         Check(CommandVerbs.IsKnown(CommandVerbs.ActionGesture));
-        Check(Gestures.IsKnown(Gestures.Wave) && Gestures.IsKnown(Gestures.Nod));
+        Check(Gestures.IsKnown(Gestures.Wave) &&
+              Gestures.IsKnown(Gestures.Nod) &&
+              Gestures.IsKnown(Gestures.Stretch) &&
+              Gestures.IsKnown(Gestures.Sleepy) &&
+              Gestures.IsKnown(Gestures.Think) &&
+              Gestures.IsKnown(Gestures.Surprise));
         Check(!Gestures.IsKnown(null) && !Gestures.IsKnown("") && !Gestures.IsKnown("bow") && !Gestures.IsKnown("Wave"));
         Check(CharacterActions.Gesturing == "gesturing");
 
@@ -133,19 +140,19 @@ static class GestureAndExpressionTests
             Character = new CharacterState { Action = CharacterActions.Idle, Expression = Expressions.Neutral, ObservedAt = now }
         };
 
-        Check(pm.Evaluate(new ActionIntentPayload
+        foreach (string gesture in new[]
         {
-            DecisionId = "g-wave",
-            ExpiresAt = 20_000,
-            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Wave }
-        }, state).Outcome == PermissionOutcome.Allowed);
-
-        Check(pm.Evaluate(new ActionIntentPayload
+            Gestures.Wave, Gestures.Nod, Gestures.Stretch,
+            Gestures.Sleepy, Gestures.Think, Gestures.Surprise
+        })
         {
-            DecisionId = "g-nod",
-            ExpiresAt = 20_000,
-            Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = Gestures.Nod }
-        }, state).Outcome == PermissionOutcome.Allowed);
+            Check(pm.Evaluate(new ActionIntentPayload
+            {
+                DecisionId = "g-" + gesture,
+                ExpiresAt = 20_000,
+                Intent = new ActionIntent { Name = IntentNames.Gesture, GestureName = gesture }
+            }, state).Outcome == PermissionOutcome.Allowed, $"Expected {gesture} to be allowed");
+        }
 
         // Duplicate decisionId
         Check(pm.Evaluate(new ActionIntentPayload
@@ -203,6 +210,16 @@ static class GestureAndExpressionTests
             GestureName = Gestures.Nod
         });
         Check(nod.Verb == CommandVerbs.ActionGesture && nod.Args.Name == Gestures.Nod);
+
+        foreach (string gesture in new[] { Gestures.Stretch, Gestures.Sleepy, Gestures.Think, Gestures.Surprise })
+        {
+            TranslatedCommand translated = CommandTranslator.Translate(new ActionIntent
+            {
+                Name = IntentNames.Gesture,
+                GestureName = gesture
+            });
+            Check(translated.Verb == CommandVerbs.ActionGesture && translated.Args.Name == gesture);
+        }
     }
 
     static void AgentStructuredOutputGestureParsing()
@@ -213,16 +230,27 @@ static class GestureAndExpressionTests
         var intentEnum = ((JArray)intentProps["name"]!["enum"]!).Select(t => (string)t).ToList();
         Check(intentEnum.Contains(IntentNames.Gesture), "Schema intent.name enum must contain gesture");
         var gestureEnum = ((JArray)intentProps["gestureName"]!["enum"]!).Select(t => (string)t).ToList();
-        Check(gestureEnum.SequenceEqual(new[] { Gestures.Wave, Gestures.Nod }), "Schema gestureName enum must be wave/nod");
+        Check(gestureEnum.SequenceEqual(new[]
+        {
+            Gestures.Wave, Gestures.Nod, Gestures.Stretch,
+            Gestures.Sleepy, Gestures.Think, Gestures.Surprise
+        }), "Schema gestureName enum must contain all 6 gestures");
 
-        // System prompt instructs the persona that wave/nod gestures are available.
-        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" }, null);
+        // System prompt instructs the persona that all 6 gestures, greeting wave, and exact-line reply are available.
+        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" },
+            new StatePayload { Character = new CharacterState { Action = CharacterActions.Idle } });
         Check(prompt.Contains("gesture", StringComparison.Ordinal) &&
             prompt.Contains("wave", StringComparison.Ordinal) &&
             prompt.Contains("nod", StringComparison.Ordinal) &&
+            prompt.Contains("stretch", StringComparison.Ordinal) &&
+            prompt.Contains("sleepy", StringComparison.Ordinal) &&
+            prompt.Contains("think", StringComparison.Ordinal) &&
+            prompt.Contains("surprise", StringComparison.Ordinal) &&
             prompt.Contains("手を振", StringComparison.Ordinal) &&
-            prompt.Contains("うなず", StringComparison.Ordinal),
-            "System prompt must describe wave and nod gestures");
+            prompt.Contains("うなず", StringComparison.Ordinal) &&
+            prompt.Contains("挨拶", StringComparison.Ordinal) &&
+            prompt.Contains("指定されたセリフそのものだけ", StringComparison.Ordinal),
+            "System prompt must describe all 6 gestures, greeting wave, and exact-line rule");
 
         static string MakeGestureJson(string reply, object gestureName, bool includeGestureName = true)
         {
@@ -258,6 +286,13 @@ static class GestureAndExpressionTests
         DialogueDecision nod = LlmDialogueResponder.ParseDecision(MakeGestureJson("うん、わかったよ。", " NOD "));
         Check(nod.ReplyText == "うん、わかったよ。" && nod.Intent is { Name: IntentNames.Gesture, GestureName: Gestures.Nod });
 
+        foreach (string gesture in new[] { Gestures.Stretch, Gestures.Sleepy, Gestures.Think, Gestures.Surprise })
+        {
+            DialogueDecision parsed = LlmDialogueResponder.ParseDecision(MakeGestureJson("やってみるね。", gesture));
+            Check(parsed.Intent is { Name: IntentNames.Gesture } && parsed.Intent.GestureName == gesture,
+                $"Expected {gesture} to parse cleanly");
+        }
+
         // Missing, null, empty, wrong-type, or unknown gestureName -> keep reply text, emit NO Intent.
         string[] invalidJsons =
         {
@@ -276,49 +311,88 @@ static class GestureAndExpressionTests
         }
     }
 
-    static void SystemPromptForbidsGestureWhenNotIdle()
+    static void ChatActionAvailability()
     {
-        var persona = new PersonaDocument { PersonaId = "mogana", Name = "もがな" };
-        var sittingState = new StatePayload
+        foreach (string mode in new[] { DisplayModes.Room, DisplayModes.Wallpaper, DisplayModes.Mascot })
         {
-            Character = new CharacterState
-            {
-                Action = CharacterActions.Sitting,
-                Expression = Expressions.Neutral,
-                SeatFurnitureId = "chair-01",
-                ControlledBy = ControlledBy.Agent,
-                ObservedAt = 100
-            }
-        };
+            var state = new StatePayload { Room = new RoomState { DisplayMode = mode } };
+            string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", null, state);
+            Check(prompt.Contains("\"move_display\"") == (mode != DisplayModes.Room),
+                $"Display move instruction contradicts {mode}");
+        }
 
-        string sittingPrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, sittingState);
-        Check(sittingPrompt.Contains("character.action", StringComparison.Ordinal), "Prompt must name character.action");
-        Check(sittingPrompt.Contains(CharacterActions.Sitting, StringComparison.Ordinal), "Prompt must include current sitting action");
-        Check(sittingPrompt.Contains(CharacterActions.Walking, StringComparison.Ordinal) &&
-            sittingPrompt.Contains(CharacterActions.Working, StringComparison.Ordinal) &&
-            sittingPrompt.Contains(CharacterActions.Gesturing, StringComparison.Ordinal),
-            "Prompt must list non-idle actions where gesture is forbidden");
-        Check(sittingPrompt.Contains("idle ではない", StringComparison.Ordinal) &&
-            sittingPrompt.Contains("決して \"gesture\" を出さず", StringComparison.Ordinal),
-            "Prompt must explicitly forbid gesture when not idle");
-        Check(sittingPrompt.Contains("約束しない", StringComparison.Ordinal) &&
-            sittingPrompt.Contains("\"idle\" を出す", StringComparison.Ordinal),
-            "Prompt must forbid promising wave/nod in reply and suggest standing up via idle");
-
-        // When idle, the non-idle turn warning line should not appear.
-        var idleState = new StatePayload
+        foreach (bool enabled in new[] { false, true })
+        foreach (bool running in new[] { false, true })
+        foreach (bool editing in new[] { false, true })
+        foreach (string action in new[] { CharacterActions.Working, CharacterActions.Walking })
         {
-            Character = new CharacterState
+            var state = new StatePayload
             {
-                Action = CharacterActions.Idle,
-                Expression = Expressions.Neutral,
-                ControlledBy = ControlledBy.None,
-                ObservedAt = 100
-            }
-        };
-        string idlePrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, idleState);
-        Check(idlePrompt.Contains("character.action): idle", StringComparison.Ordinal), "Idle prompt must include current idle action");
-        Check(!idlePrompt.Contains("このターンでは gesture", StringComparison.Ordinal), "Idle prompt must not include non-idle turn warning");
+                Character = new CharacterState { Action = action },
+                Room = new RoomState { EditingFurniture = editing }
+            };
+            string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", null, state,
+                tasksEnabled: enabled, isTaskRunning: running);
+            string choices = prompt.Split('\n').Single(line => line.StartsWith("- intent:"));
+            bool canMove = !running && !editing;
+            bool canWave = canMove && action == CharacterActions.Working;
+            bool canDelegate = enabled && !running;
+            foreach (string name in new[] { "express", "none", "move_display" })
+                Check(choices.Contains($"\"{name}\""), $"Missing {name}");
+            foreach (string name in new[] { "idle", "sit", "work" })
+                Check(choices.Contains($"\"{name}\"") == canMove, $"Unexpected availability of {name}");
+            Check(choices.Contains("\"gesture\"") == canWave && prompt.Contains("\"gestureName\":\"wave\"") == canWave,
+                "A working pose permits waves unless body actions are locked");
+            Check(choices.Contains("\"delegate_task\"") == canDelegate &&
+                prompt.Contains("kind を \"search\"") == canDelegate &&
+                prompt.Contains("今は別の作業中") == running, "Delegation rules contradict current task status");
+            Check(prompt.Contains("席を自動選択する場合は省略") == canMove, "Seat selection guidance must match allowed actions");
+            Check(prompt.Contains("セリフ内の指示や挨拶") && !prompt.Contains("\"casual\" | \"polite\""),
+                "Quoted requests should not trigger actions, and memory examples should be JSON");
+        }
+    }
+
+    static void ChatPromptUsesCurrentGestureAvailability()
+    {
+        const string wave = "{\"name\":\"gesture\",\"gestureName\":\"wave\"}";
+        var history = new[] { new ConversationEntry
+        {
+            UserText = "手を振って",
+            Reply = new DialogueReplyPayload { Text = "座っているのでできません。" }
+        } };
+
+        string Prompt(string action, bool editing = false)
+        {
+            var state = new StatePayload
+            {
+                Character = new CharacterState { Action = action },
+                Room = new RoomState { EditingFurniture = editing }
+            };
+            var request = new DialogueRequest("mogana", null, "chat", "手を振って", state, history);
+            var messages = LlmDialogueResponder.BuildMessages(request);
+            Check(messages[0].Role == ModelRoles.System && messages[^2].Text == history[0].Reply.Text &&
+                messages[^1].Role == ModelRoles.User && messages[^1].Text == request.UserText,
+                "Chat must preserve the previous refusal and the current request");
+            return messages[0].Text;
+        }
+
+        foreach (string action in new[] { CharacterActions.Sitting, CharacterActions.Working, CharacterActions.Idle })
+        {
+            string prompt = Prompt(action);
+            Check(prompt.Contains("過去の返答より現在の状態を優先") && prompt.Contains("「手を振って」") &&
+                prompt.Contains(wave) && !prompt.Contains("まず立つね"),
+                $"Chat must give an explicit wave example for {action}");
+            if (action == CharacterActions.Idle)
+                Check(prompt.Contains("全ての gesture"), "Idle permits all gestures");
+            else
+                Check(prompt.Contains("実行できる gesture は \"wave\" だけ") && prompt.Contains("座ったまま手を振れる"),
+                    $"Only a seated wave is permitted for {action}");
+        }
+
+        foreach (string prompt in new[] { Prompt(CharacterActions.Walking), Prompt(CharacterActions.Gesturing),
+            Prompt(CharacterActions.Sitting, editing: true) })
+            Check(!prompt.Contains(wave) && prompt.Contains("gesture を実行できません") && prompt.Contains("約束しない"),
+                "Blocked gestures must not be requested or promised");
     }
 
     static async Task DummyResponderGestureRules()
@@ -456,6 +530,94 @@ static class GestureAndExpressionTests
         await sys.DisposeAsync();
         await Task.WhenAll(sysTask, agentTask).WaitAsync(TimeSpan.FromSeconds(5));
     });
+
+    static void CameraFacingRulesBehavior()
+    {
+        Check(!CameraFacingRules.TryComputeHorizontalDirection(1f, 2f, 1f, 2f, out _, out _),
+            "Zero horizontal distance must return false");
+        Check(CameraFacingRules.TryComputeHorizontalDirection(0f, 0f, 3f, 4f, out float dx, out float dz) &&
+            Math.Abs(dx - 0.6f) < 1e-5f && Math.Abs(dz - 0.8f) < 1e-5f,
+            "Horizontal direction must be normalized");
+
+        Check(!CameraFacingRules.TryComputeSeatedLookAngles(0f, 0f, 0f, out _, out _),
+            "Zero look vector must return false");
+
+        Check(CameraFacingRules.TryComputeSeatedLookAngles(0f, 0f, 5f, out float frontYaw, out float frontPitch) &&
+            Math.Abs(frontYaw) < 1e-5f && Math.Abs(frontPitch) < 1e-5f,
+            "Straight-ahead target must produce 0 yaw/pitch");
+
+        Check(CameraFacingRules.TryComputeSeatedLookAngles(1f, 1f, 1f, out float rightUpYaw, out float rightUpPitch) &&
+            rightUpYaw > 0f && rightUpYaw <= CameraFacingRules.MaxSeatedLookYawDegrees &&
+            rightUpPitch < 0f && rightUpPitch >= -CameraFacingRules.MaxSeatedLookPitchDegrees,
+            "Right/up target must produce positive yaw and negative pitch");
+
+        Check(CameraFacingRules.TryComputeSeatedLookAngles(-5f, -5f, -1f, out float clampedYaw, out float clampedPitch) &&
+            Math.Abs(clampedYaw - (-CameraFacingRules.MaxSeatedLookYawDegrees)) < 1e-4f &&
+            Math.Abs(clampedPitch - CameraFacingRules.MaxSeatedLookPitchDegrees) < 1e-4f,
+            "Behind/below target must clamp to max yaw and pitch");
+
+        Check(CameraFacingRules.IsWaveGestureState("Gesture_Wave"), "Gesture_Wave must be recognized as wave");
+        Check(CameraFacingRules.IsWaveGestureState("Base Layer.Gesture_Wave"), "Base Layer.Gesture_Wave must be recognized as wave");
+        Check(CameraFacingRules.IsWaveGestureState("  Gesture_Wave  "), "Trimmed Gesture_Wave must be recognized as wave");
+        Check(!CameraFacingRules.IsWaveGestureState("Gesture_Nod"), "Gesture_Nod must not be recognized as wave");
+        Check(!CameraFacingRules.IsWaveGestureState(null) && !CameraFacingRules.IsWaveGestureState(""), "Null/empty state must not be recognized as wave");
+
+        Check(Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(0f) - CameraFacingRules.MaxSeatedLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(0.5f) - 75f) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(1f) - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(-1f) - CameraFacingRules.MaxSeatedLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(2f) - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f,
+            "ComputeMaxSeatedLookYaw must linearly interpolate and clamp waveBlend");
+
+        Check(CameraFacingRules.TryComputeLookAngles(5f, 0f, 0f,
+                CameraFacingRules.MaxSeatedWaveLookYawDegrees, CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float sideWaveYaw, out float sideWavePitch) &&
+            Math.Abs(sideWaveYaw - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f &&
+            Math.Abs(sideWavePitch) < 1e-4f,
+            "TryComputeLookAngles must clamp to MaxSeatedWaveLookYawDegrees for seated wave");
+
+        foreach (bool hasUpperChest in new[] { true, false })
+        {
+            foreach (float blend in new[] { 0f, 0.5f, 1f })
+            {
+                var weights = CameraFacingRules.ComputeUpperBodyLookWeights(blend, hasUpperChest);
+                float torsoYaw = weights.SpineYaw + weights.ChestYaw + weights.UpperChestYaw;
+                float totalYaw = torsoYaw + weights.NeckYaw + weights.HeadYaw;
+                float totalPitch = weights.NeckPitch + weights.HeadPitch;
+                Check(Math.Abs(totalYaw - 1f) < 1e-5f,
+                    $"Total yaw weights must sum to 1 (hasUpperChest={hasUpperChest}, blend={blend})");
+                Check(Math.Abs(totalPitch - 1f) < 1e-5f,
+                    $"Total pitch weights must sum to 1 (hasUpperChest={hasUpperChest}, blend={blend})");
+                if (blend == 0f)
+                    Check(Math.Abs(torsoYaw - 0.20f) < 1e-5f,
+                        $"Idle torso yaw sum must be 0.20 (hasUpperChest={hasUpperChest})");
+                if (blend == 1f)
+                    Check(Math.Abs(torsoYaw - 0.70f) < 1e-5f,
+                        $"Wave torso yaw sum must be 0.70 (hasUpperChest={hasUpperChest})");
+                if (!hasUpperChest)
+                    Check(weights.UpperChestYaw == 0f, "UpperChestYaw must be 0 when UpperChest bone is absent");
+            }
+        }
+
+        Check(!CameraFacingRules.TryComputeRawLookAngles(0f, 0f, 0f, out _, out _),
+            "Zero vector must return false for TryComputeRawLookAngles");
+        Check(CameraFacingRules.TryComputeRawLookAngles(1f, 0f, 0f, out float rawSideYaw, out float rawSidePitch) &&
+            Math.Abs(rawSideYaw - 90f) < 1e-4f && Math.Abs(rawSidePitch) < 1e-4f,
+            "TryComputeRawLookAngles must return unclamped 90 deg for +X");
+
+        CameraFacingRules.ComputeHeadCorrection(18f, 0f, 0f, 0f, out float cancelYaw, out float cancelPitch);
+        Check(Math.Abs(cancelYaw - (-18f)) < 1e-4f && Math.Abs(cancelPitch) < 1e-4f,
+            "ComputeHeadCorrection must cancel baked head turn");
+
+        CameraFacingRules.ComputeHeadCorrection(170f, 0f, -170f, 0f, out float wrapYaw, out _);
+        Check(Math.Abs(wrapYaw - 20f) < 1e-4f,
+            "ComputeHeadCorrection must wrap across +/-180 degrees");
+
+        CameraFacingRules.ComputeHeadCorrection(-100f, -60f, 100f, 60f, out float clampedDeltaYaw, out float clampedDeltaPitch);
+        Check(Math.Abs(clampedDeltaYaw - (-CameraFacingRules.MaxHeadCorrectionYawDegrees)) < 1e-4f &&
+            Math.Abs(clampedDeltaPitch - CameraFacingRules.MaxHeadCorrectionPitchDegrees) < 1e-4f,
+            "ComputeHeadCorrection must clamp large yaw/pitch deltas");
+    }
 
     static void ExpressionMapResolverRules()
     {

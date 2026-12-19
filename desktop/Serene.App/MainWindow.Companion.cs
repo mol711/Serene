@@ -23,6 +23,7 @@ public partial class MainWindow
     private static readonly TimeSpan WaveTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan StatePollInterval = TimeSpan.FromMilliseconds(100);
     private const int ExpressionMs = 4000;
+    private const int GreetingAmbientPauseSeconds = 30;
     private const int FarewellAmbientPauseSeconds = 30;
 
     // True from Serene's start, and again when the user starts the 3D; the next ready 3D is greeted once.
@@ -76,6 +77,7 @@ public partial class MainWindow
             GreetingTime time = CompanionGreeting.For(DateTime.Now);
             sessionLog.Append($"Greeting ({time}).");
             SayLine(CompanionGreeting.Text(time, settingsStrings), Expressions.Happy);
+            _ = WaveForGreetingAsync();
         };
         return timer;
     }
@@ -130,12 +132,38 @@ public partial class MainWindow
         then();
     }
 
-    // Gestures start only from standing idle: a walking or seated character stands first. Each wait has a limit, so
-    // the power icon never hangs on the 3D.
+    // Waves on startup/ready greeting when standing idle or sitting on a chair.
+    private async Task WaveForGreetingAsync()
+    {
+        try
+        {
+            if (!runtimeLink.IsConnected || farewellInProgress) return;
+            string? action = CurrentCharacterAction();
+            if (action != CharacterActions.Idle && action != CharacterActions.Sitting && action != CharacterActions.Working) return;
+            SendCompanionCommand(CommandVerbs.AmbientPause, new CharacterCommandArgs { Seconds = GreetingAmbientPauseSeconds });
+            CommandResultPayload wave = await runtimeLink.SendCommandAsync(
+                CommandVerbs.ActionGesture,
+                new CharacterCommandArgs { Name = Gestures.Wave },
+                cancellationToken: lifetime.Token);
+            if (wave.Status != ResultStatus.Accepted && wave.Status != ResultStatus.Completed)
+                sessionLog.Append($"Greeting: wave not played ({wave.Status} {wave.Reason}).");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or ObjectDisposedException)
+        {
+            sessionLog.Append($"Greeting wave skipped ({ex.GetType().Name}).");
+        }
+    }
+
+    // Gestures start from standing idle or sitting on a chair (wave); a walking character stops first.
+    // Each wait has a limit, so the power icon never hangs on the 3D.
     private async Task WaveAsync()
     {
         SendCompanionCommand(CommandVerbs.AmbientPause, new CharacterCommandArgs { Seconds = FarewellAmbientPauseSeconds });
-        if (CurrentCharacterAction() != CharacterActions.Idle)
+        string? currentAction = CurrentCharacterAction();
+        if (currentAction != CharacterActions.Idle && currentAction != CharacterActions.Sitting && currentAction != CharacterActions.Working)
         {
             CommandResultPayload stand = await runtimeLink.SendCommandAsync(CommandVerbs.ActionIdle, null, cancellationToken: lifetime.Token);
             if (ResultStatus.IsFinal(stand.Status) && stand.Status != ResultStatus.Completed)
@@ -145,16 +173,35 @@ public partial class MainWindow
             }
             if (!await WaitForActionAsync(action => action == CharacterActions.Idle, StandUpTimeout)) return;
         }
-        CommandResultPayload wave = await runtimeLink.SendCommandAsync(CommandVerbs.ActionGesture,
-            new CharacterCommandArgs { Name = Gestures.Wave }, cancellationToken: lifetime.Token);
-        if (wave.Status != ResultStatus.Accepted)
+
+        string commandId = Envelope.NewId();
+        var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnResult(CommandResultPayload result)
         {
-            sessionLog.Append($"Farewell: wave not played ({wave.Status} {wave.Reason}).");
-            return;
+            if (string.Equals(result.CommandId, commandId, StringComparison.Ordinal) && ResultStatus.IsFinal(result.Status))
+                completed.TrySetResult(true);
         }
-        // Until the wave has played (the state leaves "gesturing"), at most WaveTimeout.
-        await WaitForActionAsync(action => action == CharacterActions.Gesturing, TimeSpan.FromSeconds(1));
-        await WaitForActionAsync(action => action != CharacterActions.Gesturing, WaveTimeout);
+
+        runtimeLink.CommandResultReceived += OnResult;
+        try
+        {
+            CommandResultPayload wave = await runtimeLink.SendCommandAsync(
+                CommandVerbs.ActionGesture,
+                new CharacterCommandArgs { Name = Gestures.Wave },
+                cancellationToken: lifetime.Token,
+                commandId: commandId);
+            if (wave.Status != ResultStatus.Accepted && wave.Status != ResultStatus.Completed)
+            {
+                sessionLog.Append($"Farewell: wave not played ({wave.Status} {wave.Reason}).");
+                return;
+            }
+            if (ResultStatus.IsFinal(wave.Status)) return;
+            await Task.WhenAny(completed.Task, Task.Delay(WaveTimeout, lifetime.Token));
+        }
+        finally
+        {
+            runtimeLink.CommandResultReceived -= OnResult;
+        }
     }
 
     private string? CurrentCharacterAction() => runtimeLink.IsConnected ? runtimeLink.State?.Character?.Action : null;

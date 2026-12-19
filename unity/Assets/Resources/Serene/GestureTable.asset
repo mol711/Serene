@@ -17,3 +17,11 @@ MonoBehaviour:
     stateName: Gesture_Wave
   - gestureName: nod
     stateName: Gesture_Nod
+  - gestureName: stretch
+    stateName: Gesture_Stretch
+  - gestureName: sleepy
+    stateName: Gesture_Sleepy
+  - gestureName: think
+    stateName: Gesture_Think
+  - gestureName: surprise
+    stateName: Gesture_Surprise

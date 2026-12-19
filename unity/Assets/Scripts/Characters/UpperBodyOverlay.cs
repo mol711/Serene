@@ -15,6 +15,7 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     public const string WorkingUpperStateName = "Working_Upper";
     public const string SittingUpperStateName = "Sitting_Upper";
     public const string ReadingUpperStateName = "Reading_Upper";
+    public const string WaveUpperStateName = "Wave_Upper";
     public const float DefaultFadeSeconds = 0.25f;
     private const int MaxReadingProbeWaitFrames = 3;
 
@@ -51,10 +52,13 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     private int workingUpperHash;
     private int sittingUpperHash;
     private int readingUpperHash;
+    private int waveUpperHash;
     private int currentUpperStateHash;
     private bool? hasWorkingMotion;
     private bool? hasSittingMotion;
     private bool? hasReadingMotion;
+    private bool? hasWaveMotion;
+    private string activeGestureUpperState;
     private ReadingProbeState readingProbeState = ReadingProbeState.Pending;
     private int probeReturnStateHash;
     private int probeWaitFrames;
@@ -76,22 +80,77 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         bool hasWorkingMotion,
         bool hasSittingMotion,
         bool isReading = false,
-        bool hasReadingMotion = false)
+        bool hasReadingMotion = false,
+        string gestureUpperStateName = null,
+        bool hasGestureMotion = false)
     {
         if (baseInTransition)
             return new Decision(null, 0f);
 
         if (workingStateHash != 0 && baseStateFullPathHash == workingStateHash)
+        {
+            if (gestureUpperStateName == WaveUpperStateName)
+                return new Decision(WaveUpperStateName, hasGestureMotion ? 1f : 0f);
             return new Decision(WorkingUpperStateName, hasWorkingMotion ? 1f : 0f);
+        }
 
         if (sittingStateHash != 0 && baseStateFullPathHash == sittingStateHash)
         {
+            if (!string.IsNullOrEmpty(gestureUpperStateName))
+                return new Decision(gestureUpperStateName, hasGestureMotion ? 1f : 0f);
             if (isReading)
                 return new Decision(ReadingUpperStateName, hasReadingMotion ? 1f : 0f);
             return new Decision(SittingUpperStateName, hasSittingMotion ? 1f : 0f);
         }
 
         return new Decision(null, 0f);
+    }
+
+    public bool CanPlayUpperGesture(string upperStateName)
+    {
+        RefreshBindingsIfNeeded();
+        if (animator == null || !animator.isActiveAndEnabled || upperLayerIndex < 0 || upperLayerIndex >= animator.layerCount)
+            return false;
+        int hash = ResolveUpperStateHash(upperStateName);
+        return hash != 0 && animator.HasState(upperLayerIndex, hash);
+    }
+
+    public bool TryBeginUpperGesture(string upperStateName)
+    {
+        if (!CanPlayUpperGesture(upperStateName))
+            return false;
+        int hash = ResolveUpperStateHash(upperStateName);
+        activeGestureUpperState = upperStateName;
+        if (currentWeight <= 0f)
+            animator.Play(hash, upperLayerIndex, 0f);
+        else
+            animator.CrossFadeInFixedTime(hash, fadeSeconds, upperLayerIndex);
+        currentUpperStateHash = hash;
+        return true;
+    }
+
+    public void EndUpperGesture() => activeGestureUpperState = null;
+
+    public bool IsUpperGesturePlaying(string upperStateName)
+    {
+        if (animator == null || !animator.isActiveAndEnabled || upperLayerIndex < 0 || upperLayerIndex >= animator.layerCount)
+            return false;
+        int hash = ResolveUpperStateHash(upperStateName);
+        if (hash == 0) return false;
+        if (animator.GetCurrentAnimatorStateInfo(upperLayerIndex).fullPathHash == hash)
+            return true;
+        return animator.IsInTransition(upperLayerIndex) &&
+               animator.GetNextAnimatorStateInfo(upperLayerIndex).fullPathHash == hash;
+    }
+
+    public bool IsUpperGestureFinished(string upperStateName)
+    {
+        if (animator == null || !animator.isActiveAndEnabled || upperLayerIndex < 0 || upperLayerIndex >= animator.layerCount)
+            return false;
+        int hash = ResolveUpperStateHash(upperStateName);
+        if (hash == 0 || animator.IsInTransition(upperLayerIndex)) return false;
+        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(upperLayerIndex);
+        return info.fullPathHash == hash && info.normalizedTime >= 0.95f;
     }
 
     public static float StepWeight(float currentWeight, float targetWeight, float deltaTime, float fadeDuration = DefaultFadeSeconds)
@@ -129,6 +188,7 @@ public sealed class UpperBodyOverlay : MonoBehaviour
     {
         currentWeight = 0f;
         currentUpperStateHash = 0;
+        activeGestureUpperState = null;
         probeWaitFrames = 0;
         if (readingProbeState == ReadingProbeState.InFlight)
             readingProbeState = ReadingProbeState.Pending;
@@ -154,6 +214,10 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         bool readingHasMotion = hasReadingMotion == true && animator.HasState(upperLayerIndex, readingUpperHash);
         bool isReading = ambientBehavior != null &&
             string.Equals(ambientBehavior.CurrentActivity, AmbientActivities.Read, StringComparison.Ordinal);
+        int gestureUpperHash = ResolveUpperStateHash(activeGestureUpperState);
+        bool gestureHasMotion = gestureUpperHash != 0 &&
+            animator.HasState(upperLayerIndex, gestureUpperHash) &&
+            (hasWaveMotion ?? true);
 
         Decision decision = Decide(
             baseStateHash,
@@ -163,7 +227,9 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             workingHasMotion,
             sittingHasMotion,
             isReading,
-            readingHasMotion);
+            readingHasMotion,
+            activeGestureUpperState,
+            gestureHasMotion);
 
         int desiredUpperHash = ResolveUpperStateHash(decision.StateName);
         if (desiredUpperHash != 0 && animator.HasState(upperLayerIndex, desiredUpperHash))
@@ -240,9 +306,12 @@ public sealed class UpperBodyOverlay : MonoBehaviour
         workingUpperHash = Animator.StringToHash(LayerName + "." + WorkingUpperStateName);
         sittingUpperHash = Animator.StringToHash(LayerName + "." + SittingUpperStateName);
         readingUpperHash = Animator.StringToHash(LayerName + "." + ReadingUpperStateName);
+        waveUpperHash = Animator.StringToHash(LayerName + "." + WaveUpperStateName);
         hasWorkingMotion = null;
         hasSittingMotion = null;
         hasReadingMotion = null;
+        hasWaveMotion = null;
+        activeGestureUpperState = null;
         readingProbeState = ReadingProbeState.Pending;
         probeReturnStateHash = 0;
         probeWaitFrames = 0;
@@ -269,6 +338,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
 
         if (readingProbeState == ReadingProbeState.Pending)
         {
+            if (!string.IsNullOrEmpty(activeGestureUpperState))
+                return false;
             if (hasReadingMotion.HasValue)
             {
                 readingProbeState = ReadingProbeState.Done;
@@ -332,6 +403,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
                 hasSittingMotion = HasNextClip(upperLayerIndex);
             else if (nextHash == readingUpperHash)
                 hasReadingMotion = HasNextClip(upperLayerIndex);
+            else if (nextHash == waveUpperHash)
+                hasWaveMotion = HasNextClip(upperLayerIndex);
             return;
         }
 
@@ -342,6 +415,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             hasSittingMotion = HasCurrentClip(upperLayerIndex);
         else if (currentHash == readingUpperHash)
             hasReadingMotion = HasCurrentClip(upperLayerIndex);
+        else if (currentHash == waveUpperHash)
+            hasWaveMotion = HasCurrentClip(upperLayerIndex);
     }
 
     private bool HasCurrentClip(int layerIndex)
@@ -374,6 +449,8 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             return sittingUpperHash;
         if (string.Equals(stateName, ReadingUpperStateName, StringComparison.Ordinal))
             return readingUpperHash;
+        if (string.Equals(stateName, WaveUpperStateName, StringComparison.Ordinal))
+            return waveUpperHash;
         return 0;
     }
 
