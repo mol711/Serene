@@ -6,7 +6,10 @@
         MinWidth="{StaticResource SettingsMcpDialogMinWidth}"
         MinHeight="{StaticResource SettingsMcpDialogMinHeight}"
         FontFamily="{StaticResource SettingsFontFamily}"
-        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="CanResize"
+        Background="#01000000"
         Foreground="{StaticResource SettingsValueTextBrush}"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">

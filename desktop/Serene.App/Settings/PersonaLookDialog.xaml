@@ -6,7 +6,10 @@
         MinWidth="760"
         MinHeight="520"
         FontFamily="{StaticResource SettingsFontFamily}"
-        Background="{StaticResource SettingsWindowBackgroundBrush}"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="CanResize"
+        Background="#01000000"
         Foreground="{StaticResource SettingsValueTextBrush}"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
@@ -40,7 +43,6 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock x:Name="TitleText" Style="{StaticResource SettingsHeadingTextStyle}" />
             <TextBlock x:Name="DescriptionText" Style="{StaticResource SettingsMutedTextStyle}"
                        Margin="{StaticResource SettingsSectionSpacing}" TextWrapping="Wrap" />
         </StackPanel>

@@ -26,6 +26,7 @@ public partial class SettingsWindow : Window
 
         SettingsStrings s = host.SettingsStrings;
         Title = s.WindowTitle;
+        SereneWindowChrome.Apply(this, showMinimize: true);
 
         statusView = new StatusSectionView(host);
         var aiConnectionView = new AiConnectionSectionView(host);

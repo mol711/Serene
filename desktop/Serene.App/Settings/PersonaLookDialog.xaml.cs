@@ -90,11 +90,11 @@ public partial class PersonaLookDialog : Window
         this.personaId = personaId;
         s = host.SettingsStrings;
         InitializeComponent();
+        SereneWindowChrome.Apply(this, showMinimize: false);
 
         profileState = host.GetPersonaProfile(personaId);
         string personaName = profileState.Draft.Name;
         Title = s.FormatPersonaLookTitle(personaName);
-        TitleText.Text = Title;
         DescriptionText.Text = s.PersonaLookDescription;
         ProfileHeadingText.Text = s.PersonaProfileHeading;
         LoadBundledButton.Content = s.PersonaProfileLoadBundledButton;

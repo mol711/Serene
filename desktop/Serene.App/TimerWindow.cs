@@ -90,12 +90,11 @@ internal sealed class TimerWindow : Window
     {
         s = strings;
         Title = s.TimerWindowTitle;
-        Width = 480;
+        Width = 504;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.CanMinimize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = true;
-        SetResourceReference(BackgroundProperty, "SereneMainBackgroundBrush");
         SetResourceReference(ForegroundProperty, "ChatAssistantBubbleTextBrush");
         SetResourceReference(FontFamilyProperty, "ChatFontFamily");
         FontSize = 14;
@@ -123,6 +122,7 @@ internal sealed class TimerWindow : Window
         root.Children.Add(overlayButton);
         root.Children.Add(tabs);
         Content = root;
+        SereneWindowChrome.Apply(this, showMinimize: true);
         tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) Refresh(); };
         IsVisibleChanged += (_, _) => TimersViewChanged?.Invoke();
         StateChanged += (_, _) => TimersViewChanged?.Invoke();

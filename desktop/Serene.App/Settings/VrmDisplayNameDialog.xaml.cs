@@ -11,6 +11,7 @@ public partial class VrmDisplayNameDialog : Window
     {
         this.strings = strings ?? SettingsStrings.Default;
         InitializeComponent();
+        SereneWindowChrome.Apply(this, showMinimize: false);
 
         Title = this.strings.ModelsNameDialogTitle;
         DisplayNameLabelText.Text = this.strings.ModelsNameDialogLabel;

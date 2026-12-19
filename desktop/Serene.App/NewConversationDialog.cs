@@ -14,13 +14,12 @@ internal sealed class NewConversationDialog : Window
     public NewConversationDialog(IEnumerable<string> projectNames, string defaultProjectName, string? quote, ChatStrings strings)
     {
         Title = strings.NewConversationDialogTitle;
-        Width = 440;
+        Width = 464;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         FontFamily = (System.Windows.Media.FontFamily)FindResource("SettingsFontFamily");
-        Background = (System.Windows.Media.Brush)FindResource("SettingsWindowBackgroundBrush");
         Foreground = (System.Windows.Media.Brush)FindResource("SettingsValueTextBrush");
 
         var panel = new StackPanel { Margin = new Thickness(20) };
@@ -70,6 +69,7 @@ internal sealed class NewConversationDialog : Window
         buttons.Children.Add(create);
         panel.Children.Add(buttons);
         Content = panel;
+        SereneWindowChrome.Apply(this, showMinimize: false, closeLabel: strings.CloseWindowButton);
         Loaded += (_, _) => { titleBox.Focus(); titleBox.SelectAll(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) DialogResult = false; };
     }
