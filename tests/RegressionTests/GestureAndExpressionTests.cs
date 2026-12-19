@@ -352,8 +352,10 @@ static class GestureAndExpressionTests
             }
         };
         string workingPrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, workingState);
-        Check(workingPrompt.Contains("このターンでは gesture を実行できません", StringComparison.Ordinal),
-            "Working prompt must forbid all gestures");
+        Check(workingPrompt.Contains("working（着席中）", StringComparison.Ordinal) &&
+            workingPrompt.Contains("できる gesture は \"wave\"", StringComparison.Ordinal) &&
+            !workingPrompt.Contains("このターンでは gesture を実行できません", StringComparison.Ordinal),
+            "Working prompt must allow only a seated wave");
 
         // When idle, the non-idle turn warning line should not appear.
         var idleState = new StatePayload

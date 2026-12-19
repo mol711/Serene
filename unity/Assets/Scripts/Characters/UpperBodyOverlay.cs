@@ -88,7 +88,11 @@ public sealed class UpperBodyOverlay : MonoBehaviour
             return new Decision(null, 0f);
 
         if (workingStateHash != 0 && baseStateFullPathHash == workingStateHash)
+        {
+            if (gestureUpperStateName == WaveUpperStateName)
+                return new Decision(WaveUpperStateName, hasGestureMotion ? 1f : 0f);
             return new Decision(WorkingUpperStateName, hasWorkingMotion ? 1f : 0f);
+        }
 
         if (sittingStateHash != 0 && baseStateFullPathHash == sittingStateHash)
         {

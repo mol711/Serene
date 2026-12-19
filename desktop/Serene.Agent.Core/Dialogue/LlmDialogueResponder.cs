@@ -316,14 +316,14 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 sb.AppendLine();
                 if (FormatAmbientActivityLine(ch.Activity) is string activityLine)
                     sb.AppendLine(activityLine);
-                if (string.Equals(ch.Action, CharacterActions.Sitting, StringComparison.Ordinal))
+                if (ch.Action is CharacterActions.Sitting or CharacterActions.Working)
                 {
-                    sb.AppendLine("- 注意: 現在の character.action は sitting（着席中）のため、このターンで実行できる gesture は \"wave\"（手を振る）だけです。wave 以外の gesture（nod / stretch / sleepy / think / surprise）は実行できません。");
+                    sb.AppendLine($"- 注意: 現在の character.action は {ch.Action}（着席中）のため、このターンで実行できる gesture は \"wave\"（手を振る）だけです。wave 以外の gesture（nod / stretch / sleepy / think / surprise）は実行できません。");
                 }
                 else if (!string.IsNullOrEmpty(ch.Action) &&
                     !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
                 {
-                    sb.AppendLine("- 注意: 現在の character.action は idle でも sitting でもないため、このターンでは gesture を実行できません。");
+                    sb.AppendLine("- 注意: 現在の character.action は idle、sitting、working のいずれでもないため、このターンでは gesture を実行できません。");
                 }
             }
             if (worldState.Furniture is { Count: > 0 })
@@ -367,8 +367,8 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("    - \"sleepy\"（眠そうにする）");
         sb.AppendLine("    - \"think\"（考える）");
         sb.AppendLine("    - \"surprise\"（驚く）");
-        sb.AppendLine("  - 挨拶（「おはよう」「こんにちは」「こんばんは」「ただいま」「バイバイ」「またね」など）のときは、character.action が \"idle\" または \"sitting\" であれば \"gesture\"（gestureName: \"wave\"）で手を振ること。");
-        sb.AppendLine("  - gesture の実行条件: \"wave\"（手を振る）は character.action が \"idle\"（立って待機中）または \"sitting\"（着席中）のときに実行できる。\"wave\" 以外の gesture（nod・stretch・sleepy・think・surprise）は character.action が \"idle\" のときだけ実行できる。実行できない状態（sitting 中の wave 以外、または walking・working・gesturing 中のすべての gesture）のときは、決して \"gesture\" を出さず、reply の文章でもその動作をすると約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
+        sb.AppendLine("  - 挨拶（「おはよう」「こんにちは」「こんばんは」「ただいま」「バイバイ」「またね」など）のときは、character.action が \"idle\"、\"sitting\"、\"working\" のいずれかであれば \"gesture\"（gestureName: \"wave\"）で手を振ること。");
+        sb.AppendLine("  - gesture の実行条件: \"wave\"（手を振る）は character.action が \"idle\"（立って待機中）、\"sitting\"（着席中）、\"working\"（着席作業中）のときに実行できる。着席中は座ったまま手を振る。\"wave\" 以外の gesture（nod・stretch・sleepy・think・surprise）は character.action が \"idle\" のときだけ実行できる。実行できない状態（sitting・working 中の wave 以外、または walking・gesturing 中のすべての gesture）のときは、決して \"gesture\" を出さず、reply の文章でもその動作をすると約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
         sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。マスコット表示ならキャラクターが、壁紙表示なら部屋の壁紙ごと次のモニターへ移る。ウィンドウ表示のときやモニターが1台のときは実行できない。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");

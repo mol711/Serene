@@ -265,6 +265,14 @@ public static class SereneRegressionChecks
         Require(sitting.StateName == UpperBodyOverlay.SittingUpperStateName && Mathf.Approximately(sitting.TargetWeight, 1f),
             "Sitting state must select Sitting_Upper with target weight 1.");
 
+        foreach (int seatedHash in new[] { sittingHash, workingHash })
+        {
+            var wave = UpperBodyOverlay.Decide(seatedHash, false, workingHash, sittingHash, true, true,
+                gestureUpperStateName: UpperBodyOverlay.WaveUpperStateName, hasGestureMotion: true);
+            Require(wave.StateName == UpperBodyOverlay.WaveUpperStateName && wave.TargetWeight == 1f,
+                "Seated waving must override both sitting and working overlays.");
+        }
+
         UpperBodyOverlay.Decision workingTransition = UpperBodyOverlay.Decide(workingHash, true, workingHash, sittingHash, true, true);
         Require(workingTransition.StateName == null && Mathf.Approximately(workingTransition.TargetWeight, 0f),
             "Base Layer transition during Working must target weight 0.");

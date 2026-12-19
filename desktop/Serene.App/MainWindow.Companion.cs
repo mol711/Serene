@@ -139,7 +139,7 @@ public partial class MainWindow
         {
             if (!runtimeLink.IsConnected || farewellInProgress) return;
             string? action = CurrentCharacterAction();
-            if (action != CharacterActions.Idle && action != CharacterActions.Sitting) return;
+            if (action != CharacterActions.Idle && action != CharacterActions.Sitting && action != CharacterActions.Working) return;
             SendCompanionCommand(CommandVerbs.AmbientPause, new CharacterCommandArgs { Seconds = GreetingAmbientPauseSeconds });
             CommandResultPayload wave = await runtimeLink.SendCommandAsync(
                 CommandVerbs.ActionGesture,
@@ -157,13 +157,13 @@ public partial class MainWindow
         }
     }
 
-    // Gestures start from standing idle or sitting on a chair (wave); a walking or working character stands first.
+    // Gestures start from standing idle or sitting on a chair (wave); a walking character stops first.
     // Each wait has a limit, so the power icon never hangs on the 3D.
     private async Task WaveAsync()
     {
         SendCompanionCommand(CommandVerbs.AmbientPause, new CharacterCommandArgs { Seconds = FarewellAmbientPauseSeconds });
         string? currentAction = CurrentCharacterAction();
-        if (currentAction != CharacterActions.Idle && currentAction != CharacterActions.Sitting)
+        if (currentAction != CharacterActions.Idle && currentAction != CharacterActions.Sitting && currentAction != CharacterActions.Working)
         {
             CommandResultPayload stand = await runtimeLink.SendCommandAsync(CommandVerbs.ActionIdle, null, cancellationToken: lifetime.Token);
             if (ResultStatus.IsFinal(stand.Status) && stand.Status != ResultStatus.Completed)

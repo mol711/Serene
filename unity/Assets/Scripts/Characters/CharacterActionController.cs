@@ -69,6 +69,9 @@ public sealed class CharacterActionController : MonoBehaviour
     private AmbientBehavior ambientBehavior;
     private FurnitureEditController furnitureController;
     private Coroutine seatedGesture;
+    private System.Action<string, string> workWaveOutcome;
+    internal bool InSeatedPose => !standingUp && !settlingOnSeat &&
+        (CurrentAction == CharacterAction.Sitting || CurrentAction == CharacterAction.Working);
     private Quaternion? desiredFacing;
     private bool lookAtCameraWhileSeated;
     private float cameraLookAtWeight;
@@ -152,7 +155,7 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         if (MascotRuntime.IsActive) return;
         roomMotion.Attend();
-        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat)
+        if (InSeatedPose)
         {
             lookAtCameraWhileSeated = true;
             return;
@@ -244,9 +247,7 @@ public sealed class CharacterActionController : MonoBehaviour
             (upperBodyOverlay != null && upperBodyOverlay.CurrentWeight > 0.01f));
 
         bool isSeatedWaving = !MascotRuntime.IsActive &&
-            seated && !standingUp && !settlingOnSeat &&
-            CurrentAction == CharacterAction.Sitting &&
-            seatedGesture != null;
+            seated && InSeatedPose && seatedGesture != null;
         bool shouldLookSeated = isSeatedWaving || (
             !MascotRuntime.IsActive &&
             seated && !standingUp && !settlingOnSeat &&
@@ -645,7 +646,7 @@ public sealed class CharacterActionController : MonoBehaviour
 
     public bool TryPlayNextGesture()
     {
-        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat)
+        if (InSeatedPose)
             return PlayGestureCore("Gesture_Wave", ControlledBy.User, ResultReasons.UserOverride, null, allowInterruptGesture: true);
 
         if (seated || standingUp || (CurrentAction != CharacterAction.Idle && CurrentAction != CharacterAction.Gesturing))
@@ -1082,7 +1083,7 @@ public sealed class CharacterActionController : MonoBehaviour
             }
             AlignHipsToSeat(hips, hipsPosition, 4f);
             yield return null;
-            remaining -= Time.deltaTime;
+            if (seatedGesture == null) remaining -= Time.deltaTime;
         }
         if (remaining > 0f) FinishActive(ResultStatus.Cancelled, ResultReasons.LayoutChanged);
         movement = null;
@@ -1176,8 +1177,16 @@ public sealed class CharacterActionController : MonoBehaviour
         settlingOnSeat = false;
     }
 
+    private void FinishWorkWave(string status, string reason)
+    {
+        var outcome = workWaveOutcome;
+        workWaveOutcome = null;
+        outcome?.Invoke(status, reason);
+    }
+
     private void StopSeatedGesture()
     {
+        FinishWorkWave(ResultStatus.Cancelled, ResultReasons.Superseded);
         if (seatedGesture != null) StopCoroutine(seatedGesture);
         seatedGesture = null;
         upperBodyOverlay?.EndUpperGesture();
@@ -1452,7 +1461,7 @@ public sealed class CharacterActionController : MonoBehaviour
     }
 
     private bool CanPlaySeatedGesture(string stateName, bool allowInterrupt = false) =>
-        CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat &&
+        InSeatedPose &&
         (allowInterrupt || seatedGesture == null) &&
         TryResolveSeatedUpperGesture(stateName, out string upperStateName) &&
         upperBodyOverlay != null && upperBodyOverlay.CanPlayUpperGesture(upperStateName);
@@ -1460,23 +1469,28 @@ public sealed class CharacterActionController : MonoBehaviour
     private bool PlayGestureCore(string stateName, string controller, string interruptReason,
         System.Action<string, string> outcome, bool allowInterruptGesture)
     {
-        if (CurrentAction == CharacterAction.Sitting && !standingUp && !settlingOnSeat &&
-            TryResolveSeatedUpperGesture(stateName, out string upperStateName))
+        if (InSeatedPose && TryResolveSeatedUpperGesture(stateName, out string upperStateName))
         {
             if (!CanPlaySeatedGesture(stateName, allowInterruptGesture))
                 return false;
             if (seatedGesture != null)
             {
-                FinishActive(ResultStatus.Cancelled, interruptReason);
+                if (CurrentAction != CharacterAction.Working) FinishActive(ResultStatus.Cancelled, interruptReason);
                 StopSeatedGesture();
             }
             if (!upperBodyOverlay.TryBeginUpperGesture(upperStateName))
                 return false;
 
-            activeOutcome = outcome;
-            NotifyExternalAction(controller);
+            // The wave owns the upper body only. Keep the current task, its owner and its completion callback.
+            if (CurrentAction == CharacterAction.Working)
+                workWaveOutcome = outcome;
+            else
+            {
+                activeOutcome = outcome;
+                NotifyExternalAction(controller);
+                UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
+            }
             RequestFaceCamera();
-            UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, controller, updateAction: false, updateSeat: false);
             seatedGesture = StartCoroutine(WatchSeatedGesture(upperStateName));
             return true;
         }
@@ -1520,6 +1534,12 @@ public sealed class CharacterActionController : MonoBehaviour
 
     private IEnumerator WatchSeatedGesture(string upperStateName)
     {
+        bool working = CurrentAction == CharacterAction.Working;
+        void FinishWave(string status, string reason = null)
+        {
+            if (working) FinishWorkWave(status, reason);
+            else FinishActive(status, reason);
+        }
         bool entered = false;
         float entryElapsed = 0f;
         const float entryTimeout = 1.5f;
@@ -1530,13 +1550,13 @@ public sealed class CharacterActionController : MonoBehaviour
         {
             yield return null;
             if (animator == null || !animator.isActiveAndEnabled || upperBodyOverlay == null ||
-                CurrentAction != CharacterAction.Sitting || standingUp)
+                !InSeatedPose)
             {
                 upperBodyOverlay?.EndUpperGesture();
                 seatedGesture = null;
-                if (CurrentAction == CharacterAction.Sitting && !standingUp)
+                if (!working && InSeatedPose)
                     UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
-                FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                FinishWave(ResultStatus.Failed, ResultReasons.NotPossible);
                 yield break;
             }
 
@@ -1552,8 +1572,8 @@ public sealed class CharacterActionController : MonoBehaviour
                 {
                     upperBodyOverlay.EndUpperGesture();
                     seatedGesture = null;
-                    UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
-                    FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
+                    if (!working) UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+                    FinishWave(ResultStatus.Failed, ResultReasons.NotPossible);
                     yield break;
                 }
                 continue;
@@ -1570,8 +1590,8 @@ public sealed class CharacterActionController : MonoBehaviour
 
         upperBodyOverlay?.EndUpperGesture();
         seatedGesture = null;
-        UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
-        FinishActive(ResultStatus.Completed);
+        if (!working) UpdateReportedState(CharacterAction.Sitting, SeatFurnitureId, ControlledBy.None, updateAction: false, updateSeat: false);
+        FinishWave(ResultStatus.Completed);
         RequestFaceCamera();
     }
 

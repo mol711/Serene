@@ -50,6 +50,10 @@ public sealed partial class FurnitureEditController
 
         if (!isEditMode)
         {
+            if (keyboard != null && keyboard.digit7Key.wasPressedThisFrame &&
+                !keyboard.ctrlKey.isPressed && !keyboard.altKey.isPressed && !keyboard.shiftKey.isPressed &&
+                characterActions != null && characterActions.InSeatedPose)
+                characterActions.PlayGesture("Gesture_Wave");
             return;
         }
 

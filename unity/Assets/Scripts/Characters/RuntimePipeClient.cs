@@ -568,6 +568,15 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
         bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
+        // A wave over work must not supersede the outstanding work_at command.
+        if (actions.CurrentAction == CharacterAction.Working)
+        {
+            if (actions.TryStartGestureCommand(stateName, controller, (status, reason) => Result(message, command, status, reason)))
+                Result(message, command, ResultStatus.Accepted, null);
+            else
+                bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, ResultReasons.NotPossible);
+            return;
+        }
         int token = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, null);
         if (!actions.TryStartGestureCommand(stateName, controller, (status, reason) => CompleteBodyCommand(token, status, reason)))
             bodyCommands.Fail(token, ResultReasons.NotPossible);
