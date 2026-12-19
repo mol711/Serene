@@ -531,6 +531,68 @@ static class GestureAndExpressionTests
             Math.Abs(clampedYaw - (-CameraFacingRules.MaxSeatedLookYawDegrees)) < 1e-4f &&
             Math.Abs(clampedPitch - CameraFacingRules.MaxSeatedLookPitchDegrees) < 1e-4f,
             "Behind/below target must clamp to max yaw and pitch");
+
+        Check(CameraFacingRules.IsWaveGestureState("Gesture_Wave"), "Gesture_Wave must be recognized as wave");
+        Check(CameraFacingRules.IsWaveGestureState("Base Layer.Gesture_Wave"), "Base Layer.Gesture_Wave must be recognized as wave");
+        Check(CameraFacingRules.IsWaveGestureState("  Gesture_Wave  "), "Trimmed Gesture_Wave must be recognized as wave");
+        Check(!CameraFacingRules.IsWaveGestureState("Gesture_Nod"), "Gesture_Nod must not be recognized as wave");
+        Check(!CameraFacingRules.IsWaveGestureState(null) && !CameraFacingRules.IsWaveGestureState(""), "Null/empty state must not be recognized as wave");
+
+        Check(Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(0f) - CameraFacingRules.MaxSeatedLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(0.5f) - 75f) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(1f) - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(-1f) - CameraFacingRules.MaxSeatedLookYawDegrees) < 1e-4f &&
+            Math.Abs(CameraFacingRules.ComputeMaxSeatedLookYaw(2f) - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f,
+            "ComputeMaxSeatedLookYaw must linearly interpolate and clamp waveBlend");
+
+        Check(CameraFacingRules.TryComputeLookAngles(5f, 0f, 0f,
+                CameraFacingRules.MaxSeatedWaveLookYawDegrees, CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float sideWaveYaw, out float sideWavePitch) &&
+            Math.Abs(sideWaveYaw - CameraFacingRules.MaxSeatedWaveLookYawDegrees) < 1e-4f &&
+            Math.Abs(sideWavePitch) < 1e-4f,
+            "TryComputeLookAngles must clamp to MaxSeatedWaveLookYawDegrees for seated wave");
+
+        foreach (bool hasUpperChest in new[] { true, false })
+        {
+            foreach (float blend in new[] { 0f, 0.5f, 1f })
+            {
+                var weights = CameraFacingRules.ComputeUpperBodyLookWeights(blend, hasUpperChest);
+                float torsoYaw = weights.SpineYaw + weights.ChestYaw + weights.UpperChestYaw;
+                float totalYaw = torsoYaw + weights.NeckYaw + weights.HeadYaw;
+                float totalPitch = weights.NeckPitch + weights.HeadPitch;
+                Check(Math.Abs(totalYaw - 1f) < 1e-5f,
+                    $"Total yaw weights must sum to 1 (hasUpperChest={hasUpperChest}, blend={blend})");
+                Check(Math.Abs(totalPitch - 1f) < 1e-5f,
+                    $"Total pitch weights must sum to 1 (hasUpperChest={hasUpperChest}, blend={blend})");
+                if (blend == 0f)
+                    Check(Math.Abs(torsoYaw - 0.20f) < 1e-5f,
+                        $"Idle torso yaw sum must be 0.20 (hasUpperChest={hasUpperChest})");
+                if (blend == 1f)
+                    Check(Math.Abs(torsoYaw - 0.70f) < 1e-5f,
+                        $"Wave torso yaw sum must be 0.70 (hasUpperChest={hasUpperChest})");
+                if (!hasUpperChest)
+                    Check(weights.UpperChestYaw == 0f, "UpperChestYaw must be 0 when UpperChest bone is absent");
+            }
+        }
+
+        Check(!CameraFacingRules.TryComputeRawLookAngles(0f, 0f, 0f, out _, out _),
+            "Zero vector must return false for TryComputeRawLookAngles");
+        Check(CameraFacingRules.TryComputeRawLookAngles(1f, 0f, 0f, out float rawSideYaw, out float rawSidePitch) &&
+            Math.Abs(rawSideYaw - 90f) < 1e-4f && Math.Abs(rawSidePitch) < 1e-4f,
+            "TryComputeRawLookAngles must return unclamped 90 deg for +X");
+
+        CameraFacingRules.ComputeHeadCorrection(18f, 0f, 0f, 0f, out float cancelYaw, out float cancelPitch);
+        Check(Math.Abs(cancelYaw - (-18f)) < 1e-4f && Math.Abs(cancelPitch) < 1e-4f,
+            "ComputeHeadCorrection must cancel baked head turn");
+
+        CameraFacingRules.ComputeHeadCorrection(170f, 0f, -170f, 0f, out float wrapYaw, out _);
+        Check(Math.Abs(wrapYaw - 20f) < 1e-4f,
+            "ComputeHeadCorrection must wrap across +/-180 degrees");
+
+        CameraFacingRules.ComputeHeadCorrection(-100f, -60f, 100f, 60f, out float clampedDeltaYaw, out float clampedDeltaPitch);
+        Check(Math.Abs(clampedDeltaYaw - (-CameraFacingRules.MaxHeadCorrectionYawDegrees)) < 1e-4f &&
+            Math.Abs(clampedDeltaPitch - CameraFacingRules.MaxHeadCorrectionPitchDegrees) < 1e-4f,
+            "ComputeHeadCorrection must clamp large yaw/pitch deltas");
     }
 
     static void ExpressionMapResolverRules()

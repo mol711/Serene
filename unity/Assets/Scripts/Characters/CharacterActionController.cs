@@ -72,6 +72,12 @@ public sealed class CharacterActionController : MonoBehaviour
     private Quaternion? desiredFacing;
     private bool lookAtCameraWhileSeated;
     private float cameraLookAtWeight;
+    private bool standingWaveActive;
+    private float seatedWaveLookBlend;
+    private float standingWaveLookWeight;
+    private UniVRM10.Vrm10Instance vrmInstance;
+    private bool drivingVrmLookAt;
+    private MascotStage mascotStage;
     public CharacterAnimationSettings AnimationSettings => animations;
 
     // Reported to System Core as character.action, character.seatFurnitureId and character.controlledBy (message-contract 5.3).
@@ -99,6 +105,7 @@ public sealed class CharacterActionController : MonoBehaviour
     {
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
         animator = GetComponentInChildren<Animator>();
+        vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
@@ -176,6 +183,19 @@ public sealed class CharacterActionController : MonoBehaviour
     // Feet on the floor while seated (including sitting down), released while standing up.
     private void Update()
     {
+        if (!MascotRuntime.IsActive && standingWaveActive && !seated && !standingUp &&
+            CurrentAction == CharacterAction.Gesturing)
+        {
+            Camera cam = ResolveRoomCamera();
+            if (cam != null && Serene.Characters.CameraFacingRules.TryComputeHorizontalDirection(
+                transform.position.x, transform.position.z,
+                cam.transform.position.x, cam.transform.position.z,
+                out float dx, out float dz))
+            {
+                desiredFacing = Quaternion.LookRotation(new Vector3(dx, 0f, dz), Vector3.up);
+            }
+        }
+
         if (desiredFacing.HasValue)
         {
             if (MascotRuntime.IsActive || seated || standingUp ||
@@ -185,10 +205,13 @@ public sealed class CharacterActionController : MonoBehaviour
             }
             else if (footIK == null || !footIK.IsHolding || footIK.Weight <= 0f)
             {
+                float turnSpeed = standingWaveActive
+                    ? Serene.Characters.CameraFacingRules.StandingWaveTurnSpeedDegreesPerSecond
+                    : Serene.Characters.CameraFacingRules.StandingTurnSpeedDegreesPerSecond;
                 transform.rotation = Quaternion.RotateTowards(
                     transform.rotation,
                     desiredFacing.Value,
-                    Serene.Characters.CameraFacingRules.StandingTurnSpeedDegreesPerSecond * Time.deltaTime);
+                    turnSpeed * Time.deltaTime);
                 if (Quaternion.Angle(transform.rotation, desiredFacing.Value) <= 0.1f)
                 {
                     transform.rotation = desiredFacing.Value;
@@ -219,41 +242,217 @@ public sealed class CharacterActionController : MonoBehaviour
         if (!roomMotion.Attending && seatedGesture == null) lookAtCameraWhileSeated = false;
         roomMotion.Apply(this, animator, isDozing || isReading ||
             (upperBodyOverlay != null && upperBodyOverlay.CurrentWeight > 0.01f));
-        bool shouldLook = !MascotRuntime.IsActive &&
+
+        bool isSeatedWaving = !MascotRuntime.IsActive &&
             seated && !standingUp && !settlingOnSeat &&
             CurrentAction == CharacterAction.Sitting &&
-            lookAtCameraWhileSeated && !isDozing && !isReading;
+            seatedGesture != null;
+        bool shouldLookSeated = isSeatedWaving || (
+            !MascotRuntime.IsActive &&
+            seated && !standingUp && !settlingOnSeat &&
+            CurrentAction == CharacterAction.Sitting &&
+            lookAtCameraWhileSeated && !isDozing && !isReading);
 
+        float seatedFadeSeconds = isSeatedWaving && shouldLookSeated
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
         cameraLookAtWeight = Mathf.MoveTowards(
             cameraLookAtWeight,
-            shouldLook ? 1f : 0f,
-            Time.deltaTime / Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds);
+            shouldLookSeated ? 1f : 0f,
+            Time.deltaTime / seatedFadeSeconds);
 
-        if (cameraLookAtWeight <= 0.001f || animator == null || !animator.isHuman)
+        float waveBlendFadeSeconds = isSeatedWaving
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
+        seatedWaveLookBlend = Mathf.MoveTowards(
+            seatedWaveLookBlend,
+            isSeatedWaving ? 1f : 0f,
+            Time.deltaTime / waveBlendFadeSeconds);
+
+        Camera waveCam = ResolveWaveCamera();
+        bool isStandingWaving = !seated && !standingUp &&
+            standingWaveActive && CurrentAction == CharacterAction.Gesturing &&
+            waveCam != null;
+        float standingFadeSeconds = isStandingWaving
+            ? Serene.Characters.CameraFacingRules.SeatedWaveLookFadeInSeconds
+            : Serene.Characters.CameraFacingRules.SeatedLookFadeSeconds;
+        standingWaveLookWeight = Mathf.MoveTowards(
+            standingWaveLookWeight,
+            isStandingWaving ? 1f : 0f,
+            Time.deltaTime / standingFadeSeconds);
+
+        if (animator == null || !animator.isHuman)
+        {
+            ResetVrmLookAtIfNeeded();
             return;
+        }
 
-        Camera cam = ResolveRoomCamera();
-        if (cam == null) return;
+        if (cameraLookAtWeight > 0.001f)
+        {
+            Camera cam = ResolveRoomCamera();
+            if (cam == null)
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
 
-        Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
-        Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
-        Vector3 localDir = Quaternion.Inverse(transform.rotation) * (cam.transform.position - origin);
-        if (!Serene.Characters.CameraFacingRules.TryComputeSeatedLookAngles(
-            localDir.x, localDir.y, localDir.z, out float yawDeg, out float pitchDeg))
-            return;
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
+            Vector3 localDir = Quaternion.Inverse(transform.rotation) * (cam.transform.position - origin);
+            float maxYaw = Serene.Characters.CameraFacingRules.ComputeMaxSeatedLookYaw(seatedWaveLookBlend);
+            if (!Serene.Characters.CameraFacingRules.TryComputeLookAngles(
+                localDir.x, localDir.y, localDir.z,
+                maxYaw, Serene.Characters.CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float yawDeg, out float pitchDeg))
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
 
-        float w = Mathf.SmoothStep(0f, 1f, cameraLookAtWeight);
-        RotateBone(HumanBodyBones.UpperChest, HumanBodyBones.Chest, yawDeg * 0.20f * w, 0f);
-        RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, yawDeg * 0.35f * w, pitchDeg * 0.40f * w);
-        RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, yawDeg * 0.45f * w, pitchDeg * 0.60f * w);
+            float w = Mathf.SmoothStep(0f, 1f, cameraLookAtWeight);
+            float waveT = Mathf.SmoothStep(0f, 1f, seatedWaveLookBlend);
+            Transform upperChest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            Serene.Characters.CameraFacingRules.UpperBodyLookWeights weights =
+                Serene.Characters.CameraFacingRules.ComputeUpperBodyLookWeights(waveT, upperChest != null);
 
-        void RotateBone(HumanBodyBones bone, HumanBodyBones fallback, float yaw, float pitch)
+            RotateBone(HumanBodyBones.Spine, HumanBodyBones.Spine, yawDeg * weights.SpineYaw * w, 0f, transform.right);
+            RotateBone(HumanBodyBones.Chest, HumanBodyBones.Chest, yawDeg * weights.ChestYaw * w, 0f, transform.right);
+            if (upperChest != null)
+                RotateBone(HumanBodyBones.UpperChest, HumanBodyBones.UpperChest, yawDeg * weights.UpperChestYaw * w, 0f, transform.right);
+
+            Vector3 pitchAxis = Quaternion.AngleAxis(yawDeg * w, Vector3.up) * transform.right;
+            float neckYaw = yawDeg * weights.NeckYaw * w;
+            float headYaw = yawDeg * weights.HeadYaw * w;
+            float neckPitch = pitchDeg * weights.NeckPitch * w;
+            float headPitch = pitchDeg * weights.HeadPitch * w;
+
+            if (waveT > 0.001f && TryGetFaceForward(out Vector3 faceForward))
+            {
+                Vector3 localFace = Quaternion.Inverse(transform.rotation) * faceForward;
+                if (Serene.Characters.CameraFacingRules.TryComputeRawLookAngles(
+                    localFace.x, localFace.y, localFace.z, out float curYaw, out float curPitch))
+                {
+                    Serene.Characters.CameraFacingRules.ComputeHeadCorrection(
+                        curYaw, curPitch, yawDeg, pitchDeg, out float deltaYaw, out float deltaPitch);
+                    neckYaw = Mathf.Lerp(neckYaw, deltaYaw * 0.40f * w, waveT);
+                    headYaw = Mathf.Lerp(headYaw, deltaYaw * 0.60f * w, waveT);
+                    neckPitch = Mathf.Lerp(neckPitch, deltaPitch * 0.40f * w, waveT);
+                    headPitch = Mathf.Lerp(headPitch, deltaPitch * 0.60f * w, waveT);
+                }
+            }
+
+            RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, neckYaw, neckPitch, pitchAxis);
+            RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, headYaw, headPitch, pitchAxis);
+            ApplyVrmEyeLookAt(cam, w);
+        }
+        else if (standingWaveLookWeight > 0.001f && waveCam != null)
+        {
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Vector3 origin = head != null ? head.position : transform.position + Vector3.up * 1.2f;
+            Vector3 localDir = Quaternion.Inverse(transform.rotation) * (waveCam.transform.position - origin);
+            if (!Serene.Characters.CameraFacingRules.TryComputeLookAngles(
+                localDir.x, localDir.y, localDir.z,
+                Serene.Characters.CameraFacingRules.MaxStandingWaveHeadYawDegrees,
+                Serene.Characters.CameraFacingRules.MaxSeatedLookPitchDegrees,
+                out float yawDeg, out float pitchDeg))
+            {
+                ResetVrmLookAtIfNeeded();
+                return;
+            }
+
+            float w = Mathf.SmoothStep(0f, 1f, standingWaveLookWeight);
+            Vector3 pitchAxis = Quaternion.AngleAxis(yawDeg * w, Vector3.up) * transform.right;
+            float neckYaw = yawDeg * 0.40f * w;
+            float headYaw = yawDeg * 0.60f * w;
+            float neckPitch = pitchDeg * 0.40f * w;
+            float headPitch = pitchDeg * 0.60f * w;
+
+            if (TryGetFaceForward(out Vector3 faceForward))
+            {
+                Vector3 localFace = Quaternion.Inverse(transform.rotation) * faceForward;
+                if (Serene.Characters.CameraFacingRules.TryComputeRawLookAngles(
+                    localFace.x, localFace.y, localFace.z, out float curYaw, out float curPitch))
+                {
+                    Serene.Characters.CameraFacingRules.ComputeHeadCorrection(
+                        curYaw, curPitch, yawDeg, pitchDeg, out float deltaYaw, out float deltaPitch);
+                    neckYaw = deltaYaw * 0.40f * w;
+                    headYaw = deltaYaw * 0.60f * w;
+                    neckPitch = deltaPitch * 0.40f * w;
+                    headPitch = deltaPitch * 0.60f * w;
+                }
+            }
+
+            RotateBone(HumanBodyBones.Neck, HumanBodyBones.Neck, neckYaw, neckPitch, pitchAxis);
+            RotateBone(HumanBodyBones.Head, HumanBodyBones.Head, headYaw, headPitch, pitchAxis);
+            ApplyVrmEyeLookAt(waveCam, w);
+        }
+        else
+        {
+            ResetVrmLookAtIfNeeded();
+        }
+
+        void RotateBone(HumanBodyBones bone, HumanBodyBones fallback, float yaw, float pitch, Vector3 pitchAxis)
         {
             Transform t = animator.GetBoneTransform(bone);
             if (t == null && fallback != bone) t = animator.GetBoneTransform(fallback);
             if (t != null)
-                t.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(pitch, transform.right) * t.rotation;
+                t.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(pitch, pitchAxis) * t.rotation;
         }
+    }
+
+    private Camera ResolveWaveCamera()
+    {
+        if (!MascotRuntime.IsActive) return ResolveRoomCamera();
+        if (mascotStage == null) mascotStage = FindFirstObjectByType<MascotStage>();
+        if (mascotStage == null || mascotStage.Camera == null || mascotStage.IsGaming || mascotStage.IsSleeping)
+            return null;
+        return mascotStage.Camera;
+    }
+
+    private bool TryGetFaceForward(out Vector3 forward)
+    {
+        if (vrmInstance == null) vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
+        if (vrmInstance != null && vrmInstance.isActiveAndEnabled && vrmInstance.Vrm != null &&
+            vrmInstance.Runtime?.LookAt?.LookAtOriginTransform != null)
+        {
+            forward = vrmInstance.Runtime.LookAt.LookAtOriginTransform.forward;
+            return true;
+        }
+        forward = default;
+        return false;
+    }
+
+    private void ApplyVrmEyeLookAt(Camera cam, float weight)
+    {
+        if (vrmInstance == null) vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
+        if (vrmInstance == null || !vrmInstance.isActiveAndEnabled || vrmInstance.Vrm == null || cam == null)
+            return;
+        if (vrmInstance.LookAtTargetType == UniVRM10.VRM10ObjectLookAt.LookAtTargetTypes.SpecifiedTransform &&
+            vrmInstance.LookAtTarget != null)
+            return;
+
+        UniVRM10.Vrm10RuntimeLookAt lookAt = vrmInstance.Runtime?.LookAt;
+        if (lookAt == null || lookAt.LookAtOriginTransform == null)
+            return;
+
+        var (yaw, pitch) = lookAt.CalculateYawPitchFromLookAtPosition(cam.transform.position);
+        if (!float.IsFinite(yaw) || !float.IsFinite(pitch))
+            return;
+
+        lookAt.SetYawPitchManually(yaw * weight, pitch * weight);
+        drivingVrmLookAt = true;
+    }
+
+    private void ResetVrmLookAtIfNeeded()
+    {
+        if (!drivingVrmLookAt) return;
+        drivingVrmLookAt = false;
+        if (vrmInstance == null || !vrmInstance.isActiveAndEnabled || vrmInstance.Vrm == null)
+            return;
+        if (vrmInstance.LookAtTargetType == UniVRM10.VRM10ObjectLookAt.LookAtTargetTypes.SpecifiedTransform &&
+            vrmInstance.LookAtTarget != null)
+            return;
+        vrmInstance.Runtime?.LookAt?.SetYawPitchManually(0f, 0f);
     }
 
     internal void CopyConfigurationFrom(CharacterActionController source)
@@ -285,7 +484,9 @@ public sealed class CharacterActionController : MonoBehaviour
         roomGeometry = source.roomGeometry;
 
         navigation = new CharacterNavigation(roomGeometry, walkableFloors, legacyFloorNamePrefix);
+        ResetVrmLookAtIfNeeded();
         animator = GetComponentInChildren<Animator>();
+        vrmInstance = GetComponentInChildren<UniVRM10.Vrm10Instance>();
         if (animator != null) animator.applyRootMotion = false;
         EnsureFootIK();
         EnsureUpperBodyOverlay();
@@ -305,6 +506,9 @@ public sealed class CharacterActionController : MonoBehaviour
         desiredFacing = null;
         lookAtCameraWhileSeated = false;
         cameraLookAtWeight = 0f;
+        standingWaveActive = false;
+        seatedWaveLookBlend = 0f;
+        standingWaveLookWeight = 0f;
     }
 
     internal bool CanPlayAction(CharacterAction action) => CanPlayState(animations.StateHash(action));
@@ -962,6 +1166,7 @@ public sealed class CharacterActionController : MonoBehaviour
         if (movement != null) StopCoroutine(movement);
         movement = null;
         StopSeatedGesture();
+        standingWaveActive = false;
         desiredFacing = null;
         lookAtCameraWhileSeated = false;
         turningOnSeat = false;
@@ -1166,6 +1371,10 @@ public sealed class CharacterActionController : MonoBehaviour
         FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
         pendingChair = null;
         StopMovement();
+        standingWaveActive = false;
+        seatedWaveLookBlend = 0f;
+        standingWaveLookWeight = 0f;
+        ResetVrmLookAtIfNeeded();
         FinishWorkDisplay(StatusDisplayState.Ready);
         if (seated) transform.position = standPosition;
         seated = false;
@@ -1234,10 +1443,7 @@ public sealed class CharacterActionController : MonoBehaviour
     private static bool TryResolveSeatedUpperGesture(string stateName, out string upperStateName)
     {
         upperStateName = null;
-        if (string.IsNullOrWhiteSpace(stateName)) return false;
-        string trimmed = stateName.Trim();
-        if (string.Equals(trimmed, "Gesture_Wave", System.StringComparison.Ordinal) ||
-            string.Equals(trimmed, "Base Layer.Gesture_Wave", System.StringComparison.Ordinal))
+        if (Serene.Characters.CameraFacingRules.IsWaveGestureState(stateName))
         {
             upperStateName = UpperBodyOverlay.WaveUpperStateName;
             return true;
@@ -1299,11 +1505,13 @@ public sealed class CharacterActionController : MonoBehaviour
             StopMovement();
         }
 
+        bool isWave = Serene.Characters.CameraFacingRules.IsWaveGestureState(stateName);
         if (!PlayState(stateHash)) return false;
 
+        standingWaveActive = isWave;
         activeOutcome = outcome;
         NotifyExternalAction(controller);
-        if (!string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal))
+        if (isWave || !string.Equals(controller, ControlledBy.None, System.StringComparison.Ordinal))
             RequestFaceCamera();
         UpdateReportedState(CharacterAction.Gesturing, SeatFurnitureId, controller, updateAction: true, updateSeat: false);
         movement = StartCoroutine(WatchGesture(stateHash));
@@ -1380,6 +1588,7 @@ public sealed class CharacterActionController : MonoBehaviour
             yield return null;
             if (animator == null || !animator.isActiveAndEnabled)
             {
+                standingWaveActive = false;
                 movement = null;
                 UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
                 FinishActive(ResultStatus.Failed, ResultReasons.NotPossible);
@@ -1409,6 +1618,7 @@ public sealed class CharacterActionController : MonoBehaviour
                     entryElapsed += Time.deltaTime;
                     if (entryElapsed > entryTimeout)
                     {
+                        standingWaveActive = false;
                         movement = null;
                         PlayState(idleStateHash);
                         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
@@ -1423,6 +1633,7 @@ public sealed class CharacterActionController : MonoBehaviour
                 break;
         }
 
+        standingWaveActive = false;
         movement = null;
         UpdateReportedState(CharacterAction.Idle, SeatFurnitureId, ControlledBy.None, updateAction: true, updateSeat: false);
         FinishActive(ResultStatus.Completed);
