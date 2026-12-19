@@ -44,7 +44,7 @@ public static class RoomSceneSetup
     internal static readonly Vector3 CameraAt = new Vector3(190f, 75f, 0f);
     internal const float CameraFieldOfView = 60f;
     // Where the character stands when the scene starts (room cm: x, z).
-    internal static readonly Vector2 CharacterStart = new Vector2(260f, 115f);   // 2026-12-16: 25 cm left with the camera move, her head clear of the clock's pendulum
+    internal static readonly Vector2 CharacterStart = new Vector2(132f, 110f);   // 2026-12-18: next to the bed (-1.18, 0, 0.4), visible across the updated camera angle
 
     // Old temporary room objects (scene roots) that the new room replaces.
     private static readonly string[] OldRoots = { "Room", "Desk" };
@@ -134,10 +134,9 @@ public static class RoomSceneSetup
         controllerSo.ApplyModifiedPropertiesWithoutUndo();
         actionsSo.ApplyModifiedPropertiesWithoutUndo();
 
-        // 6. The character stands on the rug right of the desk, inside the camera's view (designer feedback
-        //    2026-12-15: she stood at the right edge), turned a little toward the camera side of the room.
+        // 6. The character stands beside the bed, inside the camera's view across angle presets, facing toward the camera.
         Transform character = actions.transform;
-        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(CharacterStart.x, 0f, CharacterStart.y), Quaternion.Euler(0f, 200f, 0f));
+        character.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(CharacterStart.x, 0f, CharacterStart.y), Quaternion.Euler(0f, 154f, 0f));
 
         // 7. Camera by the door wall, looking straight at the back wall over the desk (the sketch's view).
         var camera = (Camera)controllerSo.FindProperty("roomCamera").objectReferenceValue;
