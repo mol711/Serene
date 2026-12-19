@@ -316,15 +316,6 @@ public sealed class LlmDialogueResponder : IDialogueResponder
                 sb.AppendLine();
                 if (FormatAmbientActivityLine(ch.Activity) is string activityLine)
                     sb.AppendLine(activityLine);
-                if (ch.Action is CharacterActions.Sitting or CharacterActions.Working)
-                {
-                    sb.AppendLine($"- 注意: 現在の character.action は {ch.Action}（着席中）のため、このターンで実行できる gesture は \"wave\"（手を振る）だけです。wave 以外の gesture（nod / stretch / sleepy / think / surprise）は実行できません。");
-                }
-                else if (!string.IsNullOrEmpty(ch.Action) &&
-                    !string.Equals(ch.Action, CharacterActions.Idle, StringComparison.Ordinal))
-                {
-                    sb.AppendLine("- 注意: 現在の character.action は idle、sitting、working のいずれでもないため、このターンでは gesture を実行できません。");
-                }
             }
             if (worldState.Furniture is { Count: > 0 })
             {
@@ -361,14 +352,30 @@ public sealed class LlmDialogueResponder : IDialogueResponder
         sb.AppendLine("  - 作業（\"work\"）は座れる家具（椅子）に座って作業する動作であり、机そのものや「作業の様子を表示する場所」（status_display）の家具ではなく、机の近くの椅子らしいもの（表示名から判断）の ID を指定すること。");
         sb.AppendLine("  - 頼まれた家具が使用中のときは、別の空いた「座れる」家具を選ぶか、使用中であることを言葉で伝えて断ること。");
         sb.AppendLine("  - 動作（ジェスチャー）をさせたいときは \"gesture\" を使い、gestureName に以下から1つ指定する:");
-        sb.AppendLine("    - \"wave\"（手を振る。挨拶のときや呼ばれたとき）");
+        sb.AppendLine("    - \"wave\"（手を振る。手振りの依頼や挨拶、呼びかけに応えるとき）");
         sb.AppendLine("    - \"nod\"（うなずく）");
         sb.AppendLine("    - \"stretch\"（背伸びをする）");
         sb.AppendLine("    - \"sleepy\"（眠そうにする）");
         sb.AppendLine("    - \"think\"（考える）");
         sb.AppendLine("    - \"surprise\"（驚く）");
-        sb.AppendLine("  - 挨拶（「おはよう」「こんにちは」「こんばんは」「ただいま」「バイバイ」「またね」など）のときは、character.action が \"idle\"、\"sitting\"、\"working\" のいずれかであれば \"gesture\"（gestureName: \"wave\"）で手を振ること。");
-        sb.AppendLine("  - gesture の実行条件: \"wave\"（手を振る）は character.action が \"idle\"（立って待機中）、\"sitting\"（着席中）、\"working\"（着席作業中）のときに実行できる。着席中は座ったまま手を振る。\"wave\" 以外の gesture（nod・stretch・sleepy・think・surprise）は character.action が \"idle\" のときだけ実行できる。実行できない状態（sitting・working 中の wave 以外、または walking・gesturing 中のすべての gesture）のときは、決して \"gesture\" を出さず、reply の文章でもその動作をすると約束しないこと。代わりに「今は座っているので、まず立つね」と言って \"idle\" を出すか、言葉と表情（\"express\"）だけで応えること。");
+        sb.AppendLine("  - ジェスチャーの可否は過去の返答より現在の状態を優先すること。");
+        sb.AppendLine("  - 頼まれた gesture が実行できない場合に限り、その動作を約束しないで、言葉と表情（\"express\"）で応えてください。");
+        if (worldState?.Room?.EditingFurniture == true)
+        {
+            sb.AppendLine("  - 家具の編集中は gesture を実行できません。言葉と表情だけで応えてください。");
+        }
+        else if (worldState?.Character?.Action is CharacterActions.Idle or CharacterActions.Sitting or CharacterActions.Working)
+        {
+            if (worldState.Character.Action == CharacterActions.Idle)
+                sb.AppendLine("  - 立って待機中なので、上記の全ての gesture を実行できます。");
+            else
+                sb.AppendLine($"  - 現在は {worldState.Character.Action}（着席中）です。実行できる gesture は \"wave\" だけです。座ったまま手を振れるので、立ち上がる必要はありません。作業も続けられます。");
+            sb.AppendLine("  - 「手を振って」「座ったまま手を振って」「手をふって」など手振りの依頼や、挨拶（おはよう、こんにちは、ただいま、またね等）には、必ず intent に {\"name\":\"gesture\",\"gestureName\":\"wave\"} を指定し、動作に合う返事をしてください。家具の指定は不要です。");
+        }
+        else
+        {
+            sb.AppendLine("  - 歩行中（walking）、動作中（gesturing）、状態不明のときは gesture を実行できません。");
+        }
         sb.AppendLine("  - 「別のモニター（画面）に移って」など、表示する画面を移る依頼には \"move_display\"。マスコット表示ならキャラクターが、壁紙表示なら部屋の壁紙ごと次のモニターへ移る。ウィンドウ表示のときやモニターが1台のときは実行できない。");
         sb.AppendLine("  - 通常の会話で表情を変えたいときは \"express\"（表情は emotion.dominant から自動で決まる）。動作も表情変更も不要なら \"none\"。");
         sb.AppendLine("- kbUpdates（任意）: 利用者本人が話し方・呼び方の変更、覚えてほしいこと、忘れてほしいことを明示したときだけ配列で付ける。不要なら省略する。");
@@ -487,7 +494,7 @@ public sealed class LlmDialogueResponder : IDialogueResponder
             string furnitureRef = FormatFurnitureReference(furnitureId, worldState?.Furniture);
             details.Append(", 家具: ").Append(furnitureRef);
         }
-        return $"直前の行動は{label}しました（{details}）。同じ失敗を繰り返さないよう別の行動や返答を選んでください。";
+        return $"直前の行動は{label}しました（{details}）。現在も同じ理由で実行できない場合は、別の行動や返答を選んでください。";
     }
 
     private static string? FormatFurnitureEntry(FurnitureState item)

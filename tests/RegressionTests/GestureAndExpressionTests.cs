@@ -19,7 +19,7 @@ static class GestureAndExpressionTests
         ("b3 permission manager allows wave/nod and rejects unknown/missing gesture names", Sync(PermissionManagerGestureRules)),
         ("b3 command translator converts gesture intent to action.gesture with args.name", Sync(CommandTranslatorGesture)),
         ("b3 agent structured output schema, prompt and parser handle valid and invalid gesture names", Sync(AgentStructuredOutputGestureParsing)),
-        ("b3 system prompt forbids gesture and gesture promises when character.action is not idle", Sync(SystemPromptForbidsGestureWhenNotIdle)),
+        ("b3 chat prompt offers wave according to live state despite previous refusal", Sync(ChatPromptUsesCurrentGestureAvailability)),
         ("b3 dummy responder prioritizes gesture keywords before existing sit/work/idle rules", DummyResponderGestureRules),
         ("b3 gesture lifecycle emits accepted then exactly one terminal result over Pipe A and tracker", GestureLifecycleSingleTerminal),
         ("camera facing rules compute horizontal direction and clamped seated look angles", Sync(CameraFacingRulesBehavior)),
@@ -309,68 +309,47 @@ static class GestureAndExpressionTests
         }
     }
 
-    static void SystemPromptForbidsGestureWhenNotIdle()
+    static void ChatPromptUsesCurrentGestureAvailability()
     {
-        var persona = new PersonaDocument { PersonaId = "mogana", Name = "もがな" };
-        var sittingState = new StatePayload
+        const string wave = "{\"name\":\"gesture\",\"gestureName\":\"wave\"}";
+        var history = new[] { new ConversationEntry
         {
-            Character = new CharacterState
-            {
-                Action = CharacterActions.Sitting,
-                Expression = Expressions.Neutral,
-                SeatFurnitureId = "chair-01",
-                ControlledBy = ControlledBy.Agent,
-                ObservedAt = 100
-            }
-        };
+            UserText = "手を振って",
+            Reply = new DialogueReplyPayload { Text = "座っているのでできません。" }
+        } };
 
-        string sittingPrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, sittingState);
-        Check(sittingPrompt.Contains("character.action", StringComparison.Ordinal), "Prompt must name character.action");
-        Check(sittingPrompt.Contains(CharacterActions.Sitting, StringComparison.Ordinal), "Prompt must include current sitting action");
-        Check(sittingPrompt.Contains("できる gesture は \"wave\"", StringComparison.Ordinal) &&
-            sittingPrompt.Contains("nod / stretch / sleepy / think / surprise", StringComparison.Ordinal),
-            "Sitting prompt must allow wave and forbid non-wave gestures");
-        Check(sittingPrompt.Contains(CharacterActions.Walking, StringComparison.Ordinal) &&
-            sittingPrompt.Contains(CharacterActions.Working, StringComparison.Ordinal) &&
-            sittingPrompt.Contains(CharacterActions.Gesturing, StringComparison.Ordinal),
-            "Prompt must list non-idle actions where gesture is restricted");
-        Check(sittingPrompt.Contains("決して \"gesture\" を出さず", StringComparison.Ordinal),
-            "Prompt must explicitly forbid disallowed gesture when not idle");
-        Check(sittingPrompt.Contains("約束しない", StringComparison.Ordinal) &&
-            sittingPrompt.Contains("\"idle\" を出す", StringComparison.Ordinal),
-            "Prompt must forbid promising disallowed gestures in reply and suggest standing up via idle");
-
-        var workingState = new StatePayload
+        string Prompt(string action, bool editing = false)
         {
-            Character = new CharacterState
+            var state = new StatePayload
             {
-                Action = CharacterActions.Working,
-                Expression = Expressions.Neutral,
-                SeatFurnitureId = "chair-01",
-                ControlledBy = ControlledBy.Agent,
-                ObservedAt = 100
-            }
-        };
-        string workingPrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, workingState);
-        Check(workingPrompt.Contains("working（着席中）", StringComparison.Ordinal) &&
-            workingPrompt.Contains("できる gesture は \"wave\"", StringComparison.Ordinal) &&
-            !workingPrompt.Contains("このターンでは gesture を実行できません", StringComparison.Ordinal),
-            "Working prompt must allow only a seated wave");
+                Character = new CharacterState { Action = action },
+                Room = new RoomState { EditingFurniture = editing }
+            };
+            var request = new DialogueRequest("mogana", null, "chat", "手を振って", state, history);
+            var messages = LlmDialogueResponder.BuildMessages(request);
+            Check(messages[0].Role == ModelRoles.System && messages[^2].Text == history[0].Reply.Text &&
+                messages[^1].Role == ModelRoles.User && messages[^1].Text == request.UserText,
+                "Chat must preserve the previous refusal and the current request");
+            return messages[0].Text;
+        }
 
-        // When idle, the non-idle turn warning line should not appear.
-        var idleState = new StatePayload
+        foreach (string action in new[] { CharacterActions.Sitting, CharacterActions.Working, CharacterActions.Idle })
         {
-            Character = new CharacterState
-            {
-                Action = CharacterActions.Idle,
-                Expression = Expressions.Neutral,
-                ControlledBy = ControlledBy.None,
-                ObservedAt = 100
-            }
-        };
-        string idlePrompt = LlmDialogueResponder.BuildSystemPrompt("mogana", persona, idleState);
-        Check(idlePrompt.Contains("character.action): idle", StringComparison.Ordinal), "Idle prompt must include current idle action");
-        Check(!idlePrompt.Contains("このターンで", StringComparison.Ordinal), "Idle prompt must not include gesture restriction warning");
+            string prompt = Prompt(action);
+            Check(prompt.Contains("過去の返答より現在の状態を優先") && prompt.Contains("「手を振って」") &&
+                prompt.Contains(wave) && !prompt.Contains("まず立つね"),
+                $"Chat must give an explicit wave example for {action}");
+            if (action == CharacterActions.Idle)
+                Check(prompt.Contains("全ての gesture"), "Idle permits all gestures");
+            else
+                Check(prompt.Contains("実行できる gesture は \"wave\" だけ") && prompt.Contains("座ったまま手を振れる"),
+                    $"Only a seated wave is permitted for {action}");
+        }
+
+        foreach (string prompt in new[] { Prompt(CharacterActions.Walking), Prompt(CharacterActions.Gesturing),
+            Prompt(CharacterActions.Sitting, editing: true) })
+            Check(!prompt.Contains(wave) && prompt.Contains("gesture を実行できません") && prompt.Contains("約束しない"),
+                "Blocked gestures must not be requested or promised");
     }
 
     static async Task DummyResponderGestureRules()
