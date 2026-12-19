@@ -464,7 +464,14 @@ public static class SereneRegressionChecks
                 Array.IndexOf(defaults, "Gesture_Sleepy") >= 0 &&
                 Array.IndexOf(defaults, "Gesture_Think") >= 0 &&
                 Array.IndexOf(defaults, "Gesture_Surprise") >= 0,
-            "DefaultGestureStates must contain the 4 ambient standing gestures.");
+            "The mascot must keep all four standing gestures.");
+        Require(!Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Surprise", true) &&
+                !Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Surprise", false) &&
+                !Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Sleepy", false) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Sleepy", true) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Think", false) &&
+                Serene.Characters.IdleGesturePicker.FitsRoom("Gesture_Stretch", false),
+            "Room gestures must be quiet, with sleepiness reserved for a planned rest.");
 
         var picker = new Serene.Characters.IdleGesturePicker(nextRandom: () => 0.0);
         string previous = null;
@@ -487,6 +494,8 @@ public static class SereneRegressionChecks
             "TryPick must return false on empty candidates.");
 
         double defaultDelay = picker.NextDelaySeconds();
+        Require(picker.NextDelaySeconds(inRoom: true) > Serene.Characters.IdleGesturePicker.DefaultMaxIntervalSeconds,
+            "Conspicuous room gestures should be less frequent than mascot gestures.");
         Require(defaultDelay >= Serene.Characters.IdleGesturePicker.DefaultMinIntervalSeconds &&
                 defaultDelay <= Serene.Characters.IdleGesturePicker.DefaultMaxIntervalSeconds,
             $"Default delay {defaultDelay} outside expected range.");

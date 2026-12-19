@@ -33,6 +33,7 @@ public sealed class AmbientBehavior : MonoBehaviour
     private double activityEndsAt;
     private double freeSince = -1.0;
     private double nextIdleGestureAt = -1.0;
+    private bool restAfterGesture;
     private double nextIdleCheckAt;
     private int requestGeneration;
     private bool wasEditMode;
@@ -190,22 +191,26 @@ public sealed class AmbientBehavior : MonoBehaviour
         {
             freeSince = -1.0;
             nextIdleGestureAt = -1.0;
+            restAfterGesture = false;
             return;
         }
 
         if (freeSince < 0.0)
             freeSince = now;
 
-        if (now - freeSince >= startSeconds)
+        double untilActivity = startSeconds - (now - freeSince);
+        if (untilActivity <= 0.0)
         {
+            if (actions.IsAmbientGesturing) return;
             freeSince = -1.0;
             nextIdleGestureAt = -1.0;
             TryStartNextActivity();
+            restAfterGesture = false;
             return;
         }
 
-        if (actions.IsStandingIdle)
-            TryStepIdleGesture(now);
+        if (actions.IsStandingIdle && !restAfterGesture && untilActivity > 7.0)
+            TryStepIdleGesture(now, untilActivity);
         else
             nextIdleGestureAt = -1.0;
     }
@@ -252,7 +257,10 @@ public sealed class AmbientBehavior : MonoBehaviour
         string chairId = FindSeatFurnitureIdByModel(ChairModelId);
         double pcIdle = MascotWindowNative.IdleSeconds();
 
-        if (!picker.TryPick(bedId, chairId, pcIdle, HasReadMotion, out AmbientPick pick, currentActivity))
+        // A sleepy gesture leads into a rest on the bed. Resolve the furniture again in case the
+        // layout changed in the meantime. Dozing still requires an idle PC.
+        bool rest = restAfterGesture && bedId != null;
+        if (!picker.TryPick(bedId, rest ? null : chairId, pcIdle, !rest && HasReadMotion, out AmbientPick pick, currentActivity))
             return false;
 
         ResolvedSeatPlan plan = SeatPathResolver.Resolve(
@@ -417,6 +425,7 @@ public sealed class AmbientBehavior : MonoBehaviour
         targetFurnitureId = null;
         freeSince = -1.0;
         nextIdleGestureAt = -1.0;
+        restAfterGesture = false;
         if (cancelAmbientWalk)
             actions?.CancelAmbientGesture();
         if (dozeEffect != null && !dozeEffect.ExternalDrive)
@@ -458,11 +467,12 @@ public sealed class AmbientBehavior : MonoBehaviour
         TryStepIdleGesture(now);
     }
 
-    private void TryStepIdleGesture(double now)
+    private void TryStepIdleGesture(double now, double? untilActivity = null)
     {
+        bool inRoom = untilActivity.HasValue;
         if (nextIdleGestureAt < 0.0)
         {
-            nextIdleGestureAt = now + idleGesturePicker.NextDelaySeconds();
+            nextIdleGestureAt = now + idleGesturePicker.NextDelaySeconds(inRoom);
             return;
         }
 
@@ -471,9 +481,15 @@ public sealed class AmbientBehavior : MonoBehaviour
 
         nextIdleGestureAt = -1.0;
         playableIdleGestures.Clear();
+        bool aboutToRest = inRoom && untilActivity <= 26.0 &&
+            picker.LastActivity != AmbientActivities.SitBed &&
+            (AmbientActivityPicker.IsNight(DateTime.Now) ||
+             !AmbientActivityPicker.ShouldWakeFromDoze(MascotWindowNative.IdleSeconds())) &&
+            FindSeatFurnitureIdByModel(BedModelId) != null;
         string[] defaults = IdleGesturePicker.DefaultGestureStates;
         for (int i = 0; i < defaults.Length; i++)
         {
+            if (inRoom && !IdleGesturePicker.FitsRoom(defaults[i], aboutToRest)) continue;
             if (actions.CanPlayAmbientGesture(defaults[i]))
                 playableIdleGestures.Add(defaults[i]);
         }
@@ -481,6 +497,7 @@ public sealed class AmbientBehavior : MonoBehaviour
         if (idleGesturePicker.TryPick(playableIdleGestures, out string chosen) &&
             actions.TryStartAmbientGesture(chosen))
         {
+            restAfterGesture = inRoom && chosen == "Gesture_Sleepy";
             Debug.Log($"[Ambient] started idle gesture '{chosen}'", this);
         }
     }

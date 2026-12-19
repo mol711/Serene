@@ -63,7 +63,8 @@ internal static class SeatPathResolver
         CharacterActionController actions,
         IReadOnlyList<EditableFurniture> activeFurniture,
         string requestedFurnitureId,
-        bool stayIfAlreadySeated)
+        bool stayIfAlreadySeated,
+        bool preferDeskChair = false)
     {
         var candidates = new List<SeatCandidate>(activeFurniture.Count);
         var chairById = new Dictionary<string, EditableFurniture>(StringComparer.Ordinal);
@@ -106,20 +107,23 @@ internal static class SeatPathResolver
             return true;
         }
 
-        SeatSelectionResult selection = SeatCandidateSelector.Select(candidates, requestedFurnitureId, CanReach,
-            currentSeatId, stayIfAlreadySeated);
+        // Task commands have no furniture ID. A character resting on a bed should go to the desk
+        // if possible. Explicit destinations and custom rooms still use the normal seat selector.
+        SeatSelectionResult selection = default;
+        if (preferDeskChair && string.IsNullOrEmpty(requestedFurnitureId))
+        {
+            var chairs = candidates.FindAll(c => string.Equals(chairById[c.FurnitureId].ModelId,
+                AmbientBehavior.ChairModelId, StringComparison.OrdinalIgnoreCase));
+            selection = SeatCandidateSelector.Select(chairs, null, CanReach, currentSeatId, stayIfAlreadySeated);
+        }
+        if (!selection.Succeeded)
+            selection = SeatCandidateSelector.Select(candidates, requestedFurnitureId, CanReach, currentSeatId, stayIfAlreadySeated);
         if (!selection.Succeeded)
             return ResolvedSeatPlan.Failure(selection.FailureReason);
 
         EditableFurniture chair = chairById[selection.SelectedFurnitureId];
-        if (selection.AlreadySeated)
-        {
-            return new ResolvedSeatPlan(true, true, null, selection.SelectedFurnitureId, chair,
-                default, default, default, null);
-        }
-
         SeatPose targetPose = poseById[selection.SelectedFurnitureId];
-        return new ResolvedSeatPlan(true, false, null, selection.SelectedFurnitureId, chair,
+        return new ResolvedSeatPlan(true, selection.AlreadySeated, null, selection.SelectedFurnitureId, chair,
             targetPose.Hips, targetPose.Approach, targetPose.Forward, matchedCorners);
     }
 }

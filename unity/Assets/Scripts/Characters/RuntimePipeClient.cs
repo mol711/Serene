@@ -584,8 +584,8 @@ public sealed class RuntimePipeClient : MonoBehaviour
         }
 
         IReadOnlyList<EditableFurniture> activeFurniture = furniture.ActiveFurniture;
-        bool stayIfAlreadySeated = seatedAction == CharacterAction.Sitting && actions.IsSeatedIdle;
-        ResolvedSeatPlan plan = SeatPathResolver.Resolve(actions, activeFurniture, args.FurnitureId, stayIfAlreadySeated);
+        ResolvedSeatPlan plan = SeatPathResolver.Resolve(actions, activeFurniture, args.FurnitureId,
+            stayIfAlreadySeated: actions.CanChangeSeatActivity, preferDeskChair: seatedAction == CharacterAction.Working);
         if (!plan.Succeeded)
         {
             bodyCommands.FailImmediate(command.CommandId, message.CorrelationId, plan.FailureReason);
@@ -594,7 +594,7 @@ public sealed class RuntimePipeClient : MonoBehaviour
 
         bool isAgent = !string.IsNullOrEmpty(command.DecisionId);
         string controller = isAgent ? ControlledBy.Agent : ControlledBy.User;
-        if (plan.AlreadySeated)
+        if (plan.AlreadySeated && seatedAction == CharacterAction.Sitting && actions.IsSettledOnSeat)
         {
             actions.AdoptSeatedCommand(controller);
             int stayToken = bodyCommands.Begin(command.CommandId, message.CorrelationId, isAgent, plan.FurnitureId);

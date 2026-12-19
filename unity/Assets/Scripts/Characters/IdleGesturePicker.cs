@@ -64,12 +64,18 @@ namespace Serene.Characters
             LastGesture = source.LastGesture;
         }
 
-        public double NextDelaySeconds()
+        public double NextDelaySeconds(bool inRoom = false)
         {
             if (fixedIntervalSeconds.HasValue) return fixedIntervalSeconds.Value;
+            // A room has its own small gaze and posture changes between the larger standing clips.
+            if (inRoom) return 28.0 + 23.0 * ClampUnit(nextRandom());
             return DefaultMinIntervalSeconds +
                    ClampUnit(nextRandom()) * (DefaultMaxIntervalSeconds - DefaultMinIntervalSeconds);
         }
+
+        public static bool FitsRoom(string state, bool aboutToRest) =>
+            state == "Gesture_Think" || state == "Gesture_Stretch" ||
+            (state == "Gesture_Sleepy" && aboutToRest);
 
         public bool TryPick(IReadOnlyList<string> availableStates, out string stateName)
         {

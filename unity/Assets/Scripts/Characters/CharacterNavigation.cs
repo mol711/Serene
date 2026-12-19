@@ -25,9 +25,19 @@ internal sealed class CharacterNavigation
         return false;
     }
 
-    public bool TryFindPath(Vector3 startPosition, Vector3 destination, IReadOnlyList<EditableFurniture> furniture, out Vector3[] corners)
+    public bool TryFindPath(Vector3 startPosition, Vector3 destination, IReadOnlyList<EditableFurniture> furniture, out Vector3[] corners) =>
+        TryFindPath(startPosition, destination, null, furniture, out corners, out _, out _);
+
+    public bool TryFindSeatPath(Vector3 startPosition, FurnitureSeat seat, IReadOnlyList<EditableFurniture> furniture,
+        out Vector3[] corners, out Vector3 approach, out int approachIndex) =>
+        TryFindPath(startPosition, default, seat, furniture, out corners, out approach, out approachIndex);
+
+    private bool TryFindPath(Vector3 startPosition, Vector3 destination, FurnitureSeat seat,
+        IReadOnlyList<EditableFurniture> furniture, out Vector3[] corners, out Vector3 approach, out int approachIndex)
     {
         corners = null;
+        approach = default;
+        approachIndex = -1;
         if (roomGeometry == null || NavMesh.GetSettingsCount() == 0) return false;
 
         var sources = new List<NavMeshBuildSource>();
@@ -80,13 +90,31 @@ internal sealed class CharacterNavigation
         {
             var filter = new NavMeshQueryFilter { agentTypeID = settings.agentTypeID, areaMask = 1 };
             var path = new NavMeshPath();
-            if (!instance.valid || !NavMesh.SamplePosition(startPosition, out NavMeshHit start, 0.4f, filter) ||
-                !NavMesh.SamplePosition(destination, out NavMeshHit end, 0.3f, filter) ||
-                !NavMesh.CalculatePath(start.position, end.position, filter, path) || path.status != NavMeshPathStatus.PathComplete)
-                return false;
+            if (!instance.valid || !NavMesh.SamplePosition(startPosition, out NavMeshHit start, 0.4f, filter)) return false;
 
-            corners = path.corners;
-            return corners.Length > 0;
+            // Reuse one navmesh for every approach. Prefer a clear front, then compare the actual
+            // routes around obstacles instead of picking whichever side the prefab lists first.
+            float shortest = float.PositiveInfinity;
+            int count = seat != null ? seat.ApproachCount : 1;
+            for (int i = 0; i < count; i++)
+            {
+                if (seat != null && !seat.TryGetApproach(i, out destination)) continue;
+                if (!NavMesh.SamplePosition(destination, out NavMeshHit end, 0.3f, filter) ||
+                    !NavMesh.CalculatePath(start.position, end.position, filter, path) ||
+                    path.status != NavMeshPathStatus.PathComplete) continue;
+                Vector3[] route = path.corners;
+                if (route.Length == 0) continue;
+                float length = Vector3.Distance(destination, route[route.Length - 1]);
+                for (int j = 1; j < route.Length; j++)
+                    length += Vector3.Distance(route[j - 1], route[j]);
+                if (length >= shortest) continue;
+                shortest = length;
+                corners = route;
+                approach = destination;
+                approachIndex = i;
+                if (i == 0) break;
+            }
+            return corners != null;
         }
         finally
         {

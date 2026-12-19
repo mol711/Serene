@@ -128,6 +128,20 @@ public sealed class SeatedFootIK : MonoBehaviour
 
         if (capturePending)
         {
+            // Some retargeted clips report the same IK goal for both feet on the first pass.
+            // In that case use the animated stance instead of pinning both ankles to one point.
+            if (Vector3.Dot(clip[1] - clip[0], transform.right) < 0.08f)
+            {
+                Transform left = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform right = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Vector3 mid = left != null && right != null
+                    ? (left.position + right.position) * 0.5f : transform.position;
+                float half = left != null && right != null
+                    ? Mathf.Clamp(Vector3.Dot(right.position - left.position, transform.right) * 0.5f, 0.06f, 0.13f)
+                    : 0.075f;
+                clip[0] = mid - transform.right * half;
+                clip[1] = mid + transform.right * half;
+            }
             for (int i = 0; i < 2; i++)
             {
                 pin[i] = standSpot[i] = clip[i];
