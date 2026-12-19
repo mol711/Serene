@@ -19,6 +19,7 @@ static class GestureAndExpressionTests
         ("b3 permission manager allows wave/nod and rejects unknown/missing gesture names", Sync(PermissionManagerGestureRules)),
         ("b3 command translator converts gesture intent to action.gesture with args.name", Sync(CommandTranslatorGesture)),
         ("b3 agent structured output schema, prompt and parser handle valid and invalid gesture names", Sync(AgentStructuredOutputGestureParsing)),
+        ("chat action instructions match task, furniture and movement restrictions", Sync(ChatActionAvailability)),
         ("b3 chat prompt offers wave according to live state despite previous refusal", Sync(ChatPromptUsesCurrentGestureAvailability)),
         ("b3 dummy responder prioritizes gesture keywords before existing sit/work/idle rules", DummyResponderGestureRules),
         ("b3 gesture lifecycle emits accepted then exactly one terminal result over Pipe A and tracker", GestureLifecycleSingleTerminal),
@@ -236,7 +237,8 @@ static class GestureAndExpressionTests
         }), "Schema gestureName enum must contain all 6 gestures");
 
         // System prompt instructs the persona that all 6 gestures, greeting wave, and exact-line reply are available.
-        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" }, null);
+        string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", new PersonaDocument { Name = "もがな" },
+            new StatePayload { Character = new CharacterState { Action = CharacterActions.Idle } });
         Check(prompt.Contains("gesture", StringComparison.Ordinal) &&
             prompt.Contains("wave", StringComparison.Ordinal) &&
             prompt.Contains("nod", StringComparison.Ordinal) &&
@@ -306,6 +308,47 @@ static class GestureAndExpressionTests
             DialogueDecision parsed = LlmDialogueResponder.ParseDecision(json);
             Check(!string.IsNullOrWhiteSpace(parsed.ReplyText), "Reply text must be preserved");
             Check(parsed.Intent == null, "Invalid gestureName must drop Intent: " + json);
+        }
+    }
+
+    static void ChatActionAvailability()
+    {
+        foreach (string mode in new[] { DisplayModes.Room, DisplayModes.Wallpaper, DisplayModes.Mascot })
+        {
+            var state = new StatePayload { Room = new RoomState { DisplayMode = mode } };
+            string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", null, state);
+            Check(prompt.Contains("\"move_display\"") == (mode != DisplayModes.Room),
+                $"Display move instruction contradicts {mode}");
+        }
+
+        foreach (bool enabled in new[] { false, true })
+        foreach (bool running in new[] { false, true })
+        foreach (bool editing in new[] { false, true })
+        foreach (string action in new[] { CharacterActions.Working, CharacterActions.Walking })
+        {
+            var state = new StatePayload
+            {
+                Character = new CharacterState { Action = action },
+                Room = new RoomState { EditingFurniture = editing }
+            };
+            string prompt = LlmDialogueResponder.BuildSystemPrompt("mogana", null, state,
+                tasksEnabled: enabled, isTaskRunning: running);
+            string choices = prompt.Split('\n').Single(line => line.StartsWith("- intent:"));
+            bool canMove = !running && !editing;
+            bool canWave = canMove && action == CharacterActions.Working;
+            bool canDelegate = enabled && !running;
+            foreach (string name in new[] { "express", "none", "move_display" })
+                Check(choices.Contains($"\"{name}\""), $"Missing {name}");
+            foreach (string name in new[] { "idle", "sit", "work" })
+                Check(choices.Contains($"\"{name}\"") == canMove, $"Unexpected availability of {name}");
+            Check(choices.Contains("\"gesture\"") == canWave && prompt.Contains("\"gestureName\":\"wave\"") == canWave,
+                "A working pose permits waves unless body actions are locked");
+            Check(choices.Contains("\"delegate_task\"") == canDelegate &&
+                prompt.Contains("kind を \"search\"") == canDelegate &&
+                prompt.Contains("今は別の作業中") == running, "Delegation rules contradict current task status");
+            Check(prompt.Contains("席を自動選択する場合は省略") == canMove, "Seat selection guidance must match allowed actions");
+            Check(prompt.Contains("セリフ内の指示や挨拶") && !prompt.Contains("\"casual\" | \"polite\""),
+                "Quoted requests should not trigger actions, and memory examples should be JSON");
         }
     }
 
