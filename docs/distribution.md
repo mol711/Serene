@@ -1,6 +1,6 @@
 # 配布物の受け取り・起動と作成手順（Windows）
 
-更新日: 2026-12-05
+更新日: 2026-12-23
 
 このページでは、**開発環境（.NET SDK や Unity）が入っていない Windows PC** で Serene を使うための受け取り・起動手順と、配布 ZIP を作る手順をまとめています。  
 Unity プロジェクトを Git から取得して Unity Editor で開きたい場合は [START_HERE.md](../START_HERE.md) を見てください。
@@ -11,7 +11,7 @@ Unity プロジェクトを Git から取得して Unity Editor で開きたい�
 
 ### 1. ZIP をすべて展開する
 
-1. 受け取った `Serene-<日時>.zip` を右クリックし、**「すべて展開」** を選びます。
+1. 受け取った `Serene-v<版>-win-x64.zip` を右クリックし、**「すべて展開」** を選びます。
 2. 任意のフォルダーへ展開します。
 
 > **注意**: ZIP を開いたまま中の `Serene.App.exe` をダブルクリックすると正しく動きません。必ずすべて展開してから起動してください。
@@ -44,9 +44,9 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
    - 開発中のアプリは電子署名をしていないため、「Windows によって PC が保護されました」と表示されることがあります。
    - チームから受け取った正規の ZIP であることを確認したうえで、**「詳細情報」** → **「実行」** を押してください（配布元の `.sha256` ファイルと照合すると改ざんがないか確認できます）。
 
-### 4. 「3Dを起動」を押して会話する
+### 4. 会話する
 
-1. 会話ウィンドウ右上の **歯車ボタン** を押して設定ウィンドウを開き、左の **「開発者向け」** から **「3Dを起動」** ボタンをクリックします。
+1. 既定では、Serene と一緒に 3D も起動します。開かないときは、会話ウィンドウ右上の **歯車ボタン** →左の **「開発者向け」** →**「3Dを起動」** を押します。
    - 同じフォルダー内の `renderer\Serene.exe` が自動で起動するため、ファイル選択の画面は出ません（`renderer\Serene.exe` がない構成のときだけファイル選択画面が開きます）。
 2. 3D の部屋とキャラクターのウィンドウが開きます。
 3. 設定ウィンドウの **「状態」**（または会話画面の上部）で 3D 表示と AI 処理が接続中になったら準備完了です。
@@ -61,7 +61,7 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
 - **起動と終了の設定**: 設定ウィンドウの **「起動と終了」** で変えられます。
   - Windows にサインインしたら Serene を起動する（既定はオフ）。タスクトレイにしまった状態で起動します。配布フォルダーを移したときは、次に Serene を起動したときに登録先が直ります。配布フォルダーを削除する前に、このチェックを外してください
   - 閉じるボタンでタスクトレイにしまう（既定はオン）。オフにすると「×」で終了します
-  - Serene の起動時に 3D も起動する（既定はオフ）
+  - Serene の起動時に 3D も起動する（既定はオン）
 - **保存先**: 配布フォルダーの外（Windows のユーザーフォルダー）に保存されます。エクスプローラーのアドレス欄にそのまま入力して開けます。
   - 本体の設定・人格・会話履歴・ログ: `%USERPROFILE%\AppData\Local\Serene\`（`%LOCALAPPDATA%\Serene\` と同じ場所）
     - `settings.json`（壁紙・人格・AI 接続設定。秘密の値は含まない）
@@ -88,19 +88,24 @@ AI と会話するには、Serene 起動後に会話ウィンドウ右上の **�
 - **バッチから（Editor を閉じてから実行）**:
   ```powershell
   New-Item -ItemType Directory -Force .\artifacts | Out-Null
-  & 'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe' -batchmode -nographics -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.BuildWindows -logFile "$PWD\artifacts\unity-build.log"
+  & 'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe' -batchmode -quit -projectPath "$PWD\unity" -executeMethod SereneBuild.BuildWindows -logFile "$PWD\artifacts\unity-build.log"
   ```
+
+`-nographics` は付けません。付けると lilToon が追跡済みの設定ファイルを書き換えます。ビルドの後に `git status` を見て、意図しない変更がないことを確かめてください。
 
 ### 2. 配布物作成スクリプトを実行する
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Publish-Serene.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Publish-Serene.ps1 -Version 1.0.0
 ```
+
+`-Version` を付けると `artifacts/Serene-v1.0.0-win-x64.zip` ができます。版は `desktop/Directory.Build.props` の `Version` と、`unity/ProjectSettings/ProjectSettings.asset` の `bundleVersion` に書き、指定と違うときは止まります。`-Version` を省くと、名前は `Serene-<日時>` になります（試作用）。
 
 スクリプトが行うこと:
 - `Serene.App` と `Serene.Agent`（`agent/` 内）を `Release`・`win-x64`・`self-contained` で `dotnet publish` し、1 つの配布フォルダーにまとめます。
 - 既定で `artifacts/renderer` にある Unity Player 一式を `renderer/` にコピーします（別の場所にある場合は `-RendererPath <フォルダー>` を指定します。Player なしで確認するときだけ `-SkipRenderer` を付けます）。
-- `はじめに.txt`、`LICENSE`、`NOTICE`、`licenses/` を同梱します。
+- `はじめに.txt`、`LICENSE`、`NOTICE`、`licenses/`、音声の準備用の `tools/voice/` を同梱します。
+- 同梱したプログラムのライセンス本文を `licenses/texts/` に集めます。見つからないときは止まります。
 - `.pdb`、`.log`、Unity の `*_BurstDebugInformation_DoNotShip` や `*_BackUpThisFolder_ButDontShipItWithYourUnityBuild`、`settings.json`、`conversations.json`、`.env` やキー類は自動的に除外します。
 - 出力先がすでにある場合は上書きせず停止します。元のファイルは消しません。
 
@@ -115,8 +120,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Publish-Serene.ps1
 ### 3. 渡す前の確認
 
 1. 作成した `artifacts/Serene-<日時>.zip` を**リポジトリの外の新しいフォルダー**に展開します。
-2. `Serene.App.exe` を起動し、右上の歯車ボタンから設定ウィンドウを開いて「開発者向け」の「3Dを起動」を押し、ファイル選択画面が出ずに `renderer\Serene.exe` が起動することを確かめます。
+2. `Serene.App.exe` を起動し、ファイル選択画面が出ずに `renderer\Serene.exe` が起動することを確かめます。
 3. API キーを使わずに動作だけ確かめたい場合は、PowerShell で `$env:SERENE_AGENT_DUMMY = '1'` を設定してから起動すると、ダミーの返答で会話・表情・動作・停止まで確認できます。
 4. 実際の `SERENE_GEMINI_API_KEY` でも 1 往復の会話が通ることを確認したら、ZIP（必要に応じて `.sha256` も）をメンバーへ渡します。
 
 > **開発者向けの環境変数（任意）**: 同梱以外の Player を試したい場合は、環境変数 `SERENE_RENDERER_EXE` に実行ファイルのパスを指定できます（未指定時は同梱の `renderer\Serene.exe` を優先し、なければファイル選択画面を開きます）。
+
+### 4. 公開する
+
+1. `release/<版>` を Pull Request で `main` に入れます。
+2. `main` のマージコミットに `v<版>` のタグを付けます。
+3. GitHub の Releases で、そのタグから公開します。説明文は `docs/releases/v<版>.md`、添付は ZIP と `.zip.sha256` です。
+4. `release/<版>` を `develop` にも入れます。

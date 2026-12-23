@@ -1,88 +1,155 @@
 # Serene
 
-Serene は、ハッカソンでチーム開発している 3Dルームアプリです。PC の中の 3D の部屋で、AI キャラクター（既定は もがな）と会話して過ごせます。元は個人開発の **Monia** の試作です。
+Serene は、PC の中の 3D の部屋で、AI キャラクターと一緒に過ごす Windows アプリです。会話に合わせてキャラクターの表情や動作が変わり、部屋の家具は自由に並べ替えられます。壁紙やマスコットとして、デスクトップに置いておくこともできます。
 
-## 構成
+- 現在の版: **v1.0.0**（[変更点と既知の制限](docs/releases/v1.0.0.md)）
+- 既定のキャラクター: もがな
+- ダウンロード: [Releases](https://github.com/mol711/Serene/releases)
 
-| フォルダー | 内容 |
+## できること
+
+| 機能 | 内容 |
 |---|---|
-| `unity/` | Unityプロジェクト。部屋・キャラクター描画、家具編集、保存、アニメーション、AI からの表情・動作・ジェスチャーの実行、モデル切り替え |
-| `desktop/Serene.App/` | Windowsアプリ（WPF / .NET 10）。会話画面、人格と会話履歴、Unity・AI処理との通信、3D起動終了、Lively連携 |
-| `desktop/Serene.Agent/`・`desktop/Serene.Agent.Core/` | AI処理（Gemini との会話、返事から表情・動作の指示を作る）。本体とは別のプログラム |
-| `tools/` | 配布 ZIP の作成（`Publish-Serene.ps1`）、Unity 共有 ZIP の作成 |
-| `docs/` | 概要と開発範囲、目標の設計とメッセージ契約、構成・ファイルと関数の責務、拡張手順、制作・確認手順（入口は `docs/README.md`） |
-| `tests/RegressionTests/` | 共通処理と通信の回帰テスト |
-| `licenses/` | 第三者パッケージ・素材の出典とライセンス |
-| `archive/` | 古くなった資料。最新ではない。共有用ZIPには含めない |
+| 会話 | 文字で話しかけると返事をし、表情・動作・ジェスチャーが変わる。履歴は人格ごとに残る |
+| 部屋作り | 家具の移動・回転・拡大縮小・複製・削除、GLB ファイルの家具の追加、部屋ごとの保存 |
+| 表示の切り替え | ウィンドウ・壁紙・マスコットを、起動し直さずに切り替える |
+| キャラクター | VRM の追加、名前・性格・説明文の編集、会話画面の配色やアイコンの変更 |
+| タイマー | ポモドーロ・タイマー・ストップウォッチ |
+| 音声（任意） | マイクで話しかける、返事を VOICEVOX で読み上げる |
+| 作業の手伝い（任意） | 指定したフォルダーの資料の要約、Web 検索、MCP サーバーの利用。作業を始める前に確認カードが出る |
 
-Unityの `Assets`・`Packages`・`ProjectSettings` と `.meta` を同梱しています。別のフォルダーにこのディレクトリ全体をコピーしても、元のプロジェクトへのパス参照なしで開発できます。
+## 使い始める
 
-## 開発者向け資料
+必要なもの: Windows 11（64 bit）。.NET や Unity のインストールは不要です。
 
-[構成と責務](docs/architecture.md)、[ファイル・関数リファレンス](docs/code-reference.md)、[拡張手順](docs/extension-guide.md) に現行実装をまとめています。
+1. [Releases](https://github.com/mol711/Serene/releases) から `Serene-v1.0.0-win-x64.zip` をダウンロードします。
+2. ZIP を右クリックして **「すべて展開」** を選びます。ZIP の中から直接は起動できません。
+3. 展開したフォルダーの **`Serene.App.exe`** をダブルクリックします。会話画面と 3D の部屋が開きます。
+   - 電子署名をしていないため、SmartScreen の警告が出ることがあります。この Releases から入手した ZIP であることを確かめてから、「詳細情報」→「実行」を押してください。
+4. 会話画面の右上の **歯車** →「**AI の接続**」で、使う AI を設定します（次の表）。
+5. 入力欄に文を入れて **Enter** で送ります。改行は Shift + Enter です。
+
+AI を設定しなくても、部屋の表示と家具の編集は使えます。
+
+### AI の接続先
+
+| 接続先 | 必要なもの |
+|---|---|
+| Gemini（既定） | Gemini の API キー |
+| OpenAI 互換 | 接続先の URL とモデル名。クラウドの API のほか、Ollama など PC 内の AI も使える |
+| Claude Code CLI / Codex CLI / Antigravity CLI | それぞれの CLI のインストールとログイン（API キーは不要） |
+
+設定画面の接続テストで、応答するかを確かめられます。利用料金や利用枠は、それぞれのサービスの条件に従います。
+
+### 終了する
+
+会話画面の「×」では終了せず、タスクトレイ（画面右下）にしまわれます。終了するときは、タスクトレイのアイコンを右クリックして **「Serene を終了」** を選びます。
+
+## 操作
+
+3D の操作は、表示が「ウィンドウ」のときに、3D の画面をクリックしてから行います。すべての操作は、設定の「ショートカットキー」に載っています。
+
+| 操作 | 内容 |
+|---|---|
+| `E` | 家具の編集を始める・終える |
+| クリック / ドラッグ | 家具を選ぶ / 動かす |
+| 矢印 / Page Up・Down | 前後左右 / 上下に動かす（Shift で細かく） |
+| `Q`・`R` / `Z`・`X` | 回す / 小さく・大きくする |
+| Delete / Ctrl + D | 消す / 複製する |
+| Ctrl + Z / Ctrl + Y | 元に戻す / やり直す |
+| `N` / `I` | サンプルの家具 / GLB ファイルの家具を追加する |
+| `5` / `6` | 選んだ椅子に座る / 作業する |
+| `M` | キャラクターを切り替える |
+| Save / Rooms | 配置を保存する / 部屋を選ぶ・初期配置に戻す |
+
+`5`・`6`・`M` と家具の操作は、`E` で編集を始めてから使います。編集していないときは、`7` で座ったまま手を振り、`8` で待機中の行動を始めます。
+
+### 壁紙とマスコット
+
+設定の「**起動と終了**」→「**3D の表示**」か、タスクトレイのメニューで切り替えます。
+
+- **壁紙**: 部屋をデスクトップ全体に表示します。デスクトップのアイコンは隠れます。部屋の時計を押すとタイマーが、机の紙を押すと設定したエディターが開きます。
+- **マスコット**: キャラクターだけを最前面に出します。ドラッグで移動、ホイールで拡大・縮小、クリックで反応します。
+- 壁紙の上にほかのウィンドウが出ると、自動でマスコットに切り替わります（設定でオフにできます）。
+- `Ctrl + Alt + M` で、次のモニターへ移します。
+
+### 音声（任意）
+
+音声は最初はオフです。認識用のファイル（約 410 MB）の取得と、VOICEVOX のインストールが必要です。手順は [音声の準備](tools/voice/README.md) にあります。
+
+## データとプライバシー
+
+- 会話の内容は、返事を作るために、設定した AI の接続先へ送られます。PC の外に出したくない場合は、Ollama など PC 内で動く AI を設定してください。
+- 音声の認識と読み上げは PC の中で行います。
+- API キーは Windows の機能（DPAPI）で暗号化して保存します。
+- 保存先は次の 2 つです。エクスプローラーのアドレス欄に入力すると開けます。
+
+| 保存先 | 中身 |
+|---|---|
+| `%LOCALAPPDATA%\Serene\` | 設定、人格、会話履歴、ログ |
+| `%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\` | 部屋、家具の配置、追加したモデル |
+
+アンインストールするときは、設定の「起動と終了」で自動起動をオフにしてから、展開したフォルダーを削除します。データも消す場合は、上の 2 つのフォルダーも削除します。
+
+## 困ったとき
+
+| 起きたこと | すること |
+|---|---|
+| 会話で `auth_failed` が出る | 「AI の接続」の API キー、または CLI のログインを確かめる |
+| 3D が開かない | 設定の「開発者向け」→「3Dを起動」を押す |
+| 家具を編集できない | 「3D の表示」を「ウィンドウ」にし、3D の画面をクリックしてから `E` を押す |
+| 会話画面が見つからない | タスクトレイの Serene のアイコンを押す（隠れているときは「^」の中） |
+| 読み上げが始まらない | VOICEVOX を起動し、設定の「音声」で「再確認」を押して声を選ぶ |
+
+不具合は [Issues](https://github.com/mol711/Serene/issues) に報告してください。ログには会話の内容や個人情報が含まれることがあります。公開の場に貼る前に中身を確かめ、API キーは絶対に書かないでください。
+
+## 開発する
+
+```mermaid
+flowchart LR
+  U["利用者"] --> A["Serene.App<br>会話画面・設定（WPF / .NET 10）"]
+  A <-- "Named Pipe" --> G["Serene.Agent<br>返事と動作の提案"]
+  A <-- "Named Pipe" --> R["Serene.exe<br>部屋とキャラクター（Unity）"]
+  A <--> M["AI の接続先"]
+```
+
+必要なもの: .NET 10 SDK、Unity 6000.6.12f1
+
+1. リポジトリを取得し、`Open-Unity.cmd` で Unity プロジェクトを開きます。
+2. Unity のメニュー `Serene > Build Windows Renderer` で、3D を `artifacts/renderer/Serene.exe` に出力します。
+3. `Start-Serene.cmd` をダブルクリックすると、本体をビルドして起動します。`Start-Serene.cmd dummy` なら、AI に接続せず決まった返事で動作を試せます。
+
+回帰テスト:
 
 ```powershell
 dotnet run --project .\tests\RegressionTests\RegressionTests.csproj
 ```
 
-## 最初の起動
-
-受け取ったメンバー向けの短い手順は [START_HERE.md](START_HERE.md) にあります。
-
-1. Windowsで Unity Hub と **Unity 6000.6.12f1** を用意し、ライセンスを有効にします。Play確認だけならIL2CPPや.NET SDKは不要です。
-2. **`Open-Unity.cmd`** をダブルクリックします。標準場所以外にUnityをインストールした場合は、Hubの「Add」で、この中の **`unity`** フォルダーを選びます。初回はパッケージ取得・インポートの時間がかかります。
-3. 初回の空シーンは `Assets/Scenes/Phase0Renderer.unity` に自動で切り替わります。Playを押します。手動では `Serene > Open Demo Scene` から開けます。
-4. Game画面をクリックして `E` を押すと家具編集モードになります。
-
-Unityのレジストリ依存パッケージはインターネットから取得します。UniVRM / UniGLTF / lilToon は `Packages` に同梱しています。
-
-共有用ZIPは、このフォルダーで `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Export-UnityShare.ps1` を実行すると `artifacts/` に作成されます。素材・`.meta`・Packages・ProjectSettings・手順書を含め、Library・Temp・UserSettings・ビルド・ローカル購入素材は除外します。ZIPはすべて展開してから開きます。
-
-Windowsアプリは .NET 10 SDK を用意し、**`Start-Serene.cmd`** をダブルクリックします（PowerShell は不要。ビルドしてから起動し、`artifacts/renderer/Serene.exe` があれば「3Dを起動」で自動的に使います）。PowerShell から起動する場合は次のとおりです。
-
-```powershell
-dotnet run --project .\desktop\Serene.App\Serene.App.csproj
-```
-
-Unityだけでもルーム編集や動作を確認できます。Windowsアプリの「3Dを起動」では、Unityでビルドしたexeを選択します。ビルドはUnityの `Serene > Build Windows Renderer` から実行でき、`artifacts/renderer/Serene.exe` に出力します。
-
-## 基本操作
-
-| 操作 | 内容 |
+| フォルダー | 内容 |
 |---|---|
-| `E` | 編集モード切り替え（ビルド版では、3D の表示が「ウィンドウ」のときだけ。壁紙・マスコットでは編集できない） |
-| クリック・ドラッグ | 家具の選択・移動 |
-| `I` | 自己完結したGLB家具を追加 |
-| `N` | 既定Prefabを追加（初期設定はサメの椅子） |
-| 矢印 / Page Up・Down | 家具を移動。Shiftで細かく移動 |
-| `Q` / `R`、`Z` / `X` | 回転、縮小・拡大 |
-| Delete / Ctrl+D | 削除・複製 |
-| Ctrl+Z / Ctrl+Y | 元に戻す・やり直す |
-| `1`〜`4` | 待機・歩行・座り・作業モーションのプレビュー |
-| `5` / `6` | FurnitureSeatを設定した家具へ移動して座る・作業する（編集モード内） |
-| `7` | ジェスチャーを順に再生（立って待機しているとき、編集モード内） |
-| `M` | 3D モデルを切り替える（本体の人格も対応するものに切り替わる） |
-| Save / Rooms | 配置保存・ルーム選択・初期配置リセット |
+| `desktop/` | Windows アプリ、AI 処理、外部作業の権限の検査 |
+| `unity/` | 部屋・キャラクター・家具編集・壁紙・マスコット |
+| `tests/` | 回帰テストと通信の確認用プログラム |
+| `tools/` | 配布 ZIP の作成、音声の準備、部屋のモデルの作成 |
+| `docs/` | 設計と手順（入口は [docs/README.md](docs/README.md)） |
+| `licenses/` | 第三者のパッケージと素材のライセンス |
 
-操作の詳細と制限は [確認手順](docs/verification.md)、制作は [アニメーション](docs/animation.md)・[3Dモデル](docs/models.md) を参照してください。
+- 設計: [システム構成](docs/system-design.md)、[メッセージ契約](docs/message-contract.md)
+- Unity で編集する: [START_HERE.md](START_HERE.md)
+- 配布 ZIP を作る: [docs/distribution.md](docs/distribution.md)
+- キャラクターや見た目を変える: [人格](docs/persona-customization.md)、[会話画面](docs/chat-ui-customization.md)、[ジェスチャーと表情](docs/gesture-and-expression-guide.md)
 
-## 保存と通信
+### ブランチ
 
-- Unityの保存先：`%USERPROFILE%\AppData\LocalLow\KURIBOCCHIs\Serene\`
-- Windowsアプリの設定・ログ：`%LOCALAPPDATA%\Serene\`
-- 本体と Unity の Named Pipe：`Serene.Runtime`（Windowsのみ）。通信名の共通上書き：`SERENE_PIPE_NAME`（両プロセスへ同じ値を設定）
-- AI の接続設定・API キー：設定ウィンドウの「AI の接続」で設定（`settings.json` と暗号化された `secrets.dat` に保存）。互換のためユーザー環境変数 `SERENE_GEMINI_API_KEY` も利用可能（設定方法は [配布物の受け取り・起動](docs/distribution.md)）
-- Lively対象ディスプレイ：`SERENE_LIVELY_MONITOR`（既定1）
-- Lively用環境変数：`SERENE_LIVELY_EXE` / `SERENE_LIVELY_WALLPAPER_FOLDER`
-
-以前の保存データは自動移行しません。Unityの素材GUIDと保存形式を維持しています。Windowsの名前空間は `Serene.Desktop`、表情クラスは汎用名へ整理しています。旧ビルドと組み合わせず、このフォルダーのWindowsアプリとUnityビルドを組み合わせて使用します。
-
-## チーム開発
-
-キャラクター・部屋のデザイン、UI/UXはチームで決めます。今の状態と日程は [概要・現状・ハッカソンの範囲](docs/overview.md)、担当ごとの最初の作業は [first-tasks.md](docs/first-tasks.md)、設計は [システム構成](docs/system-design.md) と [メッセージ契約](docs/message-contract.md) にあります。
-
-開発は git flow で進めます。作業ごとに `develop` から `feature/<名前>` ブランチを作り、GitHub の Pull Request で `develop` に入れます。`develop` へ直接コミットしません。
+| ブランチ | 役割 |
+|---|---|
+| `main` | 公開した版。版ごとに `v1.0.0` のようなタグを付ける |
+| `develop` | 次の版の開発 |
+| `feature/<名前>` | 作業ごとのブランチ。`develop` から作り、Pull Request で `develop` に戻す |
+| `release/<版>` | 公開の準備。`develop` から作り、`main` と `develop` に入れる |
 
 ## ライセンス
 
-自作部分は [Apache License 2.0](LICENSE) です（[NOTICE](NOTICE)）。同梱の第三者パッケージ・素材はそれぞれの条件に従います。一覧は [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) にあります。
+自作のコードと文書は [Apache License 2.0](LICENSE) です（[NOTICE](NOTICE)）。キャラクター、部屋の素材、第三者のパッケージには、それぞれの条件が適用されます。再配布や改変の前に [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) を確認してください。
+
+Serene は、ハッカソンでチーム開発したアプリです。元は個人開発の試作 Monia です。

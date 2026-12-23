@@ -2,6 +2,7 @@
 param(
     [string]$RendererPath,
     [string]$OutputDirectory,
+    [string]$Version,
     [switch]$SkipRenderer
 )
 
@@ -72,8 +73,13 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $artifactsRoot = Join-Path $repoRoot 'artifacts'
 
 if (-not $OutputDirectory) {
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $OutputDirectory = Join-Path $artifactsRoot "Serene-$stamp"
+    if ($Version) {
+        if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.0.0: $Version" }
+        $OutputDirectory = Join-Path $artifactsRoot "Serene-v$Version-win-x64"
+    } else {
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $OutputDirectory = Join-Path $artifactsRoot "Serene-$stamp"
+    }
 }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\', '/')
 $zipPath = "$OutputDirectory.zip"
@@ -104,6 +110,13 @@ foreach ($requiredLeaf in @($appProject, $agentProject, $taskGateProject, $quick
 }
 if (-not (Test-Path -LiteralPath $licensesDir -PathType Container)) {
     throw 'Missing required directory: licenses'
+}
+if ($Version) {
+    # The archive name, the Windows programs and the Unity player must carry the same version.
+    $desktopVersion = ([xml][IO.File]::ReadAllText((Join-Path $repoRoot 'desktop/Directory.Build.props'))).Project.PropertyGroup.Version
+    if ($desktopVersion -ne $Version) { throw "desktop/Directory.Build.props has version $desktopVersion, not $Version." }
+    $unitySettings = [IO.File]::ReadAllText((Join-Path $repoRoot 'unity/ProjectSettings/ProjectSettings.asset'))
+    if ($unitySettings -notmatch "(?m)^  bundleVersion: $([regex]::Escape($Version))\s*$") { throw "Unity bundleVersion is not $Version." }
 }
 
 if (-not $SkipRenderer) {
@@ -211,6 +224,37 @@ try {
     [IO.File]::Copy($licenseFile, (Join-Path $stagedOutput 'LICENSE'), $false)
     [IO.File]::Copy($noticeFile, (Join-Path $stagedOutput 'NOTICE'), $false)
     Copy-FilteredTree -SourceRoot $licensesDir -DestRoot (Join-Path $stagedOutput 'licenses')
+
+    # The app tells the user to run tools\voice\Get-VoiceModels.ps1, so ship that folder (scripts and guide only).
+    Copy-FilteredTree -SourceRoot (Join-Path $repoRoot 'tools/voice') -DestRoot (Join-Path $stagedOutput 'tools/voice')
+
+    # License texts of the third-party code inside the published programs. A missing text stops the packaging.
+    $nugetRoot = $env:NUGET_PACKAGES
+    if (-not $nugetRoot) { $nugetRoot = Join-Path $env:USERPROFILE '.nuget/packages' }
+    $appRuntimeConfig = [IO.File]::ReadAllText((Join-Path $stagedOutput 'Serene.App.runtimeconfig.json')) | ConvertFrom-Json
+    $runtimeVersion = @{}
+    foreach ($framework in $appRuntimeConfig.runtimeOptions.includedFrameworks) { $runtimeVersion[$framework.name] = $framework.version }
+    $netCoreRoot = Join-Path $nugetRoot "microsoft.netcore.app.runtime.win-x64/$($runtimeVersion['Microsoft.NETCore.App'])"
+    $desktopRoot = Join-Path $nugetRoot "microsoft.windowsdesktop.app.runtime.win-x64/$($runtimeVersion['Microsoft.WindowsDesktop.App'])"
+    $licenseTexts = [ordered]@{
+        'dotnet-runtime-LICENSE.txt' = Join-Path $netCoreRoot 'LICENSE.TXT'
+        'dotnet-runtime-THIRD-PARTY-NOTICES.txt' = Join-Path $netCoreRoot 'THIRD-PARTY-NOTICES.TXT'
+        'dotnet-windowsdesktop-LICENSE.txt' = Join-Path $desktopRoot 'LICENSE'
+        'Newtonsoft.Json-LICENSE.md' = Join-Path $nugetRoot 'newtonsoft.json/13.0.2/LICENSE.md'
+        'NAudio-LICENSE.txt' = Join-Path $nugetRoot 'naudio/2.2.1/license.txt'
+    }
+    if (-not $SkipRenderer) {
+        $licenseTexts['UniGLTF-UniVRM-LICENSE.md'] = Join-Path $repoRoot 'unity/Packages/com.vrmc.gltf/LICENSE.md'
+        $licenseTexts['lilToon-LICENSE.txt'] = Join-Path $repoRoot 'unity/Packages/jp.lilxyzw.liltoon/LICENSE'
+        $licenseTexts['lilToon-Third-Party-Notices.md'] = Join-Path $repoRoot 'unity/Packages/jp.lilxyzw.liltoon/Third Party Notices.md'
+        $licenseTexts['LiberationSans-OFL.txt'] = Join-Path $repoRoot 'unity/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt'
+    }
+    $licenseTextDir = Join-Path $stagedOutput 'licenses/texts'
+    [IO.Directory]::CreateDirectory($licenseTextDir) | Out-Null
+    foreach ($name in $licenseTexts.Keys) {
+        if (-not (Test-Path -LiteralPath $licenseTexts[$name] -PathType Leaf)) { throw "Missing third-party license text for: $name" }
+        [IO.File]::Copy($licenseTexts[$name], (Join-Path $licenseTextDir $name), $false)
+    }
 
     # Final audit to guarantee no excluded paths exist anywhere in the staged output directory.
     $outputFiles = [Collections.Generic.List[IO.FileInfo]]::new()

@@ -2,7 +2,7 @@
 
 このプロジェクトの製品名は Serene です。元は個人開発の Monia です。
 
-※ ビルド済みの Windows 配布版 ZIP（`Serene-<日時>.zip`）を受け取った方は、Unity を入れずに起動できます。手順は [docs/distribution.md](docs/distribution.md)（または ZIP 同梱の `はじめに.txt`）を見てください。
+※ ビルド済みの Windows 配布版 ZIP（`Serene-v<版>-win-x64.zip`）を受け取った方は、Unity を入れずに起動できます。手順は [docs/distribution.md](docs/distribution.md)（または ZIP 同梱の `はじめに.txt`）を見てください。
 
 ## 最初の起動（Windows）
 
