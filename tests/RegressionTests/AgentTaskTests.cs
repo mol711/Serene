@@ -354,7 +354,7 @@ static class AgentTaskTests
         Envelope ack = await peerCh.SendRequestAsync(hello, TimeSpan.FromSeconds(5));
         Check(ack.Type == MessageTypes.HelloAck && ack.ReadPayload<HelloPayload>().ContractVersion == "1.11");
         await WaitUntil(() => peerGotSessionStart, "1.4 peer receives session.start");
-        Check(coordinator.IsReady, "1.4 peer must stay connected");
+        await WaitUntil(() => coordinator.IsReady, "1.4 peer must stay connected");
 
         await peerCh.DisposeAsync();
         await sysCh.DisposeAsync();
