@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Serene.App</AssemblyName>
+    <RootNamespace>Serene.Desktop</RootNamespace>
+    <!-- WinForms only for the notification-area icon (NotifyIcon); keep WPF types unambiguous. -->
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <!-- Official MCP C# SDK core client only (no hosting/ASP.NET Core, U4). -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+    <!-- Microphone recording and speaker playback for the voice features (V1, V2). MIT. -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Serene.Agent.Core\Serene.Agent.Core.csproj" />
+    <ProjectReference Include="..\Serene.Agent\Serene.Agent.csproj" ReferenceOutputAssembly="false" Condition="'$(SereneExcludeAgentFromPublish)' != 'true'" />
+    <ProjectReference Include="..\Serene.TaskGate\Serene.TaskGate.csproj" ReferenceOutputAssembly="false" Condition="'$(SereneExcludeTaskGateFromPublish)' != 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterModelId.cs" Link="Shared\CharacterModelId.cs" />
+    <Compile Include="..\..\unity\Assets\Scripts\Characters\CharacterStartupModelSelector.cs" Link="Shared\CharacterStartupModelSelector.cs" />
+    <Compile Include="..\..\unity\Assets\Scripts\Display\DisplayLaunchOptions.cs" Link="Shared\DisplayLaunchOptions.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\Personas\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Strings\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CopyAgentExecutable" AfterTargets="Build" Condition="'$(SereneExcludeAgentFromPublish)' != 'true'">
+    <ItemGroup>
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.exe" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.dll" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.deps.json" />
+      <_AgentHostFiles Include="..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_AgentHostFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\Serene.Agent\bin\$(Configuration)\net10.0\Serene.Agent.exe')" />
+  </Target>
+
+  <Target Name="CopyTaskGateExecutable" AfterTargets="Build" Condition="'$(SereneExcludeTaskGateFromPublish)' != 'true'">
+    <ItemGroup>
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.exe" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.dll" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.deps.json" />
+      <_TaskGateFiles Include="..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TaskGateFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\Serene.TaskGate\bin\$(Configuration)\net10.0\Serene.TaskGate.exe')" />
+  </Target>
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Duplex named pipe probe (message-contract 3.6, tools/Test-PipeDuplex.ps1) and a Pipe B check
+       against a running Unity (tools/Test-RuntimeLink.ps1). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/Assets/Scripts/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../unity/Assets/Editor/Diagnostics/PipeDuplexProbe.cs" Link="PipeDuplexProbe.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
+  </ItemGroup>
+</Project>

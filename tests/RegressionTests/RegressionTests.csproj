@@ -1,0 +1,157 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Same Newtonsoft.Json as Unity's com.unity.nuget.newtonsoft-json 3.2.1 (message-contract 4.1). -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <!-- Official MCP C# SDK core client only (no hosting/ASP.NET Core, U4). -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+    <!-- Test-only reference for Windows DPAPI SecretsStore tests on net10.0 (Serene.App uses Microsoft.WindowsDesktop.App). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../desktop/Serene.Agent.Core/Serene.Agent.Core.csproj" />
+    <ProjectReference Include="../../desktop/Serene.Agent/Serene.Agent.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../desktop/Serene.TaskGate/Serene.TaskGate.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../DummyMcpServer/DummyMcpServer.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/Assets/Scripts/Characters/BodyCommandTracker.cs" Link="BodyCommandTracker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Platform/FrameRatePolicy.cs" Link="FrameRatePolicy.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelId.cs" Link="CharacterModelId.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterStartupModelSelector.cs" Link="CharacterStartupModelSelector.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CharacterModelSwitchPolicy.cs" Link="CharacterModelSwitchPolicy.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/ExpressionMapResolver.cs" Link="ExpressionMapResolver.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/SeatCandidateSelector.cs" Link="SeatCandidateSelector.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/AmbientActivityPicker.cs" Link="AmbientActivityPicker.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Characters/CameraFacingRules.cs" Link="CameraFacingRules.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Import/GlbFileValidator.cs" Link="GlbFileValidator.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Import/ImportedModelId.cs" Link="ImportedModelId.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Furniture/Editing/FurnitureEditHistory.cs" Link="FurnitureEditHistory.cs" />
+    <Compile Include="../../desktop/Serene.App/Configuration/DesktopOptions.cs" Link="DesktopOptions.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RuntimeLinkServer.cs" Link="RuntimeLinkServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DesktopWallpaperService.cs" Link="DesktopWallpaperService.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SessionLog.cs" Link="SessionLog.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CharacterIconResolver.cs" Link="CharacterIconResolver.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/IcoFileWriter.cs" Link="IcoFileWriter.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/UiStallDetector.cs" Link="UiStallDetector.cs" />
+    <Compile Include="../../desktop/Serene.App/SettingsStore.cs" Link="SettingsStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Settings/ShortcutCatalog.cs" Link="ShortcutCatalog.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PermissionManager.cs" Link="PermissionManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CommandTranslator.cs" Link="CommandTranslator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaStore.cs" Link="PersonaStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentPipeServer.cs" Link="AgentPipeServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/GeminiModelProvider.cs" Link="GeminiModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiConnectionSettings.cs" Link="AiConnectionSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiEndpointValidator.cs" Link="AiEndpointValidator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SecretsStore.cs" Link="SecretsStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/OpenAiCompatibleModelProvider.cs" Link="OpenAiCompatibleModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CliModelProvider.cs" Link="CliModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ModelProviderFactory.cs" Link="ModelProviderFactory.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RetryingModelProvider.cs" Link="RetryingModelProvider.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AiConnectionTester.cs" Link="AiConnectionTester.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatStrings.cs" Link="ChatStrings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SettingsStrings.cs" Link="SettingsStrings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SettingsStatusFormatter.cs" Link="SettingsStatusFormatter.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatHistoryLoader.cs" Link="ChatHistoryLoader.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatPersonaViewState.cs" Link="ChatPersonaViewState.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatTurnController.cs" Link="ChatTurnController.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ChatIndexStore.cs" Link="ChatIndexStore.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaLook.cs" Link="PersonaLook.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaLookEditor.cs" Link="PersonaLookEditor.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/PersonaProfileEditor.cs" Link="PersonaProfileEditor.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DesktopIconPolicy.cs" Link="DesktopIconPolicy.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DialogueErrorFormatter.cs" Link="DialogueErrorFormatter.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentCoordinator.cs" Link="AgentCoordinator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentExecutableResolver.cs" Link="AgentExecutableResolver.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentRuntime.cs" Link="AgentRuntime.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RestartPolicy.cs" Link="RestartPolicy.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererProcessService.cs" Link="RendererProcessService.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererRestartRules.cs" Link="RendererRestartRules.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/SingleInstanceGuard.cs" Link="SingleInstanceGuard.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/ResidentSettings.cs" Link="ResidentSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererLaunchArguments.cs" Link="RendererLaunchArguments.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererRunLogs.cs" Link="RendererRunLogs.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererHangTracker.cs" Link="RendererHangTracker.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererResponsivenessWatch.cs" Link="RendererResponsivenessWatch.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/MascotBubblePlacement.cs" Link="MascotBubblePlacement.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Mascot/MascotWindowLayout.cs" Link="MascotWindowLayout.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/DisplayLaunchOptions.cs" Link="DisplayLaunchOptions.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/DisplayModePolicy.cs" Link="DisplayModePolicy.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Display/WallpaperTouchRules.cs" Link="WallpaperTouchRules.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/DesktopCompanion.cs" Link="DesktopCompanion.cs" />
+    <Compile Include="../../unity/Assets/Scripts/Mascot/MascotHoverReport.cs" Link="MascotHoverReport.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/StartupOptions.cs" Link="StartupOptions.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AutostartRegistration.cs" Link="AutostartRegistration.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/RendererExecutableResolver.cs" Link="RendererExecutableResolver.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpSettings.cs" Link="McpSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpToolPolicyManager.cs" Link="McpToolPolicyManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/McpServerManager.cs" Link="McpServerManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CharacterRosterSettings.cs" Link="CharacterRosterSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/CharacterRosterManager.cs" Link="CharacterRosterManager.cs" />
+    <Compile Include="../../desktop/Serene.TaskGate/TaskGateEvaluator.cs" Link="TaskGateEvaluator.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/TaskSettings.cs" Link="TaskSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/WebSearchResultParser.cs" Link="WebSearchResultParser.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AcpClient.cs" Link="AcpClient.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentTaskRunner.cs" Link="AgentTaskRunner.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/AgentTaskManager.cs" Link="AgentTaskManager.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/IdleSearchScheduler.cs" Link="IdleSearchScheduler.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceWav.cs" Link="Voice/VoiceWav.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/MouthEnvelope.cs" Link="Voice/MouthEnvelope.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/SpeechText.cs" Link="Voice/SpeechText.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceSettings.cs" Link="Voice/VoiceSettings.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/AsrServer.cs" Link="Voice/AsrServer.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoicevoxClient.cs" Link="Voice/VoicevoxClient.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/SpeechQueue.cs" Link="Voice/SpeechQueue.cs" />
+    <Compile Include="../../desktop/Serene.App/Services/Voice/VoiceInputText.cs" Link="Voice/VoiceInputText.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../desktop/Serene.App/Strings/Chat.ja.json" Link="Strings/Chat.ja.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../desktop/Serene.App/Strings/Settings.ja.json" Link="Strings/Settings.ja.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../desktop/Serene.App/Assets/Personas/**" Link="Assets/Personas/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/Publish-SereneFilter.ps1" Link="tools/Publish-SereneFilter.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CopyAgentExecutableForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.exe" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.dll" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.deps.json" />
+      <_TestAgentFiles Include="../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TestAgentFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../../desktop/Serene.Agent/bin/$(Configuration)/net10.0/Serene.Agent.exe')" />
+  </Target>
+
+  <Target Name="CopyDummyMcpServerForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.exe" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.dll" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.deps.json" />
+      <_DummyMcpFiles Include="../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DummyMcpFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../DummyMcpServer/bin/$(Configuration)/net10.0/DummyMcpServer.exe')" />
+  </Target>
+
+  <Target Name="CopyTaskGateForTests" AfterTargets="Build">
+    <ItemGroup>
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.exe" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.dll" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.deps.json" />
+      <_TaskGateTestFiles Include="../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TaskGateTestFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('../../desktop/Serene.TaskGate/bin/$(Configuration)/net10.0/Serene.TaskGate.exe')" />
+  </Target>
+</Project>
