@@ -216,6 +216,16 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $rendererDest 'Serene.exe') -PathType Leaf)) {
             throw 'Missing renderer/Serene.exe after copy.'
         }
+
+        # Unity writes the full path of the .pdb (with the Windows user name) into the managed DLLs it compiles.
+        # Blank the path in the copies; it is only a pointer to a debug file that is not shipped.
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        foreach ($dll in Get-ChildItem -LiteralPath (Join-Path $rendererDest 'Serene_Data/Managed') -Filter '*.dll') {
+            $text = $latin1.GetString([IO.File]::ReadAllBytes($dll.FullName))
+            $clean = [regex]::Replace($text, '(?<=RSDS[\s\S]{20})[A-Za-z]:\\[^\x00]*?\.pdb(?=\x00)', { param($m) [string]::new([char]0, $m.Length) })
+            if ($clean.Length -ne $text.Length) { throw "Debug path cleanup changed the size of $($dll.Name)." }
+            if (-not [string]::Equals($clean, $text, [StringComparison]::Ordinal)) { [IO.File]::WriteAllBytes($dll.FullName, $latin1.GetBytes($clean)) }
+        }
     }
 
     # Build Japanese filename "hajimeni.txt" using Unicode code points so PowerShell 5.1 stays encoding-safe.
@@ -278,6 +288,18 @@ try {
                 if ($relSlash.StartsWith('agent/', [StringComparison]::OrdinalIgnoreCase)) {
                     $agentFiles.Add($entry)
                 }
+            }
+        }
+    }
+
+    # The public package must not carry the profile path of the person who built it.
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $profilePath = $env:USERPROFILE.TrimEnd('\')
+    foreach ($file in $outputFiles) {
+        $text = $latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
+        foreach ($needle in @($latin1.GetString([Text.Encoding]::UTF8.GetBytes($profilePath)), $latin1.GetString([Text.Encoding]::Unicode.GetBytes($profilePath)))) {
+            if ($text.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                throw "Build user's profile path found in output: $($file.FullName.Substring($stagedOutput.Length + 1))"
             }
         }
     }
