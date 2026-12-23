@@ -44,7 +44,7 @@ public static class SereneRegressionChecks
             var furniture = (System.Collections.IList)Get("activeFurniture");
             int count = furniture.Count;
             stage = "add furniture";
-            Require(controller.TryAddPrefabFurniture("shark-chair") && furniture.Count == count + 1, "Add failed.");
+            Require(controller.TryAddPrefabFurniture("room-chair") && furniture.Count == count + 1, "Add failed.");
             var added = (EditableFurniture)Get("selectedFurniture");
             stage = "duplicate furniture";
             Invoke("DuplicateFurniture");
@@ -84,6 +84,7 @@ public static class SereneRegressionChecks
         Check("legacy layout rejects invalid transforms before restoring", TestLegacyLayout);
         Check("legacy position-only layout remains readable", TestPositionOnlyLayout);
         Check("current layout with deleted furniture round trips", TestCurrentLayout);
+        Check("layout saved with the removed shark chair loads without it", TestRetiredFurnitureLayout);
         Check("layout cannot both place and delete the same ID", TestConflictingLayout);
         Check("upper body layer exists with upper-only avatar mask", TestUpperBodyLayerAndMask);
         Check("upper body overlay selects Working_Upper and Sitting_Upper and targets zero otherwise", TestUpperBodyOverlayDecision);
@@ -156,7 +157,7 @@ public static class SereneRegressionChecks
 
     private static void TestCurrentLayout() => WithFile(path =>
     {
-        File.WriteAllText(path, "{\"version\":10,\"items\":[{\"id\":\"chair\",\"modelId\":\"shark-chair\",\"position\":{\"x\":1},\"localRotation\":{\"w\":1},\"localScale\":{\"x\":1,\"y\":1,\"z\":1}}],\"removedInitialIds\":[\"desk-01\"]}");
+        File.WriteAllText(path, "{\"version\":10,\"items\":[{\"id\":\"chair\",\"modelId\":\"room-chair\",\"position\":{\"x\":1},\"localRotation\":{\"w\":1},\"localScale\":{\"x\":1,\"y\":1,\"z\":1}}],\"removedInitialIds\":[\"desk-01\"]}");
         object layout = Load(path);
         Runtime.GetType("RoomLayoutStore").GetMethod("Save", Static).Invoke(null, new object[] { path, layout });
         object restored = Load(path);
@@ -164,6 +165,20 @@ public static class SereneRegressionChecks
         var removed = (string[])restored.GetType().GetField("removedInitialIds").GetValue(restored);
         Require(items.Length == 1 && removed.Length == 1 && removed[0] == "desk-01", "Saved room changed on reload.");
         Require(File.Exists(path + ".bak"), "Previous layout was not backed up.");
+    });
+
+    private static void TestRetiredFurnitureLayout() => WithFile(path =>
+    {
+        const string pose = "\"localRotation\":{\"w\":1},\"localScale\":{\"x\":1,\"y\":1,\"z\":1}}";
+        File.WriteAllText(path, "{\"version\":10,\"items\":[" +
+            "{\"id\":\"shark-chair-01\",\"modelId\":\"shark-chair\"," + pose + "," +
+            "{\"id\":\"furniture-a\",\"modelId\":\"shark-chair\"," + pose + "," +
+            "{\"id\":\"furniture-b\",\"modelId\":\"scene-copy:shark-chair-01\"," + pose + "," +
+            "{\"id\":\"room-chair-01\",\"modelId\":\"room-chair\"," + pose + "],\"removedInitialIds\":[]}");
+        object layout = Load(path);
+        var items = (Array)layout.GetType().GetField("items").GetValue(layout);
+        Require(items.Length == 1 && (string)items.GetValue(0).GetType().GetField("id").GetValue(items.GetValue(0)) == "room-chair-01",
+            "Only the shark chairs must be dropped from an older layout.");
     });
 
     private static void TestConflictingLayout() => WithFile(path =>

@@ -57,7 +57,7 @@ AI を設定しなくても、部屋の表示と家具の編集は使えます�
 | `Q`・`R` / `Z`・`X` | 回す / 小さく・大きくする |
 | Delete / Ctrl + D | 消す / 複製する |
 | Ctrl + Z / Ctrl + Y | 元に戻す / やり直す |
-| `N` / `I` | サンプルの家具 / GLB ファイルの家具を追加する |
+| `N` / `I` | 部屋の椅子 / GLB ファイルの家具を追加する |
 | `5` / `6` | 選んだ椅子に座る / 作業する |
 | `M` | キャラクターを切り替える |
 | Save / Rooms | 配置を保存する / 部屋を選ぶ・初期配置に戻す |
@@ -150,6 +150,6 @@ dotnet run --project .\tests\RegressionTests\RegressionTests.csproj
 
 ## ライセンス
 
-自作のコードと文書は [Apache License 2.0](LICENSE) です（[NOTICE](NOTICE)）。キャラクター、部屋の素材、第三者のパッケージには、それぞれの条件が適用されます。再配布や改変の前に [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) を確認してください。
+自作のコード、文書、部屋と家具のモデルは [Apache License 2.0](LICENSE) です（[NOTICE](NOTICE)）。キャラクター、第三者の素材とパッケージには、それぞれの条件が適用されます。再配布や改変の前に [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) を確認してください。
 
 Serene は、ハッカソンでチーム開発したアプリです。元は個人開発の試作 Monia です。

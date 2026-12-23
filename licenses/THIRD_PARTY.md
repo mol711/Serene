@@ -2,11 +2,11 @@
 
 ## このリポジトリのライセンス
 
-Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・シーン・設定、`tests/`、`tools/`、文書）は、一律に **Apache License 2.0** です。本文はリポジトリ直下の `LICENSE`、著作権表示は `NOTICE` にあります。
+Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・シーン・設定、部屋と家具のモデル（`unity/Assets/3Dmodels/Team/Room`）、`tests/`、`tools/`、文書）は、一律に **Apache License 2.0** です。本文はリポジトリ直下の `LICENSE`、著作権表示は `NOTICE` にあります。
 
 元のプロジェクトは、作者（mol711）が個人開発していた非公開の Monia です。Windows側のソースは Monia で Apache-2.0 でした。分離時に、Windows側の表示名・設定/ログ保存先・通信名・環境変数・出力アセンブリ名を Serene に変更しました。
 
-下の表の第三者パッケージ・素材には Apache-2.0 を適用せず、それぞれの条件に従います。
+下の表の第三者パッケージ・素材には Apache-2.0 を適用せず、それぞれの条件に従います（表の中で「Apache-2.0 を適用する」と書いたものを除く）。
 
 ## 第三者パッケージ・素材
 
@@ -30,8 +30,7 @@ Serene の自作部分（`desktop/`、`unity/Assets` の自作スクリプト・
 | 千駄ヶ谷 篠 | `unity/Assets/3Dmodels/Sendagaya_shino`。元プロジェクト資料ではVRoid公式CC0モデルを採用と記録。出典は下記 |
 | もがな（Moganav2、VRM 版 1.0） | `unity/Assets/3Dmodels/Mogana/mogana.vrm`。チームのデザイン担当（作者名 xine）が制作したモデル。作者の同意を得て、このリポジトリで配布している（2026-12-14）。**Apache-2.0 は適用しない。** 利用条件は VRM のメタ情報のとおり：アバターとしての利用は別途許可した人だけ、法人の営利利用まで可、改変可、再配布可、クレジット表記が必要（作者 xine。[VRM Public License 1.0](https://vrm.dev/licenses/1.0/)）。2026-12-14 に、Tripo AI で生成した検証用モデル（v0.15）から差し替えた |
 | もがなのアイコン | `desktop/Serene.App/Assets/Personas/mogana/icon.ico`。チームのデザイン担当が描いた絵を、16〜256 px の .ico に変換したもの。チームが作者として、このリポジトリで配布している（第三者の素材の再配布ではない）。Apache-2.0 を適用するかは未定（デザイン担当に確認する。2026-12-12） |
-| AI生成家具 | `unity/Assets/3Dmodels/AI_generate`。作者（mol711）が生成ツールで作成し、元プロジェクトから継承。生成ツールの規約上、公開・再配布できることを作者が確認済み（2026-12-04） |
-| 部屋と家具（チーム制作） | `unity/Assets/3Dmodels/Team/Room`。チームが作った 17 点の GLB。元の形は `tools/room-models/` の Blender スクリプトで作り、机・ベッド・時計・蓄音機・花瓶はデザイン担当のモデルに差し替えた。木目などの模様はスクリプトで描いたもので、外部の質感素材は使っていない（コミット 4a46478 の記録）。Apache-2.0 を適用するかは未定 |
+| 部屋と家具（チーム制作） | `unity/Assets/3Dmodels/Team/Room`。チームが AI を使って作った 17 点の GLB。形は Claude がスクリプトで Blender 上に組み立て（元の形は `tools/room-models/`）、テクスチャは ChatGPT が作った画像生成スクリプトで描いた。画像から 3D を作る生成サービスや、外部の 3D モデル・質感素材は使っていない（作者 mol711 の説明と制作記録による。2026-12-23）。**Apache-2.0 を適用する**（作者 mol711 が決定、2026-12-23） |
 | チーム制作のモーション | `unity/Assets/Animations/Team`。チームで制作・調整した動作（待機、着席、起立、ジェスチャー） |
 
 出典（元プロジェクトの記録）：[千駄ヶ谷 篠](https://hub.vroid.com/characters/5860098757548846785/models/6567311261748429976)、[公式ライセンス説明](https://vroid.pixiv.help/hc/ja/articles/360013482714)、[Kenney](https://kenney.nl/assets)、[Quaternius](https://quaternius.com/)。Kenney と Quaternius は配布物に同梱のライセンス文書で確認しました。千駄ヶ谷 篠の条件は、今回Webページで再確認したものではありません。

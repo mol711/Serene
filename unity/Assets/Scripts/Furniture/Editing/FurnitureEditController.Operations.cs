@@ -380,7 +380,6 @@ public sealed partial class FurnitureEditController
     private void InitializePrefabCatalog()
     {
         prefabCatalog.Clear();
-        if (defaultFurniturePrefab != null) Add(defaultFurnitureModelId, defaultFurniturePrefab);
         foreach (FurniturePrefabEntry entry in furniturePrefabs ?? Array.Empty<FurniturePrefabEntry>())
         {
             if (entry == null || entry.prefab == null) throw new InvalidOperationException("家具Prefabが未設定です。");

@@ -106,7 +106,7 @@ flowchart TD
 
 `AtomicFile` は同じディレクトリの一時ファイルに書いてから置換します。配置を読み込めなかった場合の保存停止、欠損モデルの記録保持、追加モデルを生成してから配置へ反映する流れを維持しています。旧形式全バージョンの実際のUnity復元は、Editorで別途確認が必要です。
 
-ファイル移動と表情クラス改名では元の `.meta` を移動し、GUIDを維持しています。`kenneyFurnitureGroup` → `sceneFurnitureGroup`、`sharkChairPrefab` → `defaultFurniturePrefab` は `FormerlySerializedAs` で旧シーンの値を引き継ぎます。
+ファイル移動と表情クラス改名では元の `.meta` を移動し、GUIDを維持しています。`kenneyFurnitureGroup` → `sceneFurnitureGroup` は `FormerlySerializedAs` で旧シーンの値を引き継ぎます。
 
 通信名の既定値は `Serene.Character.Expression` に変更しました。この1 byteの表情通信は、[メッセージ契約](message-contract.md) の JSON 通信（本体が待ち受け、Unity が接続する形）に置き換える予定です。コマンドは従来どおり1 byteの0/1ですが、旧ビルドと新ビルドを混在させず、両方をビルドし直してください。既存の保存ファイルを削除・自動移行する処理は追加していません。
 

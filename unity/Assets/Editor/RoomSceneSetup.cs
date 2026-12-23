@@ -7,7 +7,7 @@ using UnityEngine;
 
 // Puts the classic room (RoomModelPrefabs) into the demo scene in place of the temporary Kenney room:
 // the room shell at the world origin, the room furniture at the layout as the scene's initial furniture,
-// the shark chair moved into a free corner, the character, the spawn point and the camera inside the room,
+// the character, the spawn point and the camera inside the room,
 // and a ceiling light. Safe to run again: it finds what it made by name and replaces it.
 //
 // Layout: the designer's sketch (2026-12-13). The camera stands by the door wall, a little left of the room's
@@ -102,13 +102,6 @@ public static class RoomSceneSetup
             itemSo.FindProperty("furnitureId").stringValue = id;
             itemSo.ApplyModifiedPropertiesWithoutUndo();
             placed.Add(item);
-        }
-        // The shark chair stays (the team's furniture): the free corner by the door and the right wall, out of view.
-        var shark = Root("SharkChair");
-        if (shark != null)
-        {
-            shark.transform.SetPositionAndRotation(RoomModelPrefabs.RoomPoint(450f, 0f, 255f), Quaternion.Euler(0f, 210f, 0f));
-            placed.Add(shark.GetComponent<EditableFurniture>());
         }
         var save = controllerSo.FindProperty("furnitureToSave");
         save.arraySize = placed.Count;

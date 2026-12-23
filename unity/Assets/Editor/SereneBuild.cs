@@ -127,10 +127,18 @@ public static class SereneBuild
         foreach (var editor in editors)
         {
             var serialized = new SerializedObject(editor);
-            foreach (string field in new[] { "roomCamera", "characterActions", "sceneFurnitureGroup", "saveButton", "defaultFurniturePrefab" })
+            foreach (string field in new[] { "roomCamera", "characterActions", "sceneFurnitureGroup", "saveButton" })
             {
                 if (serialized.FindProperty(field)?.objectReferenceValue != null) continue;
                 Debug.LogError("Required reference missing: " + editor.name + "." + field, editor);
+                errors++;
+            }
+            string defaultId = serialized.FindProperty("defaultFurnitureModelId").stringValue;
+            var catalog = serialized.FindProperty("furniturePrefabs");
+            if (!Enumerable.Range(0, catalog.arraySize).Any(i =>
+                catalog.GetArrayElementAtIndex(i).FindPropertyRelative("modelId").stringValue == defaultId))
+            {
+                Debug.LogError("The furniture added with N is not in the catalog: " + defaultId, editor);
                 errors++;
             }
         }

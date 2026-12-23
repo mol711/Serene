@@ -687,17 +687,6 @@ Material:
     - _ShadeColor: {r: 1, g: 0.83795196, b: 0.8349056, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!114 &202720497 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 7897724113217242125, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-  m_PrefabInstance: {fileID: 7830414689170913504}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 381508dbba9c7174da8a3768bfbba39f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: '::'
 --- !u!21 &233819818
 Material:
   serializedVersion: 8
@@ -7226,13 +7215,11 @@ MonoBehaviour:
   - {fileID: 969570788}
   - {fileID: 1182111812}
   - {fileID: 1230458183}
-  - {fileID: 202720497}
   sceneFurnitureGroup: {fileID: 537162819}
   sceneModelPrefix: kenney-
   restoreFurnitureId: room-desk-01
   saveButton: {fileID: 1254849757}
-  defaultFurniturePrefab: {fileID: 7897724113217242125, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-  defaultFurnitureModelId: shark-chair
+  defaultFurnitureModelId: room-chair
   furniturePrefabs:
   - modelId: room-chair
     prefab: {fileID: 5440119347332185475, guid: 7853e3880b55fec41a89041128f8c862, type: 3}
@@ -9068,71 +9055,6 @@ Material:
     - _ShadeColor: {r: 1, g: 0.83795196, b: 0.8349056, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!1001 &7830414689170913504
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 0}
-    m_Modifications:
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: -1.05
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: -0.25881907
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0.9659259
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5222105284593060737, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5845215967413767238, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: m_Name
-      value: SharkChair
-      objectReference: {fileID: 0}
-    - target: {fileID: 7897724113217242125, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: modelId
-      value: shark-chair
-      objectReference: {fileID: 0}
-    - target: {fileID: 7897724113217242125, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
-      propertyPath: furnitureId
-      value: shark-chair-01
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: 46eea70f71c7a114e81f8407bb9275d3, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -9141,7 +9063,6 @@ SceneRoots:
   - {fileID: 410087041}
   - {fileID: 832575519}
   - {fileID: 837141652}
-  - {fileID: 7830414689170913504}
   - {fileID: 1634642257}
   - {fileID: 537162819}
   - {fileID: 1885643802}

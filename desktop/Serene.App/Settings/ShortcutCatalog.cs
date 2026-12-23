@@ -47,7 +47,7 @@ internal static class ShortcutCatalog
                 new ShortcutEntry("Ctrl + D", "家具を複製する", SelectedFurniture + "（ドラッグ中は除く）"),
                 new ShortcutEntry("Ctrl + Z", "元に戻す", "いつでも（ドラッグ中はドラッグを取り消す）"),
                 new ShortcutEntry("Ctrl + Y / Ctrl + Shift + Z", "やり直す", "元に戻した後"),
-                new ShortcutEntry("N", "サンプルの家具を追加する", "いつでも"),
+                new ShortcutEntry("N", "部屋の椅子を1脚追加する", "いつでも"),
                 new ShortcutEntry("I", "GLB ファイルの家具を追加する", "いつでも"),
                 new ShortcutEntry("Esc", "キャラクターの移動・着席と、ドラッグを取り消す", "いつでも"),
                 new ShortcutEntry("1 / 2 / 3 / 4", "待機・歩く・座る・作業する動作を見る", "いつでも"),

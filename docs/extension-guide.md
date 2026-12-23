@@ -5,7 +5,7 @@
 1. 家具のルートに `EditableFurniture` を付けてPrefabにします。選択用Colliderも用意してください。
 2. シーンの `FurnitureEditController` の `Furniture Prefabs` に、固有のModelIdとPrefabを登録します。重複・空ID、予約接頭辞 `glb-` / `scene-copy:` は使用できません。
 3. コードから `TryAddPrefabFurniture("team-chair")` を呼ぶと、編集モード中に追加できます。戻り値falseは、非編集中・処理中・ID未登録・追加位置未設定等を意味します。
-4. `N` で追加する家具は `Default Furniture Prefab` と `Default Furniture Model Id` です。以前のサメ椅子が既定設定として残っています。
+4. `N` で追加する家具は `Default Furniture Model Id` で選びます（既定は部屋の椅子 `room-chair`）。`Furniture Prefabs` に登録したModelIdを指定してください。
 
 追加Prefabの一覧UIはまだありません。登録だけで追加ボタンが自動生成される仕様ではありません。GLBは従来どおり `I` から実行時に追加できます。
 

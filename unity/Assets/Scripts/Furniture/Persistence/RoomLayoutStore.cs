@@ -6,6 +6,10 @@ using Serene.Shared;
 
 internal static class RoomLayoutStore
 {
+    // Sample furniture that no longer ships (the shark chair, removed 2026-12-23). A layout saved before that
+    // still names it; without this the unknown model id would fail the whole layout and block saving.
+    private static readonly string[] RetiredModelIds = { "shark-chair", "scene-copy:shark-chair-01" };
+
     public static RoomLayout Load(string path)
     {
         string json = File.ReadAllText(path);
@@ -35,6 +39,8 @@ internal static class RoomLayoutStore
         foreach (string id in layout.removedInitialIds ?? Array.Empty<string>())
             if (string.IsNullOrWhiteSpace(id) || ids.Contains(id) || !removed.Add(id))
                 throw new InvalidDataException("保存データの削除一覧と配置一覧が一致しません。");
+        if (layout.version >= 3)
+            layout.items = Array.FindAll(layout.items, item => Array.IndexOf(RetiredModelIds, item.modelId) < 0);
         return layout;
     }
 

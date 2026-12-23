@@ -98,8 +98,7 @@ public sealed partial class FurnitureEditController : MonoBehaviour
     [SerializeField] private string sceneModelPrefix = "kenney-";
     [SerializeField] private string restoreFurnitureId = "desk-01";
     [SerializeField] private GameObject saveButton;
-    [SerializeField, FormerlySerializedAs("sharkChairPrefab")] private EditableFurniture defaultFurniturePrefab;
-    [SerializeField] private string defaultFurnitureModelId = "shark-chair";
+    [SerializeField] private string defaultFurnitureModelId = "room-chair";
     [SerializeField] private FurniturePrefabEntry[] furniturePrefabs = Array.Empty<FurniturePrefabEntry>();
     private readonly Dictionary<string, EditableFurniture> prefabCatalog = new Dictionary<string, EditableFurniture>(StringComparer.Ordinal);
     private ImportedModelStore importedModels;
